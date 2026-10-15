@@ -154,3 +154,72 @@ def test_sampling_hashes_a_video_once_per_camera_and_each_cached_frame_once(
     # The cache is checked, not trusted: the video once, every cached PNG once.
     assert counted.count("episode_000000.mp4") == 1
     assert sum(name.endswith(".png") for name in counted) == len(first)
+
+
+def test_acquisition_time_is_counted_even_when_the_timed_step_fails():
+    """The timer only records: the step's result or error is what it was."""
+    media.reset_acquisition()
+    with media._acquiring(5, "hash_s"):
+        pass
+    with pytest.raises(ValueError, match="boom"), media._acquiring(5, "decode_s"):
+        raise ValueError("boom")
+    got = media.acquisition_times()
+    assert set(got) == {5} and set(got[5]) == set(media.ACQUISITION_KEYS)
+    assert all(v >= 0 for v in got[5].values()) and got[5]["pts_scan_s"] == 0.0
+    # What a batch carried through JSON (string keys) is picked up; junk is not.
+    media.reset_acquisition({"7": {"decode_s": 1.5}, "x": {}, "8": "junk"})
+    assert media.acquisition_times() == {
+        7: {"decode_s": 1.5, "pts_scan_s": 0.0, "hash_s": 0.0},
+        8: {"decode_s": 0.0, "pts_scan_s": 0.0, "hash_s": 0.0},
+    }
+    media.reset_acquisition()
+    assert media.acquisition_times() == {}
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is needed")
+def test_sampling_times_decode_pts_and_hash_without_changing_the_evidence(
+    dataset, tmp_path
+):
+    from levi.agent.schema import TaskContext
+
+    camera = "observation.images.front"
+    info_path = dataset / "meta/info.json"
+    import json
+
+    info = json.loads(info_path.read_text())
+    info["features"][camera] = {"dtype": "video", "shape": [48, 64, 3]}
+    info_path.write_text(json.dumps(info))
+    folder = dataset / f"videos/chunk-000/{camera}"
+    folder.mkdir(parents=True)
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+         "testsrc2=size=64x48:rate=10:duration=2", "-c:v", "libx264",
+         "-threads", "1", "-pix_fmt", "yuv420p", str(folder / "episode_000000.mp4")],
+        check=True,
+    )  # fmt: skip
+    context = TaskContext(
+        repo_id="local/fixture",
+        episodes=[0],
+        instruction="x",
+        provider="fixture",
+        cameras=[camera],
+    )
+    media.reset_acquisition()
+    _, first = media.sample(context, dataset, 0, tmp_path / "a")
+    took = media.acquisition_times()[0]
+    assert took["decode_s"] > 0 and took["hash_s"] > 0 and took["pts_scan_s"] > 0
+    # Without the timer (a no-op in its place) the evidence is byte for byte
+    # the same: timing never changes what the model sees.
+    import contextlib
+
+    original = media._acquiring
+    media._acquiring = lambda episode, key: contextlib.nullcontext()
+    try:
+        _, untimed = media.sample(context, dataset, 0, tmp_path / "b")
+    finally:
+        media._acquiring = original
+    assert untimed == first
+    assert [(tmp_path / "a" / e["artifact"]).read_bytes() for e in first] == [
+        (tmp_path / "b" / e["artifact"]).read_bytes() for e in untimed
+    ]
+    media.reset_acquisition()

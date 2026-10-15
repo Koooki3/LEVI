@@ -1,9 +1,12 @@
 """Pinned LeRobot evidence, including v3 shared video offsets. CPU decode only."""
 
+import contextlib
 import functools
 import hashlib
 import json
 import shutil
+import threading
+import time
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -16,6 +19,49 @@ from .store import Conflict, digest, file_hash
 _LINKED_REPOS: ContextVar[dict | None] = ContextVar(
     "linked_media_repositories", default=None
 )
+
+# Seconds this process spent acquiring evidence, per episode index: ``decode_s``
+# (opening the capture and decoding/seeking frames), ``pts_scan_s`` (the
+# video's presentation-time index) and ``hash_s`` (SHA-256 of the video and of
+# the evidence PNGs, cache checks included). A record of cost, never read to
+# decide anything: the timed calls run exactly as they would untimed. The live
+# worker writes it into ``live/stats.jsonl`` (``stages``).
+ACQUISITION_KEYS = ("decode_s", "pts_scan_s", "hash_s")
+_ACQUISITION: dict = {}
+_ACQUISITION_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _acquiring(episode, key):
+    began = time.perf_counter()
+    try:
+        yield
+    finally:
+        took = time.perf_counter() - began
+        with _ACQUISITION_LOCK:
+            row = _ACQUISITION.setdefault(
+                int(episode), dict.fromkeys(ACQUISITION_KEYS, 0.0)
+            )
+            row[key] += took
+
+
+def acquisition_times() -> dict:
+    """``{episode: {decode_s, pts_scan_s, hash_s}}`` summed so far (a copy)."""
+    with _ACQUISITION_LOCK:
+        return {ep: dict(row) for ep, row in _ACQUISITION.items()}
+
+
+def reset_acquisition(carried=None) -> None:
+    """Start the sums again, from ``carried`` (what ``acquisition_times`` gave,
+    possibly through JSON: string keys) when given."""
+    with _ACQUISITION_LOCK:
+        _ACQUISITION.clear()
+        for ep, row in (carried if isinstance(carried, dict) else {}).items():
+            row = row if isinstance(row, dict) else {}
+            with contextlib.suppress(TypeError, ValueError):
+                _ACQUISITION[int(ep)] = {
+                    k: float(row.get(k) or 0.0) for k in ACQUISITION_KEYS
+                }
 
 
 def in_workbench(fn):
@@ -324,7 +370,8 @@ def sample(context, root, episode, artifact_dir, *, frame_indices=None):
         offset = 0.0
         if camera:
             relative, offset = video_relative(state, episode, camera)
-            cap = cv2.VideoCapture(str(backend().inside(relative, root)))
+            with _acquiring(episode, "decode_s"):
+                cap = cv2.VideoCapture(str(backend().inside(relative, root)))
             if not cap.isOpened():
                 raise ValueError("Cannot decode the selected video")
             reader = FrameReader(cap)
@@ -332,13 +379,15 @@ def sample(context, root, episode, artifact_dir, *, frame_indices=None):
 
             from .video_evidence import frame_index
 
-            video_sha = file_hash(backend().inside(relative, root))
-            pts = frame_index(
-                backend().inside(relative, root),
-                artifact_dir
-                / f"episode_{episode:06d}--{quote(camera, safe='._-')}--video-index.json",
-                checksum=video_sha,
-            )
+            with _acquiring(episode, "hash_s"):
+                video_sha = file_hash(backend().inside(relative, root))
+            with _acquiring(episode, "pts_scan_s"):
+                pts = frame_index(
+                    backend().inside(relative, root),
+                    artifact_dir
+                    / f"episode_{episode:06d}--{quote(camera, safe='._-')}--video-index.json",
+                    checksum=video_sha,
+                )
         try:
             for position in positions:
                 row = table.iloc[position]
@@ -372,13 +421,16 @@ def sample(context, root, episode, artifact_dir, *, frame_indices=None):
                     )
                     if cache_path.is_file() and image_path.is_file():
                         cached = json.loads(cache_path.read_text())
-                        if (
-                            cached["key"] == cache_key
-                            and file_hash(image_path) == cached["row"]["sha256"]
-                        ):
+                        if cached["key"] == cache_key:
+                            with _acquiring(episode, "hash_s"):
+                                same = file_hash(image_path) == cached["row"]["sha256"]
+                        else:
+                            same = False
+                        if same:
                             evidence.append(cached["row"])
                             continue
-                    image = reader.read(decoded_frame)
+                    with _acquiring(episode, "decode_s"):
+                        image = reader.read(decoded_frame)
                     size = [int(image.shape[0]), int(image.shape[1])]
                     # Lossless evidence; native coordinates are never resized.
                     ok, encoded = cv2.imencode(".png", image)
@@ -392,7 +444,8 @@ def sample(context, root, episode, artifact_dir, *, frame_indices=None):
                     artifact = evidence_id + ".png"
                     (artifact_dir / artifact).write_bytes(data)
                     used += len(data)
-                    sha = hashlib.sha256(data).hexdigest()
+                    with _acquiring(episode, "hash_s"):
+                        sha = hashlib.sha256(data).hexdigest()
                 evidence.append(
                     EvidenceRef(
                         id=evidence_id,
