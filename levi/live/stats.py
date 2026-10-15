@@ -10,8 +10,8 @@ is read back by ``read`` (damaged lines are skipped, missing fields read as
 
 Schema ``levi.live.episode_stats.v1``; field names and units are fixed, new
 fields may be added, none is renamed (``batch``, ``timeline.completed_at``,
-``timeline.first_request_at`` and ``model.tokens`` were added later: a record
-written before reads them as ``None``). All seconds are plain numbers (float);
+``timeline.first_request_at``, ``model.tokens`` and ``stages`` were added later:
+a record written before reads them as ``None``). All seconds are plain numbers (float);
 a value that could not be measured is ``null``.
 
     at                 epoch seconds the record was written
@@ -52,6 +52,20 @@ a value that could not be measured is ``null``.
                spec{guideline,release_review,release_review_version,
                sha256{file: hash}}, provider,
                model
+    stages:    where the time between the episode's end and its result went
+               (``stages_of``; every field null when not measured, never 0
+               for "unknown"): decode_s, pts_scan_s, hash_s -- this worker's
+               seconds acquiring the episode's evidence (opening and decoding
+               frames, the video's presentation-time index, SHA-256 of video
+               and evidence PNGs; ``levi.agent.media``); queue_s -- from
+               ``.complete`` to the first model request, less the planning of
+               the run that made it; drain_wait_s -- from the episode's last
+               model response to the last response of its run (waiting for the
+               rest of the batch); drain_write_s -- from that last response to
+               the commit (or, with no commit, the verdict): review and
+               writing; cpu_rss_peak -- the worker process's peak resident
+               memory so far in KiB (``getrusage(RUSAGE_SELF).ru_maxrss`` on
+               Linux), sampled when the record is written
     operator_label     the operator label (ground truth) from the rollout's
                        metadata (``criteria.operator_label``): {outcome, by[, ended_by]},
                        outcome success/failure/discarded/unlabeled, by who
@@ -67,6 +81,11 @@ import json
 import math
 import time
 from pathlib import Path
+
+try:  # not on every platform; the peak is then "not measured"
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None
 
 from . import jsonio
 
@@ -135,8 +154,19 @@ TEMPLATE = {
         "provider": None,
         "model": None,
     },
+    "stages": {
+        "decode_s": None,
+        "pts_scan_s": None,
+        "hash_s": None,
+        "queue_s": None,
+        "drain_wait_s": None,
+        "drain_write_s": None,
+        "cpu_rss_peak": None,
+    },
     "operator_label": None,
 }
+# ``stages.*`` units: seconds, except ``cpu_rss_peak`` (KiB).
+ACQUISITION = ("decode_s", "pts_scan_s", "hash_s")
 
 
 def _fill(template, value):
@@ -318,6 +348,109 @@ def usage_of(journals, episode, probe=False) -> dict:
         "external_tokens": 0,
         "first_request_at": first,
     }
+
+
+def _steps(events, episode):
+    """``(start, end)`` of the episode's model requests in one journal
+    (cache hits are not requests)."""
+    out = []
+    for event in events:
+        if event.get("type") != "model_step" or event.get("episode") != episode:
+            continue
+        usage = event.get("usage") or {}
+        end = num(event.get("time"))
+        if usage.get("cached") or end is None:
+            continue
+        out.append((end - float(usage.get("elapsed_seconds") or 0.0), end))
+    return out
+
+
+def _last_response(events):
+    """The last model response of a run (any episode), or None."""
+    ends = [
+        num(e.get("time"))
+        for e in events
+        if e.get("type") == "model_step" and not (e.get("usage") or {}).get("cached")
+    ]
+    ends = [t for t in ends if t is not None]
+    return max(ends) if ends else None
+
+
+def _span(value):
+    return None if value is None else round(max(0.0, value), 3)
+
+
+def stages_of(
+    journals,
+    episode,
+    *,
+    base=None,
+    runs=None,
+    plan_seconds=None,
+    done_at=None,
+    done_stage=None,
+    acquisition=None,
+    rss_peak=None,
+) -> dict:
+    """The ``stages`` block of one episode's record (see the module docstring).
+
+    ``journals`` is ``[(stage, events)]`` as for ``usage_of`` and ``runs`` the
+    run id of each (same order); ``plan_seconds`` is ``{run_id: seconds}`` the
+    worker spent planning each run; ``base`` the episode's ``.complete`` (epoch
+    seconds); ``done_at`` the commit (or verdict) time and ``done_stage`` the
+    journals it closes (``temporal`` or ``review``); ``acquisition`` this
+    episode's ``{decode_s, pts_scan_s, hash_s}``; ``rss_peak`` KiB. Pure: it
+    reads only what it is given, and an unknown input gives null, never 0.
+    Spans are clamped at 0 (one clock, but rounding)."""
+    runs = list(runs or [None] * len(journals))
+    plan_seconds = plan_seconds or {}
+    first = first_run = None
+    for (_, events), run in zip(journals, runs, strict=False):
+        for start, _ in _steps(events, episode):
+            if first is None or start < first:
+                first, first_run = start, run
+    queue = None
+    if first is not None and num(base) is not None:
+        planned = num(plan_seconds.get(first_run)) if first_run else None
+        if planned is not None:
+            queue = first - float(base) - planned
+    wait = write = None
+    if num(done_at) is not None and done_stage:
+        mine, theirs = [], []
+        for stage, events in journals:
+            if stage != done_stage:
+                continue
+            ends = [end for _, end in _steps(events, episode)]
+            if ends:
+                mine += ends
+                last = _last_response(events)
+                if last is not None:
+                    theirs.append(last)
+        if mine and theirs:
+            wait = max(theirs) - max(mine)
+            write = float(done_at) - max(theirs)
+    got = acquisition if isinstance(acquisition, dict) else {}
+    return {
+        **{
+            k: None if num(got.get(k)) is None else round(got[k], 3)
+            for k in ACQUISITION
+        },
+        "queue_s": _span(queue),
+        "drain_wait_s": _span(wait),
+        "drain_write_s": _span(write),
+        "cpu_rss_peak": int(rss_peak) if num(rss_peak) is not None else None,
+    }
+
+
+def rss_peak_kib():
+    """This process's peak resident memory in KiB (Linux ``ru_maxrss``), or
+    None where it cannot be read. Only this process: nothing under /proc and
+    no other process is looked at."""
+    if resource is None:
+        return None
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    return None
 
 
 def after(moment, base):

@@ -183,6 +183,9 @@ class Worker:
         self.lengths: dict = {}
         self.view: Path | None = None
         self.gated = [0, 0.0]  # times the gate stopped it, and for how long
+        # Seconds spent in ``runs.plan`` per run id (``stats.stages_of``
+        # subtracts them from the queue time); kept in the batch like ``walls``.
+        self.plan_s: dict = {}
 
     # --- plumbing -------------------------------------------------------------
 
@@ -384,7 +387,10 @@ class Worker:
         }
 
     def plan(self, context):
+        began = time.perf_counter()
         run = self.call("runs.plan", context, principal=self.planner)
+        with contextlib.suppress(Exception):  # a record only
+            self.plan_s[run["id"]] = round(time.perf_counter() - began, 3)
         if run["plan"]["questions"]:
             raise RuntimeError(f"plan has open questions: {run['plan']['questions']}")
         return run["id"]
@@ -857,10 +863,17 @@ class Worker:
             ("temporal", all_events(self.store, k["run_id"]))
             for k in (batch.get("temporal") or {}).values()
         ]
+        runs = [k["run_id"] for k in (batch.get("temporal") or {}).values()]
         if batch.get("anchored"):
             journals.append(
                 ("review", all_events(self.store, batch["anchored"]["run_id"]))
             )
+            runs.append(batch["anchored"]["run_id"])
+        acquired: dict = {}
+        with contextlib.suppress(Exception):
+            from levi.agent import media
+
+            acquired = media.acquisition_times()
         frames = self.frame_counts()
         waking = self.vllm_timings()
         for number, demo in enumerate(batch["demos"]):
@@ -901,6 +914,8 @@ class Worker:
                         frames=frames.get(episode),
                         waking=waking if number == 0 else {},
                         batch=batch,
+                        runs=runs,
+                        acquisition=acquired.get(episode),
                     ),
                     c.resources.log_max_mb * 1024 * 1024,
                     c.resources.log_backups,
@@ -930,9 +945,22 @@ class Worker:
         return {}
 
     def stats_row(
-        self, demo, episode, row, journals, *, first, frames, waking, batch=None
+        self,
+        demo,
+        episode,
+        row,
+        journals,
+        *,
+        first,
+        frames,
+        waking,
+        batch=None,
+        runs=None,
+        acquisition=None,
     ):
-        """The ``live/stats.jsonl`` record of one demo (schema in stats.py)."""
+        """The ``live/stats.jsonl`` record of one demo (schema in stats.py).
+        ``runs`` is the run id of each journal; ``acquisition`` the episode's
+        evidence-acquisition seconds (``levi.agent.media``)."""
         p = self.config.pipeline
         temporal = row.get("temporal") or {}
         verdict = row.get("verdict") or {}
@@ -960,6 +988,21 @@ class Worker:
                         label = proposal.get("subtask_id") or "unlabeled"
                         labels[label] = labels.get(label, 0) + 1
         fps_seconds = self.lengths.get(demo)
+        # A failure here costs only this block (null), never the record.
+        stages = None
+        with contextlib.suppress(Exception):
+            committed = temporal.get("committed_at") is not None
+            stages = stats.stages_of(
+                journals,
+                episode,
+                base=base,
+                runs=runs,
+                plan_seconds=self.plan_s,
+                done_at=temporal["committed_at"] if committed else verdict.get("at"),
+                done_stage="temporal" if committed else "review",
+                acquisition=acquisition,
+                rss_peak=stats.rss_peak_kib(),
+            )
         return {
             "schema": stats.SCHEMA,
             "at": round(time.time(), 3),
@@ -1035,6 +1078,8 @@ class Worker:
                 # else the [judge.task_text] entry they used (folder or text).
                 "task_rewritten": self.judged_task()[1],
             },
+            # Where the time went (a record only; ``stats.stages_of``).
+            "stages": stages,
             # The operator label (ground truth), apart from the verdict.
             "operator_label": stats.operator_brief(row.get("operator_label")),
             # How the automatic results were made (capability.py); absent for
@@ -1174,6 +1219,13 @@ class Worker:
         # worker killed without warning loses its current phase's share.
         self.walls = dict(batch.get("walls") or {})
         self.gated = list(batch.get("gated") or [0, 0.0])
+        self.plan_s = dict(batch.get("plan_s") or {})
+        with contextlib.suppress(Exception):
+            from levi.agent import media
+
+            # This batch's evidence-acquisition seconds so far (a resumed
+            # batch keeps what earlier workers measured).
+            media.reset_acquisition(batch.get("acquisition"))
         if batch["demos"]:
             if self.config.pipeline.temporal:
                 self.timed(
@@ -1193,6 +1245,13 @@ class Worker:
         finally:
             self.walls[stage] = self.walls.get(stage, 0.0) + time.monotonic() - began
             batch["walls"], batch["gated"] = dict(self.walls), list(self.gated)
+            with contextlib.suppress(Exception):
+                from levi.agent import media
+
+                batch["plan_s"] = dict(self.plan_s)
+                batch["acquisition"] = {
+                    str(k): v for k, v in media.acquisition_times().items()
+                }
             with contextlib.suppress(Exception):
                 self.save_current(batch)
 

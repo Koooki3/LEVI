@@ -1,6 +1,7 @@
 """``live/stats.jsonl``: one structured record per labelled demo."""
 
 import json
+import sys
 import time
 
 from test_live_gpu import live, serve, wait_for  # noqa: F401  (fixtures, helper)
@@ -58,6 +59,9 @@ def test_the_schema_is_fixed_and_a_record_is_filled_with_nulls():
             "result.verdict.events", "result.verdict.valid_events",
             "result.verdict.undecided", "result.review", "result.spec",
             "result.provider", "result.model", "operator_label",
+            "stages.decode_s", "stages.pts_scan_s", "stages.hash_s",
+            "stages.queue_s", "stages.drain_wait_s", "stages.drain_write_s",
+            "stages.cpu_rss_peak",
         ]
     )  # fmt: skip
 
@@ -208,6 +212,18 @@ def test_a_labelled_batch_writes_one_complete_record_per_demo(env):  # noqa: F81
         )
         assert r["spec"]["guideline"].startswith("generic-guideline")
         assert r["spec"]["sha256"] and r["provider"]
+        # Where the time went: seconds, never negative; the peak in KiB.
+        st = row["stages"]
+        assert set(st) == set(stats.TEMPLATE["stages"])
+        for key in ("queue_s", "drain_wait_s", "drain_write_s"):
+            assert isinstance(st[key], float) and st[key] >= 0, (key, st)
+        assert st["queue_s"] <= t["to_first_request_s"] + 0.01
+        assert st["drain_write_s"] <= t["to_commit_s"] + 0.01
+        for key in stats.ACQUISITION:
+            assert st[key] is None or (isinstance(st[key], float) and st[key] >= 0)
+        if sys.platform.startswith("linux"):
+            assert isinstance(st["cpu_rss_peak"], int)
+            assert 1024 < st["cpu_rss_peak"] < 1024**3  # KiB: 1 MiB .. 1 TiB
     # Nothing secret in the file.
     text = (e.ws / "live/stats.jsonl").read_text().lower()
     assert not {"api_key", "authorization", "bearer", "secret"} & set(text.split())
@@ -298,3 +314,109 @@ def test_the_worker_reads_what_the_supervisor_timed(monkeypatch):
     assert worker.Worker.vllm_timings() == {}
     monkeypatch.delenv("LEVI_LIVE_VLLM_TIMINGS")
     assert worker.Worker.vllm_timings() == {}
+
+
+def _step(episode, at, seconds, cached=False):
+    return {
+        "type": "model_step", "episode": episode, "phase": "coarse", "time": at,
+        "usage": {"elapsed_seconds": seconds, "cached": cached},
+    }  # fmt: skip
+
+
+def test_stages_split_queue_and_drain_from_the_journals():
+    """Episode 3 ends at 100 and its run was planned for 2 s; its first request
+    starts at 108 (110 - 2), so 6 s were queue. Its last response is at 120,
+    the run's last (episode 4) at 130, the commit at 135."""
+    temporal = [
+        {"type": "planned", "time": 104.0},
+        _step(3, 110.0, 2.0),
+        _step(3, 120.0, 3.0),
+        _step(4, 130.0, 5.0),
+        _step(3, 140.0, 1.0, cached=True),  # a cache hit is not a request
+    ]
+    review = [_step(3, 150.0, 1.0)]
+    got = stats.stages_of(
+        [("temporal", temporal), ("review", review)],
+        3,
+        base=100.0,
+        runs=["run-t", "run-r"],
+        plan_seconds={"run-t": 2.0, "run-r": 9.0},
+        done_at=135.0,
+        done_stage="temporal",
+        acquisition={"decode_s": 0.25, "pts_scan_s": 0.0124, "hash_s": 0.5},
+        rss_peak=512000,
+    )
+    assert got == {
+        "decode_s": 0.25,
+        "pts_scan_s": 0.012,
+        "hash_s": 0.5,
+        "queue_s": 6.0,
+        "drain_wait_s": 10.0,
+        "drain_write_s": 5.0,
+        "cpu_rss_peak": 512000,
+    }
+    assert set(got) == set(stats.TEMPLATE["stages"])
+    assert all(v >= 0 for v in got.values())
+    assert isinstance(got["cpu_rss_peak"], int)
+    # Review only: the drain closes on the verdict and the review's journal.
+    only = stats.stages_of(
+        [("review", review)], 3, base=100.0, runs=["run-r"],
+        plan_seconds={"run-r": 9.0}, done_at=151.5, done_stage="review",
+    )  # fmt: skip
+    assert only["queue_s"] == 40.0  # 149 - 100 - 9
+    assert only["drain_wait_s"] == 0.0 and only["drain_write_s"] == 1.5
+
+
+def test_stages_that_were_not_measured_are_null_never_zero():
+    journal = [_step(3, 110.0, 2.0)]
+    # No plan time for the run, no base, no end, no acquisition, no peak.
+    got = stats.stages_of([("temporal", journal)], 3)
+    assert got == dict.fromkeys(stats.TEMPLATE["stages"])
+    assert stats.stages_of([("temporal", journal)], 3, base=100.0)["queue_s"] is None
+    # An episode that made no request has no queue and no drain.
+    none = stats.stages_of(
+        [("temporal", journal)], 9, base=100.0, runs=["r"],
+        plan_seconds={"r": 1.0}, done_at=200.0, done_stage="temporal",
+    )  # fmt: skip
+    assert none["queue_s"] is None and none["drain_wait_s"] is None
+    assert none["drain_write_s"] is None
+    # Damaged inputs read as unmeasured, not as a crash.
+    bad = stats.stages_of(
+        [("temporal", [{"type": "model_step", "episode": 3, "time": "x"}])],
+        3, base="y", acquisition={"decode_s": "z"}, rss_peak=True,
+    )  # fmt: skip
+    assert bad == dict.fromkeys(stats.TEMPLATE["stages"])
+    # A span that rounding puts a hair below zero is 0, never negative.
+    tight = stats.stages_of(
+        [("temporal", journal)], 3, base=108.0005, runs=["r"],
+        plan_seconds={"r": 0.0}, done_at=109.9999, done_stage="temporal",
+    )  # fmt: skip
+    assert tight["queue_s"] == 0.0 and tight["drain_write_s"] == 0.0
+
+
+def test_an_older_record_without_stages_reads_them_as_null(tmp_path):
+    folder = tmp_path / "live"
+    folder.mkdir()
+    old = {"schema": stats.SCHEMA, "demo": "demo_0001", "at": 5.0,
+           "timeline": {"to_commit_s": 3.0}}  # fmt: skip
+    newer = {**old, "demo": "demo_0002", "at": 6.0,
+             "stages": {"queue_s": 1.5, "future_s": 2.0}}  # fmt: skip
+    (folder / stats.FILE).write_text(json.dumps(old) + "\n" + json.dumps(newer) + "\n")
+    rows = stats.read(folder)
+    assert [r["demo"] for r in rows] == ["demo_0001", "demo_0002"]
+    assert rows[0]["stages"] == dict.fromkeys(stats.TEMPLATE["stages"])
+    assert rows[0]["timeline"]["to_commit_s"] == 3.0
+    # A newer writer's unknown stage survives; the known ones keep their meaning.
+    assert rows[1]["stages"]["queue_s"] == 1.5 and rows[1]["stages"]["future_s"] == 2.0
+    assert rows[1]["stages"]["cpu_rss_peak"] is None
+
+
+def test_the_peak_memory_is_this_process_in_kib():
+    peak = stats.rss_peak_kib()
+    if not sys.platform.startswith("linux"):
+        return
+    import resource
+
+    assert isinstance(peak, int) and peak > 1024  # a Python process: > 1 MiB
+    # ru_maxrss never goes down, and it is the same number getrusage gives.
+    assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss >= peak
