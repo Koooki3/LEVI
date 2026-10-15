@@ -734,6 +734,10 @@ prewarm = true                  # 必需：在线判定从不冷启动 vLLM
 | `result.provider`、`result.model` | 模型配置名和服务的模型 |
 | `result.task_rewritten` | 判定引用的是 rollout 记录的原指令时为 `null`，否则是 `task_text` 或 `task_folder`，即匹配到的 `[judge.task_text]` 的键（[判定用的任务文字](#判定用的任务文字)）；后台标注关闭、只收在线结果的片段，用在线结果自带的 `task_rewritten` |
 | `operator_label` | `{outcome, by}`（元数据写明片段怎么结束时另有 `ended_by`，取值 `budget` 或 `operator_key`）：来自 rollout 元数据的操作员标签（真值）（`success`、`failure`、`discarded` 或 `unlabeled`；`by` 为 `operator`、`key`、`timeout-adjudicated` 等），或 `null`（没有标签，或旧记录）。它从不属于 `result.verdict`；见[双标签](#双标签操作员和-agent) |
+| `stages.decode_s`、`stages.pts_scan_s`、`stages.hash_s` | 这一批的 worker 为这个片段取证据花的秒数：打开视频并解码或定位帧；读视频的显示时间戳索引；对视频和证据 PNG 做 SHA-256（含缓存校验）。按片段的各相机、各运行累加（`levi/agent/media.py`）；这一批没有为它读过证据时为 `null` |
+| `stages.queue_s` | 从 `.complete` 到这个片段第一个模型请求，减去 worker 规划发出该请求的那次运行所花的时间（没有请求或没有那次规划时间时为 `null`） |
+| `stages.drain_wait_s`、`stages.drain_write_s` | 片段最后一个模型响应之后：先等它所在运行的最后一个响应（批里其余片段），再从那个响应到提交（没有提交时到判定）：复核和写入。两者加上模型时间合起来就是 `to_commit_s − to_first_request_s` |
+| `stages.cpu_rss_peak` | worker 进程到写记录时为止的常驻内存峰值，单位 **KiB**（Linux 上的 `getrusage(RUSAGE_SELF).ru_maxrss`），在写记录时采样；只量本进程，不读其他进程，也不读 `/proc` |
 
 这个文件是本服务工作的记录，LEVI 自己从不读取，也不是训练数据。
 

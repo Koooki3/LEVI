@@ -31,6 +31,12 @@ of each. `unmeasured` lists what no record carries yet (frame decode,
 presentation-timestamp scan, hashing, queue time, peak memory). The usage
 samples are opened read-only; the gate file's session names are not copied.
 
+The live worker now writes these figures into each `live/stats.jsonl` record,
+in a `stages` block (`decode_s`, `pts_scan_s`, `hash_s`, `queue_s`,
+`drain_wait_s`, `drain_write_s` in seconds, `cpu_rss_peak` in KiB; definitions
+in docs/LIVE.md, "Per-episode statistics"). Older records read them as `null`.
+Until the trace reads that block it still lists them as unmeasured.
+
 ## Benchmark
 
 ```
