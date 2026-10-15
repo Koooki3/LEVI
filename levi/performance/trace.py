@@ -35,7 +35,6 @@ UNMEASURED = (
     "decode_s",
     "pts_scan_s",
     "hash_s",
-    "png_encode_s",
     "queue_s",
     "cpu_rss_peak",
     "gpu_memory_peak",
@@ -218,6 +217,46 @@ def read_costs(workspace, limit=200) -> list:
     return rows[-limit:]
 
 
+def read_call_timing(workspace, limit=2000) -> list:
+    """The ``timing`` block of each cached model call (``levi.inference.timing``: image encoding and the request,
+    on LEVI's side), oldest first; [] when the store or the block is missing. Opened read-only."""
+    path = workbench_state(workspace) / "agent" / "workbench.sqlite3"
+    if not path.is_file():
+        return []
+    try:
+        db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+        try:
+            found = db.execute(
+                "SELECT body FROM records WHERE kind='model_cache'"
+            ).fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return []
+    rows = []
+    for (body,) in found:
+        try:
+            timing = (json.loads(body).get("usage") or {}).get("timing")
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(timing, dict):
+            rows.append(timing)
+    return rows[-limit:]
+
+
+def summarize_calls(rows) -> dict:
+    """Distributions of the per-call timing (``stats.dist``)."""
+    pick = lambda key: [r.get(key) for r in rows]
+    return {
+        "calls": len(rows),
+        "encode_s": stats.dist(pick("encode_seconds")),
+        "request_s": stats.dist(pick("request_seconds")),
+        "images": stats.dist(pick("images_encoded")),
+        "image_bytes": stats.dist(pick("image_bytes")),
+        "bytes_in": stats.dist(pick("bytes_in")),
+    }
+
+
 def _usage_brief(row) -> dict:
     keys = (
         "run_id", "agent_key", "workflow", "episodes", "evidence_frames",
@@ -266,4 +305,7 @@ def build(live_dir=None, workspace=None, since=None, limit=None) -> dict:
         }
         out["usage"] = [_usage_brief(r) for r in usage]
         out["cost"] = [_cost_brief(r) for r in costs]
+        calls = read_call_timing(workspace)
+        out["sources"]["workspace"]["timed_calls"] = len(calls)
+        out["calls"] = summarize_calls(calls)
     return out

@@ -4,10 +4,12 @@ existing approved annotation workflow."""
 import base64
 import json
 import math
+import time
 from pathlib import Path
 
 from levi.agent.schema import ModelOutput
 
+from . import timing
 from .ollama import OllamaClient
 from .transport import OllamaTransport
 
@@ -126,6 +128,7 @@ def encode_image(path, config=None):
     or, with the profile's ``image_max_side``, a copy whose longer side is at
     most that (area interpolation, PNG). The evidence file and its hash never
     change; coordinates in the evidence text stay native."""
+    started = time.perf_counter()
     data = Path(path).read_bytes()
     side = getattr(config, "image_max_side", None)
     if side:
@@ -144,7 +147,13 @@ def encode_image(path, config=None):
             )
             if ok:
                 data = encoded.tobytes()
-    return base64.b64encode(data).decode("ascii")
+    encoded_text = base64.b64encode(data).decode("ascii")
+    timing.add(
+        encode_seconds=time.perf_counter() - started,
+        images_encoded=1,
+        image_bytes=len(data),
+    )
+    return encoded_text
 
 
 KINDS_BY_WORKFLOW = {
@@ -584,6 +593,7 @@ class LocalProvider:
         from .gpu import require_free
 
         require_free(config)
+        clock = timing.start()
         images = [encode_image(path, config) for path in paths]
         from levi.agent.observations import skills
         from levi.agent.schema import TaskContext
@@ -685,6 +695,8 @@ class LocalProvider:
                 for key in ("load_seconds", "prefill_seconds", "decode_seconds")
                 if key in usage
             },
+            # ... and on LEVI's side: image encoding and the request (L2-PERF-TRACE).
+            "timing": timing.finish(*clock),
         }
         fill = lean_fill(summary, summary.get("workflow"), draft) if lean else None
         try:
@@ -735,6 +747,7 @@ class LocalProvider:
         from .gpu import require_free
 
         require_free(config)
+        clock = timing.start()
         message = {"role": "user", "content": question}
         if paths:
             message["images"] = [encode_image(path, config) for path in paths]
@@ -776,6 +789,7 @@ class LocalProvider:
                 for key in ("load_seconds", "prefill_seconds", "decode_seconds")
                 if key in usage
             },
+            "timing": timing.finish(*clock),
         }
 
     @staticmethod

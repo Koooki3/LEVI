@@ -12,7 +12,7 @@ python -m levi.performance trace --live-dir <工作区>/live --workspace <工作
 
 `--workspace` 是 LEVI 工作区（即 `LEVI_WORKSPACE` 文件夹）：用量样本读自其中的 `outputs/LEVI/workbench/agent/workbench.sqlite3`，成本记录读自 `outputs/LEVI/datasets/*/tasks/*/ledger.json`；直接给 workbench 文件夹也可以。
 
-输出一份 JSON（`levi.performance.trace.v1`），由 `live/stats.jsonl`、`live/gate.jsonl`、Agent 用量样本和已关闭运行的成本记录合并而成，每个来源都可省略。对每个已标注的片段，它给出 `trace_id`（由数据集、demo、会话、批次和片段序号哈希得到，不落盘）、各阶段耗时（镜像、规划、首个请求、提交、判定）、模型耗时与 token、不在模型里花掉的时间，以及片段期间 GPU 闸门关闭了多久。`summary` 给出各项的中位数、p90、最大值和均值。`unmeasured` 列出目前没有任何记录的项目（帧解码、显示时间戳扫描、哈希、排队时间、内存峰值）。用量样本以只读方式打开；闸门文件里的会话名不会被复制。
+输出一份 JSON（`levi.performance.trace.v1`），由 `live/stats.jsonl`、`live/gate.jsonl`、Agent 用量样本和已关闭运行的成本记录合并而成，每个来源都可省略。对每个已标注的片段，它给出 `trace_id`（由数据集、demo、会话、批次和片段序号哈希得到，不落盘）、各阶段耗时（镜像、规划、首个请求、提交、判定）、模型耗时与 token、不在模型里花掉的时间，以及片段期间 GPU 闸门关闭了多久。`summary` 给出各项的中位数、p90、最大值和均值。`unmeasured` 列出目前没有任何记录的项目（帧解码、显示时间戳扫描、哈希、排队时间、内存峰值）。`calls` 按每次缓存下来的模型调用，给出 LEVI 这一侧重新编码证据图片和等待请求所花的时间、图片数量和收发字节数的分布（`levi/inference/timing.py`；在此之前缓存的调用没有这一块）。用量样本以只读方式打开；闸门文件里的会话名不会被复制。
 
 实时标注的 worker 现在把这些数写进 `live/stats.jsonl` 每条记录的 `stages` 块（`decode_s`、`pts_scan_s`、`hash_s`、`queue_s`、`drain_wait_s`、`drain_write_s` 单位为秒，`cpu_rss_peak` 单位为 KiB；定义见 docs/LIVE.zh-CN.md 的“每个片段的统计”）。旧记录读出来是 `null`。trace 读取这个块之前，仍把它们列为未测量。
 

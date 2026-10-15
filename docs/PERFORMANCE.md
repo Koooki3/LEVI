@@ -28,7 +28,10 @@ is stored), the stage times (mirror, plan, first request, commit, verdict),
 model seconds and tokens, the time not spent in the model, and how long the GPU
 gate was closed during the episode. `summary` gives the median, p90, max and mean
 of each. `unmeasured` lists what no record carries yet (frame decode,
-presentation-timestamp scan, hashing, queue time, peak memory). The usage
+presentation-timestamp scan, hashing, queue time, peak memory). `calls` gives the
+distribution, per cached model call, of the time LEVI spent re-encoding evidence
+images and waiting for the request, the images and the bytes sent and received
+(`levi/inference/timing.py`; calls cached before it carry no such block). The usage
 samples are opened read-only; the gate file's session names are not copied.
 
 The live worker now writes these figures into each `live/stats.jsonl` record,

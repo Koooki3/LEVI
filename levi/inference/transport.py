@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from levi.agent.security import endpoint_addresses
 
+from . import timing
 from .ollama import OllamaError
 
 # Stopping a run must stop the model computing for it. A request blocks for
@@ -196,6 +197,11 @@ class OllamaTransport:
             raise OllamaError(f"{self.label} connection failed") from exc
         finally:
             _unregister(owner, state)
+            timing.add(
+                request_seconds=time.monotonic() - started,
+                requests_sent=1,
+                bytes_in=total,
+            )
 
     def request(self, method, path, payload):
         chunks = self._chunks(method, path, payload)
