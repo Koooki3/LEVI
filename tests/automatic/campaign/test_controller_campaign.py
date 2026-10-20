@@ -130,7 +130,11 @@ def test_a_crash_in_the_middle_of_a_launch_is_never_launched_again_by_itself(
     wait_for(lambda: world.snapshot(cid)["controller"]["alive"] is False)
     monkeypatch.setattr(A.DryRunLauncher, "launch", real)
     world.client.post(f"{URL}/{cid}/attach", json={"request_id": "att-1"})
-    locked = world.wait_state(cid, "FAULT_LOCKED")
+    world.wait_state(cid, "FAULT_LOCKED")
+    # The state turns FAULT_LOCKED before the recovery question is posted:
+    # wait for the question, then check the state did not move on.
+    locked = world.wait_todo(cid, "recover_run")
+    assert locked["state"] == "FAULT_LOCKED"
     assert locked["wait_reason"] == "recovery_ambiguous"
     assert locked["safety"]["fused"] is True
     assert locked["todo"]["kind"] == "recover_run"
