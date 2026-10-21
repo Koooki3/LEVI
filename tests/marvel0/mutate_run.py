@@ -360,6 +360,35 @@ MUTATIONS = [
         "        self._child = None",
         SUP,
     ),
+    # --- keys with the control switch off (RIG-15) ---------------------------------------
+    (
+        "switch off: exit_home in the stop allow-list",
+        "run.py",
+        'STOP_KEYS = ("end_at_gate",)',
+        'STOP_KEYS = ("end_at_gate", "exit_home")',
+        SUP,
+    ),
+    (
+        "switch off: the key route does not read the switch",
+        "run.py",
+        '        if action not in STOP_KEYS and not self._enabled():\n            raise Refuse("run_disabled")',
+        "        if False:\n            pass",
+        SUP,
+    ),
+    (
+        "switch off: the page still offers the motion keys",
+        "run.py",
+        "    if not c.enabled and name not in STOP_KEYS:",
+        "    if False:",
+        SUP,
+    ),
+    (
+        "switch off: q at the gate refused too",
+        "run.py",
+        'STOP_KEYS = ("end_at_gate",)',
+        "STOP_KEYS = ()",
+        SUP,
+    ),
     # --- start ---------------------------------------------------------------------------
     (
         "start: no control switch",

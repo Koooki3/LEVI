@@ -49,7 +49,10 @@ the one the command card renders (`command.render` is the only producer of the c
   refused until the episode number changes. Enter is sent once per gate and never again; `q` is refused behind an Enter
   that has not been taken (the running loop reads that `q` as "quit"). A key is a request with its own token (30 s,
   bound to the run, the session, the episode number and the state; used once) and a `request_id`; one byte, one request at
-  a time; the byte is written only after "sent" was synced, so a crash loses a key and never doubles it.
+  a time; the byte is written only after "sent" was synced, so a crash loses a key and never doubles it. With hosted runs
+  switched off (`[client] enabled`), every key that moves the arm or sends it home (Enter, `s`, `f`, `d`, exit and go
+  home) is refused (`run_disabled`) before anything is recorded, even with a token taken earlier; `q` at the gate, hold
+  and end still work (`STOP_KEYS` in `run.py` is the allow-list; a new key is refused until it is named there).
 - **Hold** (`POST /run/hold`). SIGSTOP to the client's whole process group: no new target is sent, the arm stays at the
   last one. One click, no phrase, no token, always available while a client exists, idempotent, never waits for a lock.
   **Nothing resumes it**: afterwards the only action is end. (A resumed step would send one stale action, and a hold at
@@ -327,7 +330,8 @@ with the owner at the arm and a hand on the emergency stop.
   跑了两次。标签每个片段只发一次：客户端还在保存片段时的第二次点击会留在键盘缓冲里，变成下一个闸门的 `s`；所以第一个键之后的所有键都被拒绝，
   直到片段号变化。回车每个闸门只发一次，不再发第二次；回车还没被客户端取走时，`q` 也被拒绝（运行循环会把那个 `q` 读成“退出”）。每个键都是一次带自己令牌的请求
   （30 秒，绑定运行、会话、片段号和状态，只能用一次）加 `request_id`；一次一个字节、一次一个请求；字节在“已发送”记录落盘之后才写入，所以崩溃只会丢掉
-  一个键，不会重复一个键。
+  一个键，不会重复一个键。控制文件里关闭了托管（`[client] enabled`）时，所有会让机械臂动或回位的键（回车、`s`、`f`、`d`、退出并回位）都被拒绝（`run_disabled`），
+  在记录任何东西之前就拒绝，之前拿到的令牌也不行；闸门处的 `q`、保持和结束仍然可用（允许清单是 `run.py` 里的 `STOP_KEYS`；新加的键在被列进去之前一律被拒绝）。
 - **保持**（`POST /run/hold`）。对客户端的整个进程组发 SIGSTOP：不再发出新目标，机械臂停在最后一个目标上。一次点击，不要短语，不要令牌，只要客户端存在就始终可用，
   可重复，从不等锁。**没有任何东西会让它恢复**：之后唯一的动作是结束。（恢复会多发一个过期动作，在步数上限提示处的保持恢复后还会变成盲走回位。）
 - **结束**（`POST /run/end`，短语 `end client run`，点一下页面上的“结束运行”按钮就发送，不弹窗）。闸门处是 `q`（一个键）；已冻结、失联或仍在启动的客户端则对其进程组发 SIGKILL。绝不用 SIGTERM 加

@@ -183,6 +183,11 @@ LABELS = ("success", "failure", "discard")
 # (_go_home, run_robotiq_client.py:924: no min-z, no step limit, the gripper
 # opens): the page says so beside each.
 BLIND = ("enter", "success", "failure", "discard", "exit_home")
+# The keys that stay allowed while ``[client] enabled`` is off: the ones that
+# only stop or end the client (``q`` at the start gate ends it with no motion).
+# An allow-list, so a new key is refused while the switch is off until it is
+# named here. Hold and end are routes of their own and never ask the switch.
+STOP_KEYS = ("end_at_gate",)
 # The floor of each task the client measured, and the form of the prompt it is
 # looked up by (command.TASK_TABLE_MIN_Z, the client's TASK_MIN_Z).
 RESTRICTED_FLOORS = command.TASK_TABLE_MIN_Z
@@ -951,6 +956,8 @@ def _key_entry(name: str, d: Derived, c: Context) -> dict:
         return _entry("not_product", blind)
     if d.state not in states:
         return _entry("state_not_allowed", blind, state=d.state)
+    if not c.enabled and name not in STOP_KEYS:
+        return _entry("not_enabled", blind)
     if name == "enter" and c.enter_locked:
         return _entry("enter_locked", blind)
     if name == "end_at_gate" and c.enter_locked:
@@ -2477,6 +2484,10 @@ class Supervisor:
         if action not in KEY_RULES:
             raise Refuse("state_not_allowed", state="unknown")
         site = self.site_loader()
+        # The switch is read before anything is written: with hosted runs off,
+        # only a key that stops the client (STOP_KEYS) still goes through.
+        if action not in STOP_KEYS and not self._enabled():
+            raise Refuse("run_disabled")
         self._require_real()
         directory = self._existing_folder(site)
         return self._transaction(

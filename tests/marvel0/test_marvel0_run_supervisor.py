@@ -748,6 +748,88 @@ def test_q_at_the_gate_ends_the_run_without_motion(machine):
     assert m.signals == [], "nothing was signalled"
 
 
+# With ``[client] enabled`` off the keys that move the arm or send it home are
+# refused; the ones that only stop or end the client are not. Written out here,
+# not read from ``run.STOP_KEYS``, so a key moved into the allow-list fails.
+MOTION_KEYS = {
+    "enter": "at_gate",
+    "success": "running",
+    "failure": "running",
+    "exit_home": "running",
+    "discard": "awaiting_label",
+}
+STOP_KEYS = {"end_at_gate": "at_gate"}
+
+
+def to_state(m, state):
+    m.start()
+    at_gate(m)
+    if state == "at_gate":
+        return
+    m.press("enter")
+    m.typed()
+    if state == "running":
+        running(m)
+    else:
+        judging(m)
+
+
+def test_every_key_is_either_a_motion_or_a_stop_key():
+    assert set(MOTION_KEYS) | set(STOP_KEYS) == set(run.KEY_RULES)
+    assert not set(MOTION_KEYS) & set(STOP_KEYS)
+
+
+@pytest.mark.parametrize("action", sorted(MOTION_KEYS))
+def test_a_motion_key_is_refused_once_hosted_runs_are_switched_off(machine, action):
+    """The switch turned off after the page took its token: the key is refused
+    before any request is recorded, and nothing reaches the keyboard."""
+    m = machine
+    to_state(m, MOTION_KEYS[action])
+    c = m.sup.challenge({"purpose": run.PURPOSES[action]})
+    body = {
+        "request_id": f"req-off-{action}",
+        "action": action,
+        "challenge": c["challenge"],
+        "confirm": "exit and go home" if action == "exit_home" else "",
+    }
+    m.enabled = False
+    assert refusal(m.sup.key, body)[:2] == (403, "run_disabled")
+    assert m.typed() == b""
+    assert record.get_request(m.folder, body["request_id"]) is None
+    assert not [r for r in m.history() if r.get("request_id") == body["request_id"]]
+    view = m.look()
+    assert view["actions"][action]["why_not"]["code"] == "not_enabled"
+    assert refusal(m.sup.challenge, {"purpose": run.PURPOSES[action]})[1] == (
+        "not_enabled"
+    )
+    assert view["actions"]["hold"]["allowed"], "hold never asks the switch"
+    # switched on again, the same click goes through as before
+    m.enabled = True
+    assert m.sup.key(body)["sent"] == action
+    assert m.typed() == run.KEY_RULES[action][0]
+
+
+@pytest.mark.parametrize("action", sorted(STOP_KEYS))
+def test_a_stop_key_still_works_with_hosted_runs_switched_off(machine, action):
+    m = machine
+    to_state(m, STOP_KEYS[action])
+    m.enabled = False
+    assert m.look()["actions"][action]["allowed"]
+    assert m.press(action)["sent"] == action
+    assert m.typed() == run.KEY_RULES[action][0]
+
+
+def test_hold_and_end_still_work_with_hosted_runs_switched_off(machine):
+    m = machine
+    to_state(m, "running")
+    m.enabled = False
+    assert m.hold()["held"] is True
+    assert m.look()["state"] == "held"
+    assert m.end()["ended"] is True
+    assert m.signals == [(m.child.pid, signal.SIGSTOP), (m.child.pid, signal.SIGKILL)]
+    assert m.typed() == b""
+
+
 def test_a_request_sent_twice_sends_the_key_once(machine):
     m = machine
     m.start()
