@@ -1396,17 +1396,21 @@ def test_the_fake_client_prints_the_strings_of_the_fixture_the_reader_reads():
 # --- the floor of a task (RIG-08) ------------------------------------------------------------
 
 
-def test_a_restricted_task_below_its_floor_is_refused_though_the_command_form_allows_it(
+def test_a_restricted_task_below_its_floor_is_refused_by_the_form_and_the_run(
     tmp_path,
 ):
     site = make_site(tmp_path)
     for prompt, floor in ((SCREWS, 0.075), (PLATES, 0.05325)):
-        # the command form allows it: an explicit --min-z beats the client's table
-        form = command.validate(
-            site, SP_MODEL, {"model_id": SP, "prompt": prompt, "min_z": 0.03}
-        )
-        assert form.min_z == 0.03
-        assert run.min_z_problem(prompt, form.min_z) == {
+        # an explicit --min-z beats the client's table, so the form refuses it
+        with pytest.raises(command.FormError) as caught:
+            command.validate(
+                site, SP_MODEL, {"model_id": SP, "prompt": prompt, "min_z": 0.03}
+            )
+        assert caught.value.code == "min_z_below_task_table"
+        assert caught.value.extra == {"floor": floor, "min_z": "0.03"}
+        # the start check reads the same floor
+        assert run.task_floor(prompt) == command.task_floor(prompt) == floor
+        assert run.min_z_problem(prompt, 0.03) == {
             "floor": floor,
             "min_z": "0.03",
         }

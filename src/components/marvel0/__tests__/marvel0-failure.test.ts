@@ -251,6 +251,19 @@ describe("sayFailure", () => {
         "en",
       ),
     ).toContain("0.025");
+    // RIG-08: the floor the client measured for the task, in both languages
+    for (const lang of ["en", "zh"] as const) {
+      const text = words(
+        fail(
+          "min_z_below_task_table",
+          { floor: 0.075, min_z: "0.05", field: "min_z" },
+          422,
+        ),
+        lang,
+      );
+      expect(text).toContain("0.075");
+      expect(text).not.toContain("min_z_below_task_table");
+    }
     expect(
       words(
         fail("min_z_above_home", { home: 0.235951, field: "min_z" }, 422),

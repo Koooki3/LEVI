@@ -426,10 +426,17 @@ MUTATIONS = [
         RUN,
     ),
     (
-        "start: the floor is not checked on the start itself",
+        "start: the command form lets an explicit min-z beat the task floor",
+        "command.py",
+        "    if measured is not None and number < measured:",
+        "    if False:",
+        SUP,
+    ),
+    (
+        "start: the floor refusal loses the hosted run's own code",
         "run.py",
-        '        if problem:\n            raise Refuse("min_z_below_task_floor", **problem)',
-        "        if False:\n            pass",
+        '            if exc.code == "min_z_below_task_table":',
+        "            if False:",
         SUP,
     ),
     (

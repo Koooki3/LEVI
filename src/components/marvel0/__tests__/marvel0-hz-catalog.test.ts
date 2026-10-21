@@ -125,7 +125,6 @@ describe("the backend's words against the page's", () => {
         "unverified_model",
         "rtc_margin_low",
         "rtc_never_fits",
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "step_cap_tight",

@@ -82,7 +82,7 @@ def test_the_golden_file_covers_the_forms_that_matter():
         "rtc_off_open_loop_default",
         "rtc_horizon_8_margin_low",
         "unverified_model",
-        "restricted_screws_below_table",
+        "restricted_screws_at_table_floor",
     } <= names
     assert all(not any("control" in t for t in c["argv"]) for c in GOLDEN["cases"])
     assert all("hz" not in c["argv"][-1] for c in GOLDEN["cases"])
@@ -340,7 +340,7 @@ def test_a_warning_only_carries_params_where_the_page_needs_numbers(tmp_path):
     for w in rendered(tmp_path).warnings:
         assert "params" not in w, w
     for w in rendered(tmp_path, {"control_hz": 50}).warnings:
-        if w["code"] in {"min_z_below_task_table", "unverified_model"}:
+        if w["code"] in {"unverified_model"}:
             assert "params" not in w
         else:
             assert isinstance(w["params"], dict) and w["params"], w["code"]

@@ -529,7 +529,7 @@ path in it is a `/path/to/...` placeholder, so write this machine's own.
 | `remote_host`, `robot_server_url` | where the client finds the policy server and the robot server | `"127.0.0.1"`, `"http://127.0.0.1:5000/"` |
 | `[cameras]` `view`, `wrist` | the two D405 serials (6 to 16 digits, different), always written into the client command | `"262622274256"`, `"262622275490"` |
 | `[home]` `pose`, `duration_s` | the six-number home pose and how long the client takes to go there (1 to 30 seconds: a shorter time would make a large move fast) | `[0.481902, -0.011145, 0.235951, 3.119139, 0.008288, -0.883962]`, `3.0` |
-| `[safety]` `min_z_floor`, `min_z_default` | the lowest `--min-z` (the form can only raise it) and its default; both above 0 and below the home height. The template's `0.025` is below the table height the client measured (0.04658 m); the marvel0 owner chose it as the default (2026-11-11). Only the screws (0.075) and plates (0.05325) instructions have a floor the client measured, and a lower `min_z` for them carries the `min_z_below_task_table` warning; any other instruction has none and carries no floor warning | `0.025`, `0.025` |
+| `[safety]` `min_z_floor`, `min_z_default` | the lowest `--min-z` (the form can only raise it) and its default; both above 0 and below the home height. The template's `0.025` is below the table height the client measured (0.04658 m); the marvel0 owner chose it as the default (2026-11-11). Only the screws (0.075) and plates (0.05325) instructions have a floor the client measured: for them the form raises its default to that floor and refuses a lower `min_z` (`min_z_below_task_table`, RIG-08); any other instruction has none and carries no floor warning | `0.025`, `0.025` |
 | `max_xy`, `max_step_m`, `max_step_rad`, `rx_range`, `ry_range`, `rz_range` | the client's motion limits (a range is `[low, high]`); the file is refused when `max_xy` is not above 0 and at most 1.0, `max_step_m` above 0 and at most 0.2, or `max_step_rad` above 0 and at most 0.5 (the client's defaults are 0.85, 0.10 and 0.35) | `0.85`, `0.10`, `0.35`, `[1.50, 4.03]`, `[-0.74, 0.96]`, `[-2.44, 0.77]` |
 | `binarize_gripper`, `require_matching_server`, `allow_unknown_prompt` | the client's three switches | `true`, `true`, `false` |
 | `[caps]` `max_steps_default`, `max_steps_cap`, `eval_num_default`, `eval_num_cap` | steps per episode and number of episodes: default and the cap a form cannot pass | `500`, `3000`, `5`, `50` |
@@ -908,7 +908,7 @@ warnings under "Check before you run it".
 `min_z`, `rtc`, `rtc_horizon`, `control_hz`, `rollout_group` and `note`. A field
 outside the form (`levi_mode`, `max_xy`, `max_step_m`, `allow_unknown_prompt`, ...)
 is refused; types are strict. Defaults come from the site file: steps and
-episodes, `min_z_default`, RTC on with the site's horizon (with RTC off,
+episodes, `min_z_default` (raised to the floor the client measured for the task, for the screws and plates instructions), RTC on with the site's horizon (with RTC off,
 `rtc_horizon` is the open-loop horizon; with RTC on above 10 Hz an empty horizon
 is lowered, see **Control rate** below), the control rate 10 Hz, the rollout group
 `<model>_rtc_demo` (`<model>_demo` without RTC) and the note `marvel0 page:
@@ -919,7 +919,11 @@ Bounds (a refusal is `422` with `{code, field, message}`): `max_steps` and
 `eval_num_out_of_range`); the horizon is 1 to the RTC maximum, or to the
 open-loop maximum with RTC off (`rtc_horizon_out_of_range`); `min_z` is a finite
 number above 0 (`min_z_not_positive`), not below the site floor
-(`min_z_below_floor`) and below the home height (`min_z_above_home`); the
+(`min_z_below_floor`), not below the floor the client measured for the task,
+0.075 for the screws instruction and 0.05325 for the plates one
+(`min_z_below_task_table`, with that `floor`: the client lets an explicit
+`--min-z` beat its own table, risk RIG-08), and below the home height
+(`min_z_above_home`); the
 rollout group is a slug of letters, digits, `.`, `_`, `-`, at most 80, starting
 with a letter or digit and without `..` (`rollout_group_invalid`); `control_hz` is
 exactly 5, 10, 20, 25 or 50 as a whole number (`control_hz_unsupported` with the
@@ -971,12 +975,9 @@ form allow is never shown (`500 command_self_check`). The answer also holds:
   (horizon above 7 at 10 Hz; the beats grow with the rate, and the warning then
   carries `params`); `rtc_never_fits` when not even a horizon of 1 fits;
   `control_hz_not_trained`, `control_hz_untested`, `step_cap_tight` and
-  `episode_short` for a rate other than 10 Hz (see **Control rate**);
-  `min_z_below_task_table` when `min_z` is below the floor the
-  client measured for the task (0.075 for the screws instruction, 0.05325 for the
-  plates instruction; any other instruction has no measured floor and is not
-  warned about): an explicit `--min-z` beats the
-  client's own table, so a lower value lowers the floor of that task;
+  `episode_short` for a rate other than 10 Hz (see **Control rate**). A `min_z` below the floor the client measured for the screws or
+  plates instruction is no warning: the form refuses it, see above; any other
+  instruction has no measured floor and is not warned about;
 - `hands`: keep a hand on the physical e-stop; this page never starts the arm
   stack or this client.
 

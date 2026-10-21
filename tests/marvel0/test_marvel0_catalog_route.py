@@ -214,6 +214,8 @@ def test_preview_uses_no_process_and_no_socket(machine, monkeypatch):
     assert preview(client).status_code == 200
 
 
+SCREWS = models.RESTRICTED_PROMPTS[0]
+
 REFUSED = [
     ({"model_id": "no_such_model"}, "model_unknown", "model_id"),
     ({"model_id": "reset_r1_step20000"}, "model_unknown", "model_id"),
@@ -225,6 +227,7 @@ REFUSED = [
     ({"eval_num": 51}, "eval_num_out_of_range", "eval_num"),
     ({"min_z": 0}, "min_z_not_positive", "min_z"),
     ({"min_z": 0.01}, "min_z_below_floor", "min_z"),
+    ({"prompt": SCREWS, "min_z": 0.05}, "min_z_below_task_table", "min_z"),
     ({"min_z": 0.3}, "min_z_above_home", "min_z"),
     ({"rtc_horizon": 9}, "rtc_horizon_out_of_range", "rtc_horizon"),
     ({"rtc": False, "rtc_horizon": 11}, "rtc_horizon_out_of_range", "rtc_horizon"),
@@ -246,6 +249,20 @@ def test_preview_refuses_with_the_code_and_the_field(machine, body, code, field)
     detail = reply.json()["detail"]
     assert detail["code"] == code and detail["field"] == field and detail["message"]
     assert str(tmp_path) not in reply.text
+
+
+def test_a_min_z_below_the_floor_of_the_task_names_the_floor(machine):
+    """RIG-08: the client lets an explicit --min-z beat its task table, and the
+    page's command always has one."""
+    client, _ = machine
+    detail = preview(client, prompt=SCREWS, min_z=0.05).json()["detail"]
+    assert (detail["code"], detail["floor"], detail["min_z"]) == (
+        "min_z_below_task_table",
+        0.075,
+        "0.05",
+    )
+    doc = preview(client, prompt=SCREWS).json()
+    assert "--min-z=0.075" in doc["argv"] and doc["warnings"] == []
 
 
 def test_preview_takes_each_control_rate_and_answers_what_it_changes(machine):

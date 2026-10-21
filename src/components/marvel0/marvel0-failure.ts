@@ -89,6 +89,7 @@ const BY_CODE: Record<string, string> = {
 
   min_z_not_positive: "marvel0.err.min_z_not_positive",
   min_z_below_floor: "marvel0.err.min_z_below_floor",
+  min_z_below_task_table: "marvel0.err.min_z_below_task_table",
   min_z_above_home: "marvel0.err.min_z_above_home",
   prompt_unknown_for_model: "marvel0.err.prompt_unknown_for_model",
   max_steps_out_of_range: "marvel0.err.out_of_range",
@@ -197,6 +198,7 @@ function paramsOf(f: ApiFailure): Params {
     case "chunk_accel_first_close_cap_invalid":
       return { lambda: show(x.lambda_max) };
     case "min_z_below_floor":
+    case "min_z_below_task_table":
       return { floor: show(x.floor) };
     case "min_z_above_home":
       return { home: show(x.home) };
@@ -286,6 +288,7 @@ const FORM_CODES = new Set([
   "invalid_type",
   "min_z_not_positive",
   "min_z_below_floor",
+  "min_z_below_task_table",
   "min_z_above_home",
   "prompt_unknown_for_model",
   "prompt_invalid",

@@ -787,50 +787,104 @@ def test_an_instruction_without_a_measured_floor_is_never_warned_about(tmp_path,
 SCREWS, PLATES = M.RESTRICTED_PROMPTS
 
 
-@pytest.mark.parametrize(
-    "prompt,min_z,warned",
-    [
-        # The client's table: screws 0.075, plates 0.05325 (TASK_MIN_Z); an
-        # explicit --min-z beats it there, so a number between them is a lower
-        # floor than the client would have used for screws.
-        (SCREWS, 0.06, True),
-        (SCREWS, 0.07, True),
-        (SCREWS, 0.075, False),
-        (SCREWS, 0.1, False),
-        (PLATES, 0.06, False),
-        (PLATES, 0.05, True),
-        ("stack_the_plates_of_same_color_together", 0.05, True),
-        (PROMPT, 0.06, False),
-        (PROMPT, 0.05, False),  # no measured floor: the site floor is its floor
-        (PROMPT, 0.025, False),
-    ],
-)
-def test_the_floor_is_compared_with_the_table_of_the_task(
-    tmp_path, prompt, min_z, warned
+# --- the floor of a task (RIG-08) -------------------------------------------------------------
+#
+# The client lets an explicit --min-z beat its own table (run_robotiq_client.py
+# apply_task_min_z), and this command always has one, so the form holds the
+# table itself: it starts at the task's floor and refuses a lower value. (It is
+# not a warning any more: a form below the floor never reaches the preview.)
+
+TASK_FLOORS = [(SCREWS, 0.075), (PLATES, 0.05325)]
+
+
+def test_the_measured_floors_are_one_table_for_the_form_and_the_run():
+    from levi.marvel0 import run
+
+    assert C.TASK_TABLE_MIN_Z == {SCREWS: 0.075, PLATES: 0.05325}
+    for prompt, floor in TASK_FLOORS:
+        assert C.task_floor(prompt) == run.task_floor(prompt) == floor
+    assert C.task_floor(PROMPT) is None and run.task_floor(PROMPT) is None
+
+
+@pytest.mark.parametrize("prompt,floor", TASK_FLOORS)
+def test_the_default_min_z_is_the_floor_of_the_task(tmp_path, prompt, floor):
+    # the sample site's default (0.025) is below both floors
+    _, _, form = form_for(tmp_path, {"prompt": prompt})
+    assert form.min_z == floor
+    preview = rendered(tmp_path, {"prompt": prompt})
+    assert f"--min-z={floor}" in preview.argv
+    assert "min_z_below_task_table" not in codes(preview)
+
+
+def test_a_site_default_above_the_floor_of_the_task_is_kept(tmp_path):
+    site = make_site(tmp_path, safety={"min_z_default": 0.08})
+    for prompt, _ in TASK_FLOORS:
+        assert form_for(tmp_path, {"prompt": prompt}, site=site)[2].min_z == 0.08
+
+
+def test_an_instruction_without_a_measured_floor_keeps_the_site_default(tmp_path):
+    # neither a refusal nor a raised default nor a warning: the site floor is its floor
+    assert form_for(tmp_path)[2].min_z == 0.025
+    assert form_for(tmp_path, {"min_z": 0.025})[2].min_z == 0.025
+    assert codes(rendered(tmp_path)) == []
+
+
+@pytest.mark.parametrize("prompt,floor", TASK_FLOORS)
+def test_an_explicit_min_z_below_the_floor_of_the_task_is_refused(
+    tmp_path, prompt, floor
 ):
-    preview = rendered(tmp_path, {"prompt": prompt, "min_z": min_z})
-    assert ("min_z_below_task_table" in codes(preview)) is warned
+    # the site floor, a number between, and just under the floor of the task
+    for value in (0.025, 0.03, float(C.marvel0_site.number(floor - 0.001))):
+        error = refused(tmp_path, {"prompt": prompt, "min_z": value})
+        assert (error.code, error.field) == ("min_z_below_task_table", "min_z")
+        assert error.extra == {"floor": floor, "min_z": C.marvel0_site.number(value)}
+        assert error.message
 
 
-def test_the_warning_names_the_floor_of_the_task(tmp_path):
-    text = {
-        w["code"]: w["text"]
-        for w in rendered(tmp_path, {"prompt": SCREWS, "min_z": 0.06}).warnings
-    }["min_z_below_task_table"]
-    assert "0.075" in text and "0.06 " in text
+def test_the_floor_of_the_task_follows_the_client_normalisation(tmp_path):
+    error = refused(
+        tmp_path,
+        {
+            "prompt": "pick_screws_of_same_size_into_the_empty_slot_of_screw_box",
+            "min_z": 0.06,
+        },
+    )
+    assert (error.code, error.extra["floor"]) == ("min_z_below_task_table", 0.075)
+
+
+def test_the_site_floor_is_named_before_the_floor_of_the_task(tmp_path):
+    assert refused(tmp_path, {"prompt": SCREWS, "min_z": 0.01}).code == (
+        "min_z_below_floor"
+    )
+
+
+@pytest.mark.parametrize("prompt,floor", TASK_FLOORS)
+@pytest.mark.parametrize("above", [0.0, 0.01, 0.1])
+def test_an_explicit_min_z_at_or_above_the_floor_of_the_task_is_taken(
+    tmp_path, prompt, floor, above
+):
+    value = float(C.marvel0_site.number(floor + above))
+    preview = rendered(tmp_path, {"prompt": prompt, "min_z": value})
+    assert f"--min-z={C.marvel0_site.number(value)}" in preview.argv
+    assert "min_z_below_task_table" not in codes(preview)
+
+
+def test_the_self_check_refuses_a_command_below_the_floor_of_the_task(tmp_path):
+    site = make_site(tmp_path)
+    argv = rendered(tmp_path, {"prompt": SCREWS}).argv
+    C.verify_argv(argv, site, False)
+    low = ["--min-z=0.06" if t.startswith("--min-z=") else t for t in argv]
+    with pytest.raises(C.SelfCheckError, match="min_z_below_task_table"):
+        C.verify_argv(low, site, False)
 
 
 def test_every_warning_has_a_code_and_a_text_without_a_path(tmp_path):
     preview = rendered(
         tmp_path,
-        {"rtc_horizon": 8, "prompt": SCREWS, "min_z": 0.06},
+        {"rtc_horizon": 8, "prompt": SCREWS},
         mdl=model(verified=False),
     )
-    assert set(codes(preview)) == {
-        "unverified_model",
-        "rtc_margin_low",
-        "min_z_below_task_table",
-    }
+    assert set(codes(preview)) == {"unverified_model", "rtc_margin_low"}
     for warning in preview.warnings:
         assert set(warning) == {"code", "text"} and warning["text"]
         assert "/" not in warning["text"]

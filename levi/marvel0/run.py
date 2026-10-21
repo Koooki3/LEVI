@@ -484,18 +484,17 @@ def session_name(group: str, prompt: str) -> str:
 def task_floor(prompt: str) -> float | None:
     """The floor the client measured for ``prompt`` when it is one of the two
     tasks that have one, else None (an unlisted task is neither refused nor
-    warned about: the site's min_z_floor is its floor)."""
-    for task, floor in RESTRICTED_FLOORS.items():
-        if command._normalise(task) == command._normalise(prompt):
-            return floor
-    return None
+    warned about: the site's min_z_floor is its floor). One answer for the
+    command form and the hosted run: ``command.task_floor``."""
+    return command.task_floor(prompt)
 
 
 def min_z_problem(prompt: str, min_z: float) -> dict | None:
     """``{"floor", "min_z"}`` when an explicit ``--min-z`` is below the floor of
     a restricted task. The client lets an explicit ``--min-z`` beat its task
-    table (``apply_task_min_z``, run_robotiq_client.py:834: RIG-08), so
-    ``command.validate`` alone would hand the screws task a floor of 0.025."""
+    table (``apply_task_min_z``, run_robotiq_client.py:834: RIG-08);
+    ``command.validate`` refuses such a form (``min_z_below_task_table``), and
+    the start check lists the same comparison."""
     floor = task_floor(prompt)
     if floor is not None and min_z < floor:
         return {"floor": floor, "min_z": command.marvel0_site.number(min_z)}
@@ -2179,10 +2178,14 @@ class Supervisor:
             form = command.validate(site, model, form_body, arm)
             preview = command.render(site, model, form, arm)
         except command.FormError as exc:
+            if exc.code == "min_z_below_task_table":
+                # RIG-08: the hosted run answers it with its own code.
+                raise Refuse(
+                    "min_z_below_task_floor",
+                    floor=exc.extra["floor"],
+                    min_z=exc.extra["min_z"],
+                ) from None
             raise FormRefuse(exc) from None
-        problem = min_z_problem(form.prompt, form.min_z)
-        if problem:
-            raise Refuse("min_z_below_task_floor", **problem)
         return model, form, preview
 
     def _gate_checks(self, site, form, deep=True, facts=None):

@@ -4,7 +4,8 @@ the page shows the command and a person pastes it into a terminal of their own.
 
 What a person may choose is the form: model, task instruction, step and episode
 limits, the control rate (``--control-hz``: 5, 10, 20, 25 or 50, nothing else),
-``--min-z`` (never below the site floor, always below the home height), RTC on
+``--min-z`` (never below the site floor nor below the floor the client measured
+for the task, always below the home height), RTC on
 or off with its horizon, rollout group and note, and, at 10 Hz, in-chunk
 acceleration (another client entry point) with its rule: v1 and v2 with plain
 inference (``--accel-rule=v2``; v1 is the client's default and is not written),
@@ -79,12 +80,13 @@ HANDS = (
     "This preview starts nothing: the arm stack and the client have their own "
     "start buttons, each with its own confirmation."
 )
-# The client's measured floor of each task (TASK_MIN_Z of run_robotiq_client.py):
-# an explicit --min-z beats it there, so a lower one is allowed (down to the site
-# floor) but the fingertips can then reach the table. Other instructions have no
-# measured floor and are not warned about: the site's min_z_floor is theirs. Until
-# 2026-11-11 they were compared with the plates floor, so the default form (min z
-# 0.025, the owner's default) always carried the warning.
+# The client's measured floor of each task (TASK_MIN_Z of run_robotiq_client.py).
+# An explicit --min-z beats it there (RIG-08), so the form defaults to it and
+# refuses a lower one: the fingertips would reach the table. Other instructions
+# have no measured floor and are neither refused nor warned about: the site's
+# min_z_floor is theirs. Until 2026-11-11 they were compared with the plates
+# floor, so the default form (min z 0.025, the owner's default) always carried
+# the warning.
 TASK_TABLE_MIN_Z = {RESTRICTED_PROMPTS[0]: 0.075, RESTRICTED_PROMPTS[1]: 0.05325}
 ACTION_HORIZON = 10  # actions per chunk
 RTC_LATENCY_BEATS = 3  # measured inference latency in control beats, at REFERENCE_HZ
@@ -470,10 +472,22 @@ def _control_hz(body):
     return value
 
 
-def _min_z(site, body):
+def task_floor(prompt) -> float | None:
+    """The floor the client measured for this instruction when it is one of the
+    two tasks that have one, else None. The client normalises the instruction
+    before it looks the task up. The hosted run (``run.task_floor``) reads the
+    same answer."""
+    for task, floor in TASK_TABLE_MIN_Z.items():
+        if _normalise(task) == _normalise(prompt):
+            return floor
+    return None
+
+
+def _min_z(site, body, prompt):
+    measured = task_floor(prompt)
     value = body.get("min_z")
     if value is None:
-        value = site.safety.min_z_default
+        value = max(site.safety.min_z_default, measured or 0.0)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise FormError("invalid_type", "min_z", "min_z must be a number")
     try:
@@ -493,6 +507,15 @@ def _min_z(site, body):
             "min_z",
             "min_z cannot go below the site floor",
             floor=floor,
+        )
+    if measured is not None and number < measured:
+        raise FormError(
+            "min_z_below_task_table",
+            "min_z",
+            "min_z cannot go below the floor the client measured for this task; "
+            "the fingertips would reach the table",
+            floor=measured,
+            min_z=marvel0_site.number(number),
         )
     if number >= home:
         raise FormError(
@@ -682,7 +705,7 @@ def _validate(site, restricted, model_id, body, arm=NO_ARM):
         caps.eval_num_cap,
         "eval_num_out_of_range",
     )
-    min_z = _min_z(site, body)
+    min_z = _min_z(site, body, prompt)
     control_hz = _control_hz(body)
     # Rule v3 is the one rule that runs with every inference mode (it is a request for v3 if the rule says so and the
     # page offers it); v1 and v2 are plain inference only.
@@ -1088,16 +1111,6 @@ def verify_argv(argv, site, restricted, arm=NO_ARM) -> None:
         )
 
 
-def _task_floor(prompt) -> float | None:
-    """The client's measured floor for this instruction (it normalises the
-    instruction before it looks the task up); None for an instruction it has
-    no floor for."""
-    for task, floor in TASK_TABLE_MIN_Z.items():
-        if _normalise(task) == _normalise(prompt):
-            return floor
-    return None
-
-
 def _warning(code, text, **params) -> dict:
     """A warning: a stable ``code``, the English ``text``, and the ``params``
     the page words it with where the sentence holds numbers that are not fixed."""
@@ -1302,16 +1315,6 @@ def _warnings(site, model, form, arm=NO_ARM) -> list:
                 "Rule v2 also hurries curved chunks and the actions before a gripper change, and sends the "
                 "gripper command with the arm settled, not while it moves as in the teleoperated demos; it has "
                 "only been replayed open loop.",
-            )
-        )
-    table = _task_floor(form.prompt)
-    if table is not None and form.min_z < table:
-        out.append(
-            _warning(
-                "min_z_below_task_table",
-                f"min-z {marvel0_site.number(form.min_z)} is below {table}, "
-                "the floor the client measured for this task; "
-                "the fingertips can reach the table.",
             )
         )
     return out + _rate_warnings(site, form)

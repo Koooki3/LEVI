@@ -230,7 +230,7 @@ ROS 日志目录取 `LEVI_ROS_LOG_DIR`，其次 `ROS_LOG_DIR`，再次 `~/.ros/l
 | `remote_host`、`robot_server_url` | 客户端到哪里找策略服务器和机器人服务器 | `"127.0.0.1"`、`"http://127.0.0.1:5000/"` |
 | `[cameras]` `view`、`wrist` | 两个 D405 的序列号（6 到 16 位数字，且不相同），客户端命令里总是写出 | `"262622274256"`、`"262622275490"` |
 | `[home]` `pose`、`duration_s` | 六个数的起始位姿，以及客户端回到那里用多长时间（1 到 30 秒：时间更短会让大幅度的移动变快） | `[0.481902, -0.011145, 0.235951, 3.119139, 0.008288, -0.883962]`、`3.0` |
-| `[safety]` `min_z_floor`、`min_z_default` | `--min-z` 的下限（表单只能抬高它）和默认值；都大于 0，且低于起始高度。模板里的 `0.025` 低于客户端测得的桌面高度（0.04658 m）；marvel0 的主人在 2026-11-11 选它作默认值。只有螺丝（0.075）和盘子（0.05325）两条命令有客户端测得的下限，`min_z` 低于它时带 `min_z_below_task_table` 警告；其他命令没有测得的下限，不带这条警告 | `0.025`、`0.025` |
+| `[safety]` `min_z_floor`、`min_z_default` | `--min-z` 的下限（表单只能抬高它）和默认值；都大于 0，且低于起始高度。模板里的 `0.025` 低于客户端测得的桌面高度（0.04658 m）；marvel0 的主人在 2026-11-11 选它作默认值。只有螺丝（0.075）和盘子（0.05325）两条命令有客户端测得的下限：这两条的表单把默认值抬到该下限，并拒绝更低的 `min_z`（`min_z_below_task_table`，RIG-08）；其他命令没有测得的下限，不带警告 | `0.025`、`0.025` |
 | `max_xy`、`max_step_m`、`max_step_rad`、`rx_range`、`ry_range`、`rz_range` | 客户端的运动界限（范围写成 `[低, 高]`）；`max_xy` 须大于 0 且不超过 1.0、`max_step_m` 大于 0 且不超过 0.2、`max_step_rad` 大于 0 且不超过 0.5，否则整个文件被拒绝（客户端默认值分别是 0.85、0.10、0.35） | `0.85`、`0.10`、`0.35`、`[1.50, 4.03]`、`[-0.74, 0.96]`、`[-2.44, 0.77]` |
 | `binarize_gripper`、`require_matching_server`、`allow_unknown_prompt` | 客户端的三个开关 | `true`、`true`、`false` |
 | `[caps]` `max_steps_default`、`max_steps_cap`、`eval_num_default`、`eval_num_cap` | 每个片段的步数和片段数：默认值，以及表单不能超过的上限 | `500`、`3000`、`5`、`50` |
@@ -356,9 +356,9 @@ GPU 锁只从第 15 步持有到服务器常驻显存为止（状态离开 `star
 
 在页面上，**评测客户端命令**卡片里有表单（模型、任务指令——以站点已知的任务指令作提示（受限模型则是它的那两条）、每个片段的最大步数、评测数量、最低高度、RTC 及其步数、控制频率、数据分组、备注；任务指令、步数、评测数量、最低高度和控制频率（10 Hz）从站点的默认值开始；分组留空则用占位符里显示的默认值，备注留空则用一条写着模型、RTC 和执行步数的默认备注）、**由站点文件固定**的参数列表，以及**生成命令**按钮。生成的命令旁有**复制**按钮，以及“本页面没有运行它”的说明；命令生成之后表单又改了，命令会标为过期，必须重新生成。命令下面，卡片会说明策略服务器卡片里的服务器是否适合这条命令（模型和 RTC 模式一致、仍在启动、没有就绪、是别的模型、没有按 RTC 部署，或是手动启动的因而无从得知），并在“运行前请注意”下列出警告。
 
-`POST /api/levi/marvel0/command/preview` 接受一份封闭的表单：`model_id` 和 `prompt`（任务指令），以及可选的 `max_steps`、`eval_num`（片段数）、`min_z`、`rtc`、`rtc_horizon`、`control_hz`、`rollout_group` 和 `note`。表单以外的字段（`levi_mode`、`max_xy`、`max_step_m`、`allow_unknown_prompt` 等）一律拒绝；类型是严格的。默认值来自站点文件：步数和片段数、`min_z_default`、RTC 开并取站点的执行步数（关掉 RTC 时，`rtc_horizon` 是开环执行步数；RTC 开且频率高于 10 Hz 时，留空的执行步数会降低，见下文**控制频率**）、控制频率 10 Hz、rollout 组 `<模型>_rtc_demo`（不用 RTC 时是 `<模型>_demo`）和备注 `marvel0 page: <模型> rtc=on horizon=<n>`。
+`POST /api/levi/marvel0/command/preview` 接受一份封闭的表单：`model_id` 和 `prompt`（任务指令），以及可选的 `max_steps`、`eval_num`（片段数）、`min_z`、`rtc`、`rtc_horizon`、`control_hz`、`rollout_group` 和 `note`。表单以外的字段（`levi_mode`、`max_xy`、`max_step_m`、`allow_unknown_prompt` 等）一律拒绝；类型是严格的。默认值来自站点文件：步数和片段数、`min_z_default`（螺丝和盘子两条命令会抬到客户端为该任务测得的下限）、RTC 开并取站点的执行步数（关掉 RTC 时，`rtc_horizon` 是开环执行步数；RTC 开且频率高于 10 Hz 时，留空的执行步数会降低，见下文**控制频率**）、控制频率 10 Hz、rollout 组 `<模型>_rtc_demo`（不用 RTC 时是 `<模型>_demo`）和备注 `marvel0 page: <模型> rtc=on horizon=<n>`。
 
-界限（拒绝时返回 `422`，带 `{code, field, message}`）：`max_steps` 和 `eval_num` 为 1 到站点上限（`max_steps_out_of_range`、`eval_num_out_of_range`）；执行步数为 1 到 RTC 的上限，关掉 RTC 时为 1 到开环上限（`rtc_horizon_out_of_range`）；`min_z` 是有限的数，大于 0（`min_z_not_positive`），不低于站点下限（`min_z_below_floor`），并且低于起始高度（`min_z_above_home`）；`control_hz` 只能是整数 5、10、20、25 或 50（`control_hz_unsupported`，`options` 里列出可选值；字符串、`20.0` 这样的浮点数、布尔值等一律是 `invalid_type`）；rollout 组是由字母、数字、`.`、`_`、`-` 组成的短名，至多 80 个字符，以字母或数字开头，不含 `..`（`rollout_group_invalid`）。
+界限（拒绝时返回 `422`，带 `{code, field, message}`）：`max_steps` 和 `eval_num` 为 1 到站点上限（`max_steps_out_of_range`、`eval_num_out_of_range`）；执行步数为 1 到 RTC 的上限，关掉 RTC 时为 1 到开环上限（`rtc_horizon_out_of_range`）；`min_z` 是有限的数，大于 0（`min_z_not_positive`），不低于站点下限（`min_z_below_floor`），不低于客户端为该任务测得的下限，即螺丝命令 0.075、盘子命令 0.05325（`min_z_below_task_table`，带这个 `floor`：客户端让显式的 `--min-z` 压过它自己的表，风险 RIG-08），并且低于起始高度（`min_z_above_home`）；`control_hz` 只能是整数 5、10、20、25 或 50（`control_hz_unsupported`，`options` 里列出可选值；字符串、`20.0` 这样的浮点数、布尔值等一律是 `invalid_type`）；rollout 组是由字母、数字、`.`、`_`、`-` 组成的短名，至多 80 个字符，以字母或数字开头，不含 `..`（`rollout_group_invalid`）。
 
 **任务指令**是单独一个 argv 元素，从不经过 shell。为空、超过 300 个字符（或站点设的更低上限）、含引号、反斜杠、`$`、反引号或 `!`、含控制字符（普通空格以外的空白也算），或以短横线开头时会被拒绝（`prompt_invalid`，附 `reason`：`empty`、`too_long`、`forbidden_char`、`control_char`、`leading_dash`）；受限模型只接受客户端那两条任务指令（`prompt_unknown_for_model`）。备注遵守同样的规则，上限是它自己的（`note_invalid`）。
 
@@ -368,7 +368,7 @@ GPU 锁只从第 15 步持有到服务器常驻显存为止（状态离开 `star
 
 - `server_requirements`：模型和配置，以及策略服务器是否必须按 RTC 部署（带 `--rtc` 的客户端需要 RTC 服务器）；
 - `control`：控制频率带来的变化，用数字表示（见**控制频率**）；
-- `warnings`（从不拒绝）：`unverified_model`；`rtc_margin_low`，即执行步数加上约 3 拍推理延迟超过一个动作块的 10 个动作（10 Hz 时执行步数大于 7；拍数随频率增加，这时警告带着 `params`）；`rtc_never_fits`，即连执行步数取 1 也装不下；`control_hz_not_trained`、`control_hz_untested`、`step_cap_tight` 和 `episode_short`，用于 10 Hz 以外的频率（见**控制频率**）；`min_z_below_task_table`，即 `min_z` 低于客户端为这条任务测得的下限（螺丝命令 0.075，盘子命令 0.05325；其他命令没有测得的下限，不警告）：显式的 `--min-z` 会盖过客户端自己的表，所以更低的值会降低那项任务的下限；
+- `warnings`（从不拒绝）：`unverified_model`；`rtc_margin_low`，即执行步数加上约 3 拍推理延迟超过一个动作块的 10 个动作（10 Hz 时执行步数大于 7；拍数随频率增加，这时警告带着 `params`）；`rtc_never_fits`，即连执行步数取 1 也装不下；`control_hz_not_trained`、`control_hz_untested`、`step_cap_tight` 和 `episode_short`，用于 10 Hz 以外的频率（见**控制频率**）；螺丝或盘子命令的 `min_z` 低于客户端测得的下限不是警告：表单直接拒绝，见上，其他命令没有测得的下限，也不警告；
 - `hands`：手放在物理急停上；本页面从不启动机械臂栈或这个客户端。
 
 #### 控制频率

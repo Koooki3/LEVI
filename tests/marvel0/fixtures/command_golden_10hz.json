@@ -619,10 +619,10 @@
       ]
     },
     {
-      "name": "restricted_screws_below_table",
+      "name": "restricted_screws_at_table_floor",
       "body": {
         "prompt": "pick screws of same size into the empty slot of screw box",
-        "min_z": 0.03
+        "min_z": 0.075
       },
       "model": {
         "id": "pi05_fr3_sp_x",
@@ -648,7 +648,7 @@
         "--prompt=pick screws of same size into the empty slot of screw box",
         "--max-timesteps=500",
         "--eval-num=5",
-        "--min-z=0.03",
+        "--min-z=0.075",
         "--home-pose",
         "0.481902",
         "-0.011145",
@@ -681,17 +681,12 @@
         "--rollout-group=pi05_fr3_sp_x_rtc_demo",
         "--eval-note=marvel0 page: pi05_fr3_sp_x rtc=on horizon=6"
       ],
-      "command": "cd {ROOT}/openpi && \\\n  env -u VIRTUAL_ENV no_proxy=localhost,127.0.0.1,::1 \\\n  uv run --no-sync --with pyrealsense2==2.55.1.6486 python examples/fr3_local/run_robotiq_client_collect_data.py \\\n  --remote-host=127.0.0.1 --remote-port=8000 --view-camera-id=262622274256 --wrist-camera-id=262622275490 --franka-server-url=http://127.0.0.1:5000/ \\\n  '--prompt=pick screws of same size into the empty slot of screw box' \\\n  --max-timesteps=500 --eval-num=5 --min-z=0.03 \\\n  --home-pose 0.481902 -0.011145 0.235951 3.119139 0.008288 -0.883962 --home-duration-s=3.0 \\\n  --max-xy=0.85 --max-step-m=0.1 --max-step-rad=0.35 --rx-range 1.5 4.03 --ry-range -0.74 0.96 --rz-range -2.44 0.77 \\\n  --binarize-gripper --require-matching-server --no-allow-unknown-prompt \\\n  --levi-mode=off --new --no-step-by-step --rtc --rtc-execute-horizon=6 \\\n  --rollout-root={ROOT}/rollouts --rollout-group=pi05_fr3_sp_x_rtc_demo '--eval-note=marvel0 page: pi05_fr3_sp_x rtc=on horizon=6'",
+      "command": "cd {ROOT}/openpi && \\\n  env -u VIRTUAL_ENV no_proxy=localhost,127.0.0.1,::1 \\\n  uv run --no-sync --with pyrealsense2==2.55.1.6486 python examples/fr3_local/run_robotiq_client_collect_data.py \\\n  --remote-host=127.0.0.1 --remote-port=8000 --view-camera-id=262622274256 --wrist-camera-id=262622275490 --franka-server-url=http://127.0.0.1:5000/ \\\n  '--prompt=pick screws of same size into the empty slot of screw box' \\\n  --max-timesteps=500 --eval-num=5 --min-z=0.075 \\\n  --home-pose 0.481902 -0.011145 0.235951 3.119139 0.008288 -0.883962 --home-duration-s=3.0 \\\n  --max-xy=0.85 --max-step-m=0.1 --max-step-rad=0.35 --rx-range 1.5 4.03 --ry-range -0.74 0.96 --rz-range -2.44 0.77 \\\n  --binarize-gripper --require-matching-server --no-allow-unknown-prompt \\\n  --levi-mode=off --new --no-step-by-step --rtc --rtc-execute-horizon=6 \\\n  --rollout-root={ROOT}/rollouts --rollout-group=pi05_fr3_sp_x_rtc_demo '--eval-note=marvel0 page: pi05_fr3_sp_x rtc=on horizon=6'",
       "cwd": "{ROOT}/openpi",
       "env": [
         "no_proxy=localhost,127.0.0.1,::1"
       ],
-      "warnings": [
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.03 is below 0.075, the floor the client measured for this task; the fingertips can reach the table."
-        }
-      ]
+      "warnings": []
     },
     {
       "name": "restricted_plates_ok",
