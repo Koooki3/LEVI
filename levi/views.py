@@ -167,7 +167,9 @@ def _staging(name: str) -> Path:
     folder = jobs.STATE / "views"
     base = f".build-{name}-{_now()}"
     candidate, attempt = folder / base, 1
-    while candidate.exists():
+    # A build that was stopped leaves ``.<candidate>.partial``, which the
+    # pipeline refuses to build over just like the candidate itself.
+    while candidate.exists() or (folder / f".{candidate.name}.partial").exists():
         attempt += 1
         candidate = folder / f"{base}-{attempt}"
     return candidate

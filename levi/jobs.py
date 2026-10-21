@@ -21,6 +21,9 @@ from .paths import PROJECT, ROOT, STATE, inside
 LOCK = threading.Lock()
 WORKERS = threading.BoundedSemaphore(2)
 ACTIVE = {}
+# Jobs whose worker group ``stop_workers`` terminated: their end is the
+# owner's doing, not a failure of the job (see ``launch``).
+STOPPED = set()
 
 
 TARGET_LABELS = {"lerobot_v21": "lerobot", "recap_value": "recap"}
@@ -195,9 +198,23 @@ def launch(job):
                 job["exit_code"] = code
                 result = read(jobs_dir / (job["id"] + ".result.json"), {})
                 job["result"] = result
-                job["status"] = (
-                    "succeeded" if code == 0 and result.get("ok") else "failed"
-                )
+                finished = code == 0 and result.get("ok")
+                with LOCK:
+                    stopped = job["id"] in STOPPED
+                if stopped and not finished:
+                    # The owner stopped it (a service shutdown, a catalogue pass
+                    # that was told to stop): nothing is wrong with the job or
+                    # the capture, so a view is not recorded as failed -- that
+                    # would keep every later pass from rebuilding it -- and it is
+                    # the same state a killed owner's job gets at the next start.
+                    job["status"] = "interrupted"
+                    job["error"] = (
+                        "Stopped by its owner before it finished; a view is "
+                        "rebuilt on the next pass, anything else can be started again"
+                    )
+                    job["output_exists"] = Path(job["output"]).is_dir()
+                    return
+                job["status"] = "succeeded" if finished else "failed"
                 if job["status"] == "succeeded" and job["stage"] == "view":
                     from .views import publish
 
@@ -224,6 +241,7 @@ def launch(job):
             finally:
                 with LOCK:
                     ACTIVE.pop(job["id"], None)
+                    STOPPED.discard(job["id"])
                 atomic(path, job)
 
     def tracked():
@@ -270,9 +288,17 @@ def _view_failed(job):
         )
 
 
-def stop_workers():
+def stop_workers(*, interrupted=True):
+    """Terminate every running job's worker group. ``interrupted`` says the
+    owner is the reason (a shutdown, a stop request): such a job ends
+    ``interrupted``. A caller that gives up on a job that took too long passes
+    False, and the job ends ``failed`` as before."""
     with LOCK:
         processes = list(ACTIVE.values())
+        if interrupted:
+            STOPPED.update(
+                job_id for job_id, proc in ACTIVE.items() if proc.poll() is None
+            )
     for proc in processes:
         if proc.poll() is None:
             try:

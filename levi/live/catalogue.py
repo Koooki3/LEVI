@@ -512,8 +512,11 @@ def ensure_dataset(
             heartbeat=heartbeat,
             timeout=timeout,
         )
-    except BaseException:
-        jobs.stop_workers()
+    except BaseException as exc:
+        # A stop is the owner's doing; a build that outran its hour is not.
+        jobs.stop_workers(
+            interrupted=isinstance(exc, (Stopped, KeyboardInterrupt, SystemExit))
+        )
         raise
     finally:
         if jobs.wait_idle(10.0):
