@@ -928,6 +928,34 @@ export function canCheckFci(act: ActView): boolean {
     act.real && (a === "idle" || a === "unknown") && !operationRunning(act)
   );
 }
+/** How a card shows the last result of its check before a start (A's FCI
+ * check, the checks before C). */
+export interface CheckShown {
+  /** `ok` (green), `bad` (red) or `muted` (grey: the last result, no alarm). */
+  tone: "ok" | "bad" | "muted";
+  /** Say what a start does with an old result: Start whole stack runs the
+   * check again itself (stack_act.py `_seq_probe`, `_seq_c_preflight`); the
+   * card's own Start refuses until the check is run again (`gate.fci_probe`,
+   * `c_preflight`, both required gates). */
+  again: boolean;
+}
+
+/** Red only for a result that failed and is recent. An old result, passed or
+ * not, is the last result in grey with what a start will do (2026-10-22: a
+ * passed check shown red as "too old" after a start that succeeded and after a
+ * stop was read as an error). A terminal that is up or starting is past the
+ * check: its result is history and never red. */
+export function checkShown(
+  passed: boolean,
+  fresh: boolean,
+  state: CompState,
+): CheckShown {
+  if (state === "ready" || state === "starting")
+    return { tone: passed && fresh ? "ok" : "muted", again: false };
+  if (!fresh) return { tone: "muted", again: true };
+  return { tone: passed ? "ok" : "bad", again: false };
+}
+
 /** The checks before C need A and B ready. */
 export function canCheckServer(act: ActView): boolean {
   return (

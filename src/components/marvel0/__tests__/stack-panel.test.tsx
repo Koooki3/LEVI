@@ -2512,3 +2512,70 @@ describe("polling", () => {
     expect(age.textContent).toMatch(/^Updated \d+ s ago$/);
   });
 });
+
+describe("the last check results after a start and a stop (operator notes 2026-10-22, items 1 and 2)", () => {
+  /** After Stop whole stack: A, B and C stopped, both checks passed 5 and 6
+   * minutes ago (older than the 300 s a single Start accepts). */
+  const stoppedWithOldChecks = () =>
+    stackDoc("stop_all_done", (doc) => {
+      doc.act.checks.fci = { ...doc.act.checks.fci, age_s: 300, fresh: false };
+      doc.act.checks.c_preflight = {
+        ...doc.act.checks.c_preflight,
+        age_s: 360,
+        fresh: false,
+      };
+    });
+
+  test("a passed check that is old is grey, not red, and says what a start does with it", async () => {
+    const { host } = await open(stoppedWithOldChecks());
+    const fci = host.querySelector("[data-testid=marvel0-check-fci]")!;
+    expect(fci.getAttribute("data-tone")).toBe("muted");
+    expect(fci.className).toBe("rg-muted");
+    expect(text(fci)).toContain(en["marvel0.ctl.check.fci_again"]);
+    expect(text(fci)).toContain("Start whole stack checks FCI again by itself");
+    const c = host.querySelector("[data-testid=marvel0-check-c] > p")!;
+    expect(c.getAttribute("data-tone")).toBe("muted");
+    expect(text(c)).toContain(en["marvel0.ctl.check.c_again"]);
+    // Nothing on the stopped cards A and C is in the danger colour.
+    expect(comp(host, "A").querySelector(".rg-bad")).toBeNull();
+    expect(comp(host, "C").querySelector(".rg-bad")).toBeNull();
+  });
+
+  test("in Chinese too: the last result, and that Start whole stack checks again", async () => {
+    const { host } = await open(stoppedWithOldChecks(), true);
+    const fci = host.querySelector("[data-testid=marvel0-check-fci]")!;
+    expect(text(fci)).toContain(zh["marvel0.ctl.check.fci_again"]);
+    expect(text(fci)).toContain("“启动整套”会自己重新检查 FCI");
+    expect(text(fci)).not.toContain("太旧");
+    expect(
+      text(host.querySelector("[data-testid=marvel0-check-c] > p")),
+    ).toContain(zh["marvel0.ctl.check.c_again"]);
+  });
+
+  test("a recent check that failed is still red", async () => {
+    const { host } = await open(
+      stackDoc("ready_to_start_a", (doc) => {
+        doc.act.checks.fci = { ...doc.act.checks.fci, state: "closed" };
+      }),
+    );
+    const fci = host.querySelector("[data-testid=marvel0-check-fci]")!;
+    expect(fci.getAttribute("data-tone")).toBe("bad");
+    expect(fci.className).toBe("rg-bad");
+    expect(text(fci)).not.toContain(en["marvel0.ctl.check.fci_again"]);
+  });
+
+  test("a running C with a check from long ago shows it grey with no advice", async () => {
+    const { host } = await open(
+      stackDoc("c_ready", (doc) => {
+        doc.act.checks.c_preflight = {
+          ...doc.act.checks.c_preflight,
+          age_s: 3600,
+          fresh: false,
+        };
+      }),
+    );
+    const c = host.querySelector("[data-testid=marvel0-check-c] > p")!;
+    expect(c.getAttribute("data-tone")).toBe("muted");
+    expect(text(c)).not.toContain(en["marvel0.ctl.check.c_again"]);
+  });
+});

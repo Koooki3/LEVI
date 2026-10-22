@@ -10,6 +10,7 @@ import {
   canStartSequence,
   startNeed,
   canStopSequence,
+  checkShown,
   actView,
   compPhrase,
   markerRemaining,
@@ -952,5 +953,49 @@ describe("the arm controller the control file names and the one A runs", () => {
       { field: "stack.arm_preset", code: "needs_shaped_profile" },
     ]);
     expect(act("idle").controlErrors).toEqual([]);
+  });
+});
+
+describe("the last result of a check before a start (2026-10-22: a stale pass read as an error)", () => {
+  test("an old result, passed or not, is grey and says what a start does; it is never red", () => {
+    for (const state of ["idle", "unknown", "failed", "dead"] as const) {
+      expect(checkShown(true, false, state)).toEqual({
+        tone: "muted",
+        again: true,
+      });
+      expect(checkShown(false, false, state)).toEqual({
+        tone: "muted",
+        again: true,
+      });
+    }
+  });
+
+  test("a recent result: green when it passed, red only when it failed", () => {
+    expect(checkShown(true, true, "idle")).toEqual({
+      tone: "ok",
+      again: false,
+    });
+    expect(checkShown(false, true, "idle")).toEqual({
+      tone: "bad",
+      again: false,
+    });
+  });
+
+  test("a terminal that is up or starting is past its check: never red, no advice", () => {
+    for (const state of ["ready", "starting"] as const) {
+      expect(checkShown(true, true, state)).toEqual({
+        tone: "ok",
+        again: false,
+      });
+      for (const [passed, fresh] of [
+        [true, false],
+        [false, true],
+        [false, false],
+      ] as const)
+        expect(checkShown(passed, fresh, state)).toEqual({
+          tone: "muted",
+          again: false,
+        });
+    }
   });
 });

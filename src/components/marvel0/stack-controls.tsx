@@ -28,6 +28,7 @@ import { sayText } from "./marvel0-say";
 import {
   canCheckFci,
   canCheckServer,
+  checkShown,
   gripperOutcome,
   operationRunning,
   phraseFor,
@@ -35,6 +36,7 @@ import {
   startControl,
   stopControl,
   type ActView,
+  type CheckShown,
   type CompId,
   type CompState,
   type CompView,
@@ -224,29 +226,37 @@ function Readiness({
   );
 }
 
+const CHECK_CLASS: Record<CheckShown["tone"], string> = {
+  ok: "rg-ok",
+  bad: "rg-bad",
+  muted: "rg-muted",
+};
+
 /** What A's FCI check last found. */
-function FciLine({ act }: { act: ActView }) {
+function FciLine({ act, state }: { act: ActView; state: CompState }) {
   const { t } = useLocale();
   const fci = act.fci;
   if (!fci)
     return <p className="rg-muted">{t("marvel0.ctl.check.fci_none")}</p>;
   const open = fci.state === "open";
   const key = `marvel0.ctl.check.fci_${open ? "open" : fci.state === "closed" ? "closed" : "unreachable"}`;
+  const shown = checkShown(open, fci.fresh, state);
   return (
     <p
-      className={open && fci.fresh ? "rg-ok" : "rg-bad"}
+      className={CHECK_CLASS[shown.tone]}
       data-testid="marvel0-check-fci"
       data-state={fci.state}
       data-fresh={String(fci.fresh)}
+      data-tone={shown.tone}
     >
       {sayText({ key, params: { ago: { ago: fci.ageS } } }, t)}
-      {open && !fci.fresh && <> {t("marvel0.ctl.check.too_old")}</>}
+      {shown.again && <> {t("marvel0.ctl.check.fci_again")}</>}
     </p>
   );
 }
 
 /** What the checks before C last found: each of the three, passed or not. */
-function ServerLine({ act }: { act: ActView }) {
+function ServerLine({ act, state }: { act: ActView; state: CompState }) {
   const { t } = useLocale();
   const check = act.server;
   if (!check)
@@ -256,9 +266,10 @@ function ServerLine({ act }: { act: ActView }) {
     ["controllers", check.controllers],
     ["ee_frame", check.eeFrame],
   ];
+  const shown = checkShown(check.ok === true, check.fresh, state);
   return (
     <div data-testid="marvel0-check-c" data-ok={String(check.ok)}>
-      <p className={check.ok && check.fresh ? "rg-ok" : "rg-bad"}>
+      <p className={CHECK_CLASS[shown.tone]} data-tone={shown.tone}>
         {sayText(
           {
             key: check.ok
@@ -268,7 +279,7 @@ function ServerLine({ act }: { act: ActView }) {
           },
           t,
         )}
-        {check.ok && !check.fresh && <> {t("marvel0.ctl.check.too_old")}</>}
+        {shown.again && <> {t("marvel0.ctl.check.c_again")}</>}
       </p>
       <ul className="rg-notes">
         {rows.map(([name, ok]) => (
@@ -521,8 +532,8 @@ export function CompControls({
           {wordOf(t, "marvel0.ctl.stop_note.", comp.stopNote)}
         </p>
       )}
-      {comp.id === "A" && <FciLine act={act} />}
-      {comp.id === "C" && <ServerLine act={act} />}
+      {comp.id === "A" && <FciLine act={act} state={comp.state} />}
+      {comp.id === "C" && <ServerLine act={act} state={comp.state} />}
       <p className="rg-muted rg-comp__hazard">
         {wordOf(t, "marvel0.ctl.hazard.card_", comp.id)}
       </p>
