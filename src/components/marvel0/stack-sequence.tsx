@@ -27,11 +27,12 @@ import {
 } from "./stack-act-logic";
 import {
   STEP_TONE,
+  deskStepsAt,
   failedStep,
   shownState,
   stopSummary,
 } from "./stack-sequence-logic";
-import { Reasons } from "./stack-controls";
+import { DeskSteps, Reasons } from "./stack-controls";
 import { PressNote } from "./stack-press";
 import type { DialogKind } from "./stack-dialog-logic";
 import type { StackActions } from "./use-stack-actions";
@@ -430,6 +431,7 @@ export function SequenceBlock({
           {t("marvel0.ctl.seq.stop_done")}
         </p>
       )}
+      {deskStepsAt(act) === "sequence" && <DeskSteps />}
       {seq.state === "done" && !stop && (
         <p className="rg-ok" role="status" data-testid="marvel0-sequence-done">
           {t("marvel0.ctl.seq.start_done")}

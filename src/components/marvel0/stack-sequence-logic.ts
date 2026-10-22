@@ -5,6 +5,7 @@
 // step that will not come. The words of a finished stop are made from the steps
 // that were done or skipped, never from the plan.
 import {
+  type ActView,
   type CompId,
   type SequenceAct,
   type SequenceStep,
@@ -53,4 +54,27 @@ export function stopSummary(seq: SequenceAct): StopSummary {
   const of = (state: SequenceStepState): CompId[] =>
     seq.steps.flatMap((item) => (item.state === state ? [item.terminal] : []));
   return { stopped: of("done"), already: of("skipped") };
+}
+
+/** The stop note of A: this page stopped A and its connection to the arm is
+ * closed (stack_act.py STOP_NOTES). */
+export const A_STOPPED_NOTE = "a.stop_fci_dropped";
+
+/** Where the page says what is left for the person in Franka Desk after a stop
+ * (lock the joints, deactivate FCI): once, in one place. On card A when A's
+ * stop note is shown there (A stopped by this page, by its own Stop or by Stop
+ * whole stack); else under a finished Stop whole stack (A was already down);
+ * else nowhere. 2026-10-22: the sentence was part of A's stop note (warning
+ * colour) and of the finished stop (success colour), so it showed twice in two
+ * colours. */
+export function deskStepsAt(act: ActView): "A" | "sequence" | null {
+  const a = act.comps.A;
+  if (
+    a.stopNote === A_STOPPED_NOTE &&
+    a.state !== "ready" &&
+    a.state !== "starting"
+  )
+    return "A";
+  const seq = act.sequence;
+  return seq.kind === "stop" && seq.state === "done" ? "sequence" : null;
 }

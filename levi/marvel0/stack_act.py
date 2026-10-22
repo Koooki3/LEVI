@@ -393,10 +393,9 @@ STOP_NOTE_TEXT = {
         "The server stopped, but the arm is still under impedance control "
         "(the controller keeps its last target). Stop A next."
     ),
-    "a.stop_fci_dropped": (
-        "A stopped: the connection to the arm closed. Desk's Lock and "
-        "Deactivate FCI stay a person's."
-    ),
+    # (what is left for the person in Desk is said once by the page, apart
+    # from the note: marvel0.ctl.desk_steps)
+    "a.stop_fci_dropped": "A stopped: the connection to the arm closed.",
 }
 
 # code -> (HTTP status, English sentence). The sentences hold no path. Gate

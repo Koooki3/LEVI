@@ -8,6 +8,7 @@ import {
 } from "../stack-act-logic";
 import {
   STEP_TONE,
+  deskStepsAt,
   failedStep,
   sequenceEnded,
   shownState,
@@ -141,5 +142,46 @@ describe("where a sequence failed and what it did", () => {
       ["wait", "A", "running"],
       ["c", "C", "pending"],
     ]);
+  });
+});
+
+describe("what is left in Desk after a stop is said once (operator notes 2026-10-22, item 2)", () => {
+  const actOf = (
+    name: string,
+    change?: (doc: Record<string, any>) => void, // eslint-disable-line @typescript-eslint/no-explicit-any
+  ) => actView(stackDoc(name, change), KNOWN)!;
+
+  test("on card A, where A's stop note is, after Stop whole stack", () => {
+    expect(deskStepsAt(actOf("stop_all_done"))).toBe("A");
+  });
+
+  test("on card A after A's own Stop too, with no sequence", () => {
+    const act = actOf("stop_all_done", (doc) => {
+      doc.act.sequence = { state: "idle", kind: null };
+    });
+    expect(deskStepsAt(act)).toBe("A");
+  });
+
+  test("under a finished Stop whole stack when A was already down (no stop note)", () => {
+    const act = actOf("stop_all_done", (doc) => {
+      doc.act.terminals.a.stop_note = null;
+    });
+    expect(deskStepsAt(act)).toBe("sequence");
+  });
+
+  test("nowhere while A runs or nothing was stopped", () => {
+    expect(deskStepsAt(actOf("c_ready"))).toBeNull();
+    expect(deskStepsAt(actOf("stop_all_running"))).toBeNull();
+    expect(deskStepsAt(actOf("idle"))).toBeNull();
+  });
+
+  test("the stop note and the finished stop no longer carry the Desk sentence", () => {
+    for (const cat of [en, zh] as Record<string, string>[]) {
+      expect(cat["marvel0.ctl.stop_note.a.stop_fci_dropped"]).not.toContain(
+        "FCI",
+      );
+      expect(cat["marvel0.ctl.seq.stop_done"]).not.toContain("FCI");
+      expect(cat["marvel0.ctl.desk_steps"]).toContain("FCI");
+    }
   });
 });

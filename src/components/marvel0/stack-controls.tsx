@@ -24,6 +24,7 @@ import { useLocale } from "@/components/levi-locale";
 import { RefusedBlock, WordedText } from "./action-parts";
 import { stopping, wordOf } from "./ctl-text";
 import { useNow } from "./live-age";
+import { Notice } from "./notice";
 import { sayText } from "./marvel0-say";
 import {
   canCheckFci,
@@ -45,6 +46,7 @@ import {
 } from "./stack-act-logic";
 import { dialogSpec, type DialogKind } from "./stack-dialog-logic";
 import { PressNote, PressRefusal } from "./stack-press";
+import { deskStepsAt } from "./stack-sequence-logic";
 import { workKey, type StackActions } from "./use-stack-actions";
 
 /** The stops of the terminals the arm depends on (A holds the arm link, C
@@ -73,6 +75,23 @@ export interface ControlProps {
   press: (want: DialogKind, input?: { override?: string }) => void;
   /** The guided start waits for the person to start this terminal. */
   next: boolean;
+}
+
+/** A stop note says what happened. The one that is a warning (C stopped and
+ * the arm is still held) is in the warning colour; the others are plain. */
+const STOP_NOTE_CLASS: Record<string, string> = {
+  "c.stop_arm_still_held": "rg-warn",
+};
+
+/** What is left for the person in Franka Desk after the stack stopped. Said
+ * once on the page (`deskStepsAt` decides where), always in this style. */
+export function DeskSteps() {
+  const { t } = useLocale();
+  return (
+    <Notice tone="warning" role="status" testId="marvel0-desk-steps">
+      {t("marvel0.ctl.desk_steps")}
+    </Notice>
+  );
 }
 
 /** Whether the state explains by itself why a button is off. */
@@ -525,13 +544,14 @@ export function CompControls({
       )}
       {comp.stopNote && comp.state !== "ready" && comp.state !== "starting" && (
         <p
-          className="rg-warn"
+          className={STOP_NOTE_CLASS[comp.stopNote] ?? "rg-muted"}
           role="status"
           data-testid={`marvel0-stopnote-${comp.id}`}
         >
           {wordOf(t, "marvel0.ctl.stop_note.", comp.stopNote)}
         </p>
       )}
+      {comp.id === "A" && deskStepsAt(act) === "A" && <DeskSteps />}
       {comp.id === "A" && <FciLine act={act} state={comp.state} />}
       {comp.id === "C" && <ServerLine act={act} state={comp.state} />}
       <p className="rg-muted rg-comp__hazard">

@@ -2579,3 +2579,66 @@ describe("the last check results after a start and a stop (operator notes 2026-1
     expect(text(c)).not.toContain(en["marvel0.ctl.check.c_again"]);
   });
 });
+
+describe("after Stop whole stack: what happened, and what is left in Desk, once (operator notes 2026-10-22, item 2)", () => {
+  const deskSentence = (host: HTMLElement, cat: Record<string, string>) =>
+    Array.from(host.querySelectorAll("p, li, div")).filter(
+      (node) =>
+        node.children.length === 0 &&
+        (node.textContent ?? "").includes(cat["marvel0.ctl.desk_steps"]),
+    );
+
+  test("the Desk steps appear once, in the attention style, and never in red or green", async () => {
+    const { host } = await open(stackDoc("stop_all_done"));
+    const steps = host.querySelectorAll("[data-testid=marvel0-desk-steps]");
+    expect(steps).toHaveLength(1);
+    expect(comp(host, "A").contains(steps[0])).toBe(true);
+    expect(deskSentence(host, en)).toHaveLength(1);
+    for (const node of host.querySelectorAll(".rg-bad, .rg-ok"))
+      expect(text(node)).not.toMatch(/Desk|lock the joints/i);
+    // A's note says only what happened, without a colour of alarm.
+    const note = comp(host, "A").querySelector(
+      "[data-testid=marvel0-stopnote-A]",
+    )!;
+    expect(text(note)).toBe(en["marvel0.ctl.stop_note.a.stop_fci_dropped"]);
+    expect(note.className).toBe("rg-muted");
+    // The finished stop says what it stopped and that M keeps running.
+    expect(
+      text(host.querySelector("[data-testid=marvel0-sequence-done]")),
+    ).toBe("Stopped: C, A, B. M keeps running.");
+  });
+
+  test("in Chinese: the sentence once, not in A's note and not in the finished stop", async () => {
+    const { host } = await open(stackDoc("stop_all_done"), true);
+    expect(
+      host.querySelectorAll("[data-testid=marvel0-desk-steps]"),
+    ).toHaveLength(1);
+    expect(deskSentence(host, zh)).toHaveLength(1);
+    expect(
+      text(comp(host, "A").querySelector("[data-testid=marvel0-stopnote-A]")),
+    ).toBe("A 已停：到机械臂的连接已关闭。");
+    expect((host.textContent ?? "").split("锁定关节").length - 1).toBe(1);
+  });
+
+  test("A already down before the stop: the steps are said under the finished stop instead", async () => {
+    const { host } = await open(
+      stackDoc("stop_all_done", (doc) => {
+        doc.act.terminals.a.stop_note = null;
+      }),
+    );
+    const steps = host.querySelectorAll("[data-testid=marvel0-desk-steps]");
+    expect(steps).toHaveLength(1);
+    expect(
+      host.querySelector("[data-testid=marvel0-sequence]")!.contains(steps[0]),
+    ).toBe(true);
+  });
+
+  test("C's note, a real warning, keeps the warning colour", async () => {
+    const { host } = await open(stackDoc("c_stopped_arm_held"));
+    expect(
+      comp(host, "C").querySelector("[data-testid=marvel0-stopnote-C]")!
+        .className,
+    ).toBe("rg-warn");
+    expect(host.querySelector("[data-testid=marvel0-desk-steps]")).toBeNull();
+  });
+});
