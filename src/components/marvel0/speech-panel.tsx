@@ -1265,6 +1265,17 @@ function TaskSetPreview({
       {set.reordered && (
         <p className="rg-muted">{t("marvel0.speech.set.reordered")}</p>
       )}
+      {set.unclear.length > 0 && (
+        <Note tone="warning">
+          {sayText(
+            {
+              key: "marvel0.speech.set.unclear",
+              params: { steps: set.unclear.join(", ") },
+            },
+            t,
+          )}
+        </Note>
+      )}
       {set.orderUncertain && (
         <Note tone="warning">{t("marvel0.speech.set.uncertain")}</Note>
       )}

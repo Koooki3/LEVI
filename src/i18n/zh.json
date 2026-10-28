@@ -6477,6 +6477,7 @@
   "marvel0.speech.set.joined": "你说的步骤 {spoken} 合并显示为一步。",
   "marvel0.speech.set.reordered": "步骤按你说的序号（第一、第二……）排列，不是按你说的先后。",
   "marvel0.speech.set.uncertain": "顺序没能可靠地读出来。使用某一步之前请先核对顺序。",
+  "marvel0.speech.set.unclear": "第 {steps} 步没有完全听懂。使用任何一步之前，请先核对听到的内容。",
   "marvel0.speech.set.none": "没有允许的指令适合这一步。",
   "marvel0.speech.set.choose": "有几条指令都适合这一步，不会替你选。",
   "marvel0.speech.set.use": "用于第 {n} 步",

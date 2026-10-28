@@ -193,6 +193,9 @@ export interface TaskSet {
   /** The order could not be read with confidence: ask the person to check. */
   orderUncertain: boolean;
   tooMany: boolean;
+  /** Steps (by index) that fit nothing or hold words the matcher did not
+   * understand: the card asks the person to check what was heard. */
+  unclear: number[];
 }
 
 /** Why the task instruction field refuses a sentence (the server's reasons of
@@ -525,6 +528,17 @@ export function readTaskSet(
     reordered: bool(body.reordered) === true,
     orderUncertain: bool(body.order_uncertain) === true,
     tooMany: bool(body.too_many) === true,
+    unclear: [
+      ...new Set(
+        list(body.unclear).filter(
+          (entry): entry is number =>
+            typeof entry === "number" &&
+            Number.isInteger(entry) &&
+            entry >= 1 &&
+            entry <= steps.length,
+        ),
+      ),
+    ].sort((a, b) => a - b),
   };
 }
 

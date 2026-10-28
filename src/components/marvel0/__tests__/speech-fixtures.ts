@@ -139,6 +139,7 @@ export function taskSetOf(steps: Rec[], over: Rec = {}): Rec {
     reordered: false,
     order_uncertain: false,
     too_many: false,
+    unclear: [],
     refused: null,
     ...over,
   };

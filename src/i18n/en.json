@@ -6477,6 +6477,7 @@
   "marvel0.speech.set.joined": "Your steps {spoken} are shown as one.",
   "marvel0.speech.set.reordered": "The steps are listed in the order of the numbers you said (first, second, ...), not the order you said them in.",
   "marvel0.speech.set.uncertain": "The order could not be read with confidence. Check it before you use a step.",
+  "marvel0.speech.set.unclear": "Not fully understood: step {steps}. Check what was heard before you use any step.",
   "marvel0.speech.set.none": "No allowed instruction fits this step.",
   "marvel0.speech.set.choose": "Several instructions fit this step. None is chosen for you.",
   "marvel0.speech.set.use": "Use for step {n}",

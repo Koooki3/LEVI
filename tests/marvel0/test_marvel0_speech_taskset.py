@@ -192,6 +192,61 @@ def test_the_reviewed_order_utterances():
         assert task_set(text)["order_uncertain"], text
 
 
+# ------------------- a step is never surer than the set it stands in (review) ----
+MISHEARD_STOPS = [
+    "stap",
+    "stuff",
+    "s t o p",
+    "stóp",  # an accent
+    "ѕtop",  # a Cyrillic letter
+    "hold up",
+]
+
+
+@pytest.mark.parametrize("word", MISHEARD_STOPS)
+def test_a_possibly_misheard_stop_keeps_every_step_from_being_pre_selected(word):
+    text = f"{EAT} then {word}"
+    alone = M.match_transcript(text, W5, family="all")
+    ts = alone["task_set"]
+    assert ts["refused"] is None or alone["flag"] is not None
+    if alone["flag"] is None:
+        assert [s["tier"] for s in ts["steps"] if s["tier"] == "A"] == [], text
+        assert ts["unclear"], text
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "skip stacking the plates of same color together",
+        "avoid the plates of same color",
+        "gently stack the plates of same color together",
+        "ignore stacking",
+        "undo that",
+        "carefully stack the plates of same color together",
+    ],
+)
+def test_a_step_with_words_nobody_understood_is_not_offered_as_a_sure_one(tail):
+    result = M.match_transcript(f"{EAT} then {tail}", W5, family="all")
+    ts = result["task_set"]
+    if result["flag"] is not None:  # the veto lexicon may refuse it outright
+        assert ts["steps"] == [] and ts["refused"] == result["flag"]
+        return
+    assert ts["steps"] and all(s["tier"] in ("B", "C") for s in ts["steps"]), tail
+    assert ts["unclear"], tail
+    assert all(n in range(1, len(ts["steps"]) + 1) for n in ts["unclear"])
+
+
+def test_a_clean_set_has_no_unclear_step_and_keeps_its_grade_a():
+    ts = task_set(f"{EAT} then {STACK} then {SCREWS}")
+    assert ts["unclear"] == [] and [s["tier"] for s in ts["steps"]] == ["A"] * 3
+
+
+def test_unclear_names_every_step_that_fits_nothing_or_holds_unknown_words():
+    ts = task_set(f"{EAT} then tell me a joke then {STACK} quickly")
+    assert [s["tier"] for s in ts["steps"]] == ["B", "C", "B"]
+    assert ts["unclear"] == [2, 3]
+
+
 # ------------------------------------------- "next", repeated steps, 再 and 先 ----
 @pytest.mark.parametrize(
     "text",
@@ -368,16 +423,19 @@ def test_the_two_halves_of_a_trained_sentence_are_not_joined_when_out_of_order()
 
 def test_a_step_that_fits_nothing_is_a_c_step_with_no_sentence():
     ts = task_set(f"{EAT} then tell me a joke then {STACK}")
-    assert [s["tier"] for s in ts["steps"]] == ["A", "C", "A"]
+    # one step that fits nothing keeps its neighbours from being pre-selected
+    assert [s["tier"] for s in ts["steps"]] == ["B", "C", "B"]
+    assert ts["unclear"] == [2]
     assert ts["steps"][1]["best"] is None and ts["steps"][1]["alternatives"] == []
 
 
 def test_unknown_words_cost_the_step_its_a_and_are_listed():
     ts = task_set(f"{EAT} then stack the plates of same color together quickly please")
     first, second = ts["steps"]
-    assert first["tier"] == "A"
+    assert first["tier"] == "B" and first["best"]["score"] >= M.TIER_A_MIN
     assert second["tier"] == "B"
     assert second["best"]["prompt"] == STACK
+    assert ts["unclear"] == [2]
     assert {"code": "unknown_word", "said": "quickly", "expected": ""} in second[
         "best"
     ]["differences"]
@@ -520,6 +578,7 @@ def test_the_task_set_survives_json():
         "reordered",
         "order_uncertain",
         "too_many",
+        "unclear",
         "refused",
     }
     assert set(ts["steps"][0]) == {
@@ -610,8 +669,10 @@ def test_property_no_step_ever_offers_a_sentence_outside_the_list(world, family)
                 assert offered == []
             else:
                 assert step["best"] is not None
-            if step["tier"] == "B":
-                assert step["best"]["score"] < M.TIER_A_MIN
+            if step["tier"] == "B" and step["best"]["score"] >= M.TIER_A_MIN:
+                assert ts["unclear"], text  # only a doubtful set demotes a sure step
+            if step["tier"] == "A":
+                assert step["best"]["score"] >= M.TIER_A_MIN and not ts["unclear"]
             assert step["spoken"] == sorted(step["spoken"]) or ts["reordered"]
             assert step["heard"] not in allowed or step["tier"] != "C"
         used = sorted(n for step in ts["steps"] for n in step["spoken"])

@@ -132,6 +132,7 @@ class TaskSet(TypedDict):
     reordered: bool  # the spoken ordinals ("second ..., first ...") changed the order
     order_uncertain: bool  # the order could not be read with confidence
     too_many: bool  # more spoken steps than MAX_SPOKEN_STEPS: none is offered
+    unclear: list[int]  # steps (by index) that fit nothing or hold unknown words
     refused: Flag | None  # the whole utterance was vetoed: no step is offered
 
 
@@ -960,6 +961,7 @@ def _task_set(
         "reordered": False,
         "order_uncertain": False,
         "too_many": False,
+        "unclear": [],
         "refused": flag,
     }
     if flag:  # a stop or danger word in any step refuses the whole set
@@ -980,6 +982,7 @@ def _task_set(
     # one trained sentence ("stack ... then place ..." is one instruction).
     widest = max((len(_candidate(p)[1].clauses) for p in prompts), default=1)
     steps: list[SetStep] = []
+    unknown: list[bool] = []  # per step: it holds a word the matcher does not know
     at = 0
     while at < len(ordered):
         for size in range(min(widest, len(ordered) - at), 0, -1):
@@ -1012,25 +1015,42 @@ def _task_set(
                     "alternatives": alternatives,
                 }
             )
+            unknown.append(any(g.parsed.unknown_units > 0 for g in group))
             at += size
             break
+    steps, unknown = _merge_twins(steps, unknown)
+    # A step is never surer than the whole set it stands in: one that fits
+    # nothing, or holds a word the matcher does not know (a misheard "stop"
+    # looks like that), keeps every other step from being pre-selected.
+    if any(unknown) or any(step["tier"] == "C" for step in steps):
+        for step in steps:
+            if step["tier"] == "A":
+                step["tier"] = "B"
     return {
-        "steps": _merge_twins(steps),
+        "steps": steps,
         "spoken_steps": len(spoken),
         "reordered": reordered,
         "order_uncertain": uncertain,
         "too_many": False,
+        "unclear": [
+            step["index"]
+            for step, doubtful in zip(steps, unknown)
+            if doubtful or step["tier"] == "C"
+        ],
         "refused": None,
     }
 
 
-def _merge_twins(steps: list[SetStep]) -> list[SetStep]:
+def _merge_twins(
+    steps: list[SetStep], unknown: list[bool]
+) -> tuple[list[SetStep], list[bool]]:
     """Two neighbouring steps that are not sure and would offer the very same
     sentences are one step said twice by a misreading ("pick it next to ..."),
     so they are shown once. (Two grade A steps stay two: a repeat is an
     instruction.)"""
     merged: list[SetStep] = []
-    for step in steps:
+    doubtful: list[bool] = []
+    for step, unsure in zip(steps, unknown):
         last = merged[-1] if merged else None
         if (
             last is not None
@@ -1042,11 +1062,13 @@ def _merge_twins(steps: list[SetStep]) -> list[SetStep]:
         ):
             last["spoken"] = [*last["spoken"], *step["spoken"]]
             last["heard"] = _clip(f"{last['heard']} then {step['heard']}", _HEARD_LEN)
+            doubtful[-1] = doubtful[-1] or unsure
             continue
         merged.append(step)
+        doubtful.append(unsure)
     for position, step in enumerate(merged, 1):
         step["index"] = position
-    return merged
+    return merged, doubtful
 
 
 def decompose(

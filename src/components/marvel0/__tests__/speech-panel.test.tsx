@@ -2535,6 +2535,22 @@ describe("the task set preview", () => {
     expect(text(h)).not.toContain(en["marvel0.speech.set.reordered"]);
   });
 
+  test("names the steps that were not understood and asks for a check", async () => {
+    const h = await open({
+      script: { transcribe: echo(twoSteps({ unclear: [2] })) },
+    });
+    await speak(h);
+    expect(text(h)).toContain(
+      "Not fully understood: step 2. Check what was heard before you use any step.",
+    );
+  });
+
+  test("says nothing of the kind when every step was understood", async () => {
+    const h = await open({ script: { transcribe: echo(twoSteps()) } });
+    await speak(h);
+    expect(text(h)).not.toContain("Not fully understood");
+  });
+
   test("steps shown as one say so", async () => {
     const answer = matchC({
       task_set: taskSetOf(

@@ -132,6 +132,20 @@ describe("reading the task set of an answer", () => {
     expect(stepChoices(set.steps[1]!)).toEqual([]);
   });
 
+  test("reads the steps that were not understood, and only real step numbers", () => {
+    const read = (unclear: unknown) =>
+      match({ task_set: { ...SET, unclear } }).taskSet!.unclear;
+    expect(read([2])).toEqual([2]);
+    expect(read([2, 1, 2])).toEqual([1, 2]);
+    expect(read([0, 3, 1.5, "1", null, 2])).toEqual([2]);
+    expect(read("2")).toEqual([]);
+    expect(match().taskSet!.unclear).toEqual([]);
+    // an older server sends none
+    const { unclear: _drop, ...older } = SET as Record<string, unknown>;
+    void _drop;
+    expect(match({ task_set: older }).taskSet!.unclear).toEqual([]);
+  });
+
   test("too many steps are flagged and not shown", () => {
     const read = match({
       task_set: taskSetOf([], { too_many: true, spoken_steps: 13 }),
