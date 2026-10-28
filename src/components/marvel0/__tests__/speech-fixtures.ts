@@ -113,6 +113,37 @@ export function matchV(flag: string | null = "stop", over: Rec = {}): Rec {
   };
 }
 
+/** One step of a task set as the server writes it. */
+export function taskStep(
+  index: number,
+  prompts: string[],
+  over: Rec = {},
+): Rec {
+  const [best, ...rest] = prompts.map((prompt) => candidate(prompt));
+  return {
+    index,
+    spoken: [index],
+    heard: `step ${index} words`,
+    tier: best ? "A" : "C",
+    best: best ?? null,
+    alternatives: rest,
+    ...over,
+  };
+}
+
+/** The `task_set` of a match. */
+export function taskSetOf(steps: Rec[], over: Rec = {}): Rec {
+  return {
+    steps,
+    spoken_steps: steps.length,
+    reordered: false,
+    order_uncertain: false,
+    too_many: false,
+    refused: null,
+    ...over,
+  };
+}
+
 /** The answer of POST speech/transcribe for a request id. */
 export function heardAnswer(
   requestId: string,

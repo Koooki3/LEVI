@@ -64,8 +64,12 @@ import {
   micSay,
   proposalView,
   sayParts,
+  shownTaskSet,
+  stepChoices,
   timingSay,
   topChoices,
+  TASK_SET_MAX,
+  type TaskStep,
   type EngineState,
   type Flag,
   type Generated,
@@ -868,6 +872,7 @@ function ProposalCard({
         </p>
       )}
       <TranscriptEditor session={session} proposal={proposal} />
+      <TaskSetPreview session={session} proposal={proposal} />
       {armedAt !== null && (
         <AutoRun session={session} proposal={proposal} armedAt={armedAt} />
       )}
@@ -1210,6 +1215,164 @@ function TranslationRefusals({ generated }: { generated: Generated }) {
   );
 }
 
+const GRADE_TONE: Record<TaskStep["tier"], Tone> = {
+  A: "success",
+  B: "warning",
+  C: "neutral",
+};
+
+/** The transcript as ordered steps, each with the allowed sentence it was
+ * matched to. A preview: nothing here runs, queues or sends a set anywhere.
+ * Use on a step puts that one allowed sentence into the task instruction, the
+ * way the single-instruction flow does (same delay, same expiry, same check of
+ * the allowed list). Never shown beside a refused (V) result. */
+function TaskSetPreview({
+  session,
+  proposal,
+}: {
+  session: SpeechSession;
+  proposal: Proposal;
+}) {
+  const { t } = useLocale();
+  const set = shownTaskSet(proposal.match);
+  if (!set)
+    return effectiveTier(proposal.match) !== "V" &&
+      proposal.match.taskSet?.tooMany ? (
+      <p className="rg-muted" data-testid="marvel0-speech-set-too-many">
+        {sayText(
+          { key: "marvel0.speech.set.too_many", params: { n: TASK_SET_MAX } },
+          t,
+        )}
+      </p>
+    ) : null;
+  const blocked = !proposal.armed || proposal.checking;
+  return (
+    <section
+      className="rg-speech__set"
+      data-testid="marvel0-speech-set"
+      aria-label={t("marvel0.speech.set.title")}
+    >
+      <h4>{t("marvel0.speech.set.title")}</h4>
+      <p className="rg-muted" data-testid="marvel0-speech-set-note">
+        {sayText(
+          {
+            key: "marvel0.speech.set.note",
+            params: { n: set.steps.length },
+          },
+          t,
+        )}
+      </p>
+      {set.reordered && (
+        <p className="rg-muted">{t("marvel0.speech.set.reordered")}</p>
+      )}
+      {set.orderUncertain && (
+        <Note tone="warning">{t("marvel0.speech.set.uncertain")}</Note>
+      )}
+      <ol className="rg-speech__steps">
+        {set.steps.map((step) => (
+          <li
+            key={step.index}
+            className="rg-speech__step"
+            data-testid="marvel0-speech-step"
+            data-tier={step.tier}
+          >
+            <div className="rg-speech__step-head">
+              <strong>
+                {sayText(
+                  { key: "marvel0.speech.set.step", params: { n: step.index } },
+                  t,
+                )}
+              </strong>
+              <Badge tone={GRADE_TONE[step.tier]}>
+                {sayText(
+                  {
+                    key: "marvel0.speech.set.grade",
+                    params: { tier: step.tier },
+                  },
+                  t,
+                )}
+              </Badge>
+            </div>
+            <p className="rg-speech__said">
+              <SayLine
+                say={{
+                  key: "marvel0.speech.set.said",
+                  params: { heard: step.heard },
+                }}
+              />
+            </p>
+            {step.spoken.length > 1 && (
+              <p className="rg-muted">
+                <SayLine
+                  say={{
+                    key: "marvel0.speech.set.joined",
+                    params: { spoken: step.spoken.join(", ") },
+                  }}
+                />
+              </p>
+            )}
+            <StepChoices
+              session={session}
+              proposal={proposal}
+              step={step}
+              blocked={blocked}
+            />
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function StepChoices({
+  session,
+  proposal,
+  step,
+  blocked,
+}: {
+  session: SpeechSession;
+  proposal: Proposal;
+  step: TaskStep;
+  blocked: boolean;
+}) {
+  const { t } = useLocale();
+  const choices = stepChoices(step);
+  if (choices.length === 0)
+    return <p className="rg-muted">{t("marvel0.speech.set.none")}</p>;
+  return (
+    <>
+      {step.tier === "B" && (
+        <p className="rg-muted">{t("marvel0.speech.set.choose")}</p>
+      )}
+      <ul className="rg-speech__step-choices">
+        {choices.map((choice) => (
+          <li key={choice.prompt}>
+            <p className="rg-speech__prompt" lang="en">
+              <bdi>{choice.prompt}</bdi>
+            </p>
+            <Differences
+              proposal={proposal}
+              prompt={choice.prompt}
+              step={step}
+            />
+            <Button
+              size="sm"
+              disabled={blocked}
+              data-testid="marvel0-speech-step-use"
+              onClick={() => session.use(choice.prompt)}
+            >
+              {sayText(
+                { key: "marvel0.speech.set.use", params: { n: step.index } },
+                t,
+              )}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function FlagBanner({ flag }: { flag: Flag | null }) {
   const { t } = useLocale();
   const words = FLAG_WORDS[flag ?? "unsafe"];
@@ -1278,13 +1441,19 @@ function Differences({
   proposal,
   prompt,
   inline = false,
+  step,
 }: {
   proposal: Proposal;
   prompt: string;
   /** Inside a radio's description, where a list is not allowed. */
   inline?: boolean;
+  /** The candidate belongs to this step of the task set, not to the whole result. */
+  step?: TaskStep;
 }) {
-  const candidate = candidateOf(proposal.match, prompt);
+  const candidate = step
+    ? ([step.best, ...step.alternatives].find((c) => c?.prompt === prompt) ??
+      null)
+    : candidateOf(proposal.match, prompt);
   const lines = candidate ? describeCandidate(candidate) : [];
   if (lines.length === 0) return null;
   const items = lines.map((line, index) => ({ line, index }));

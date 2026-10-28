@@ -41,6 +41,8 @@ import {
   matchedAnswer,
   ok,
   statusAnswer,
+  taskSetOf,
+  taskStep,
   translation,
   type FakeAudio,
   type FakeDevice,
@@ -2425,5 +2427,231 @@ describe("where the time went", () => {
     expect(timing(h)?.textContent).toBe(
       "Took 0.4 s: matching 0.2 s, rest (upload, page) 0.3 s",
     );
+  });
+});
+
+describe("the task set preview", () => {
+  const stepUse = (h: H) =>
+    Array.from(
+      h.host.querySelectorAll<HTMLButtonElement>(
+        "[data-testid=marvel0-speech-step-use]",
+      ),
+    );
+  const steps = (h: H) =>
+    Array.from(
+      h.host.querySelectorAll<HTMLElement>("[data-testid=marvel0-speech-step]"),
+    );
+  const twoSteps = (over: Record<string, unknown> = {}) =>
+    matchC({
+      task_set: taskSetOf(
+        [taskStep(1, [KNOWN[2]]), taskStep(2, [KNOWN[1]])],
+        over,
+      ),
+    });
+
+  test("shows the steps in order with the allowed sentence of each, a grade, and says nothing runs", async () => {
+    const h = await open({ script: { transcribe: echo(twoSteps()) } });
+    await speak(h);
+    const set = q(h, "marvel0-speech-set")!;
+    expect(set).not.toBeNull();
+    expect(set.textContent).toContain(en["marvel0.speech.set.title"]);
+    expect(steps(h)).toHaveLength(2);
+    expect(steps(h)[0]!.textContent).toContain("Step 1");
+    expect(steps(h)[0]!.textContent).toContain(KNOWN[2]);
+    expect(steps(h)[0]!.textContent).toContain("Grade A");
+    expect(steps(h)[1]!.textContent).toContain("Step 2");
+    expect(steps(h)[1]!.textContent).toContain(KNOWN[1]);
+    expect(steps(h)[0]!.textContent).toContain("step 1 words");
+    const note = q(h, "marvel0-speech-set-note")!.textContent!;
+    expect(note).toContain("Nothing runs");
+    expect(note).toContain("nothing is sent to a client or the arm");
+    expect(note).toContain("2 steps");
+    expect(h.host.querySelector("ol")).not.toBeNull();
+  });
+
+  test("Use on a step hands over that one allowed sentence, after the delay, once", async () => {
+    const h = await open({ script: { transcribe: echo(twoSteps()) } });
+    await speak(h);
+    expect(stepUse(h)).toHaveLength(2);
+    expect(stepUse(h).every((button) => button.disabled)).toBe(true);
+    await act(async () => stepUse(h)[1]!.click());
+    expect(h.used).toEqual([]);
+    await armed();
+    expect(stepUse(h).every((button) => !button.disabled)).toBe(true);
+    await act(async () => stepUse(h)[1]!.click());
+    await flushAll();
+    expect(h.used).toEqual([KNOWN[1]]);
+    expect(q(h, "marvel0-speech-set")).toBeNull();
+    expect(q(h, "marvel0-speech-notice")!.getAttribute("data-kind")).toBe(
+      "used",
+    );
+    // nothing but the one status check was asked of the server
+    expect(h.calls.match).toHaveLength(0);
+    expect(h.calls.transcribe).toHaveLength(1);
+  });
+
+  test("a grade B step offers up to three sentences with no favourite; a grade C step offers none", async () => {
+    const answer = matchC({
+      task_set: taskSetOf([
+        taskStep(1, [KNOWN[1], KNOWN[0], KNOWN[2]], { tier: "B" }),
+        taskStep(2, [], { tier: "C" }),
+        taskStep(3, [KNOWN[2]]),
+      ]),
+    });
+    const h = await open({ script: { transcribe: echo(answer) } });
+    await speak(h);
+    await armed();
+    expect(steps(h).map((step) => step.getAttribute("data-tier"))).toEqual([
+      "B",
+      "C",
+      "A",
+    ]);
+    expect(steps(h)[0]!.textContent).toContain(en["marvel0.speech.set.choose"]);
+    expect(steps(h)[1]!.textContent).toContain(en["marvel0.speech.set.none"]);
+    expect(stepUse(h)).toHaveLength(4); // 3 + 0 + 1
+    expect(steps(h)[1]!.querySelector("button")).toBeNull();
+    // choosing is an act: nothing is checked, selected or used by itself
+    expect(h.used).toEqual([]);
+    await act(async () => stepUse(h)[1]!.click());
+    await flushAll();
+    expect(h.used).toEqual([KNOWN[0]]);
+  });
+
+  test("tells the person when the order was taken from their numbers", async () => {
+    const h = await open({
+      script: { transcribe: echo(twoSteps({ reordered: true })) },
+    });
+    await speak(h);
+    expect(text(h)).toContain(en["marvel0.speech.set.reordered"]);
+    expect(text(h)).not.toContain(en["marvel0.speech.set.uncertain"]);
+  });
+
+  test("asks the person to check an order that could not be read", async () => {
+    const h = await open({
+      script: { transcribe: echo(twoSteps({ order_uncertain: true })) },
+    });
+    await speak(h);
+    expect(text(h)).toContain(en["marvel0.speech.set.uncertain"]);
+    expect(text(h)).not.toContain(en["marvel0.speech.set.reordered"]);
+  });
+
+  test("steps of one trained instruction say so", async () => {
+    const answer = matchC({
+      task_set: taskSetOf(
+        [
+          taskStep(1, [KNOWN[0]], { spoken: [1, 2] }),
+          taskStep(2, [KNOWN[2]], { spoken: [3] }),
+        ],
+        { spoken_steps: 3 },
+      ),
+    });
+    const h = await open({ script: { transcribe: echo(answer) } });
+    await speak(h);
+    expect(steps(h)[0]!.textContent).toContain(
+      "Your steps 1, 2 are one trained instruction",
+    );
+    expect(steps(h)[1]!.textContent).not.toContain("trained instruction");
+  });
+
+  const hidden: Array<[string, () => Record<string, unknown>]> = [
+    [
+      "one step",
+      () => matchC({ task_set: taskSetOf([taskStep(1, [KNOWN[2]])]) }),
+    ],
+    ["an answer without a set", () => matchC()],
+    [
+      "a stop beside the set",
+      () =>
+        matchV("stop", {
+          task_set: taskSetOf([
+            taskStep(1, [KNOWN[2]]),
+            taskStep(2, [KNOWN[1]]),
+          ]),
+        }),
+    ],
+    ["a refused set", () => twoSteps({ refused: "stop" })],
+    [
+      "a step that is not an allowed sentence",
+      () =>
+        matchC({
+          task_set: taskSetOf([
+            taskStep(1, [KNOWN[2]]),
+            taskStep(2, ["rm -rf /"]),
+          ]),
+        }),
+    ],
+  ];
+  for (const [name, answer] of hidden) {
+    test(`is not shown for ${name}`, async () => {
+      const h = await open({ script: { transcribe: echo(answer()) } });
+      await speak(h);
+      expect(q(h, "marvel0-speech-proposal")).not.toBeNull();
+      expect(q(h, "marvel0-speech-set")).toBeNull();
+      expect(stepUse(h)).toHaveLength(0);
+      expect(text(h)).not.toContain("rm -rf");
+    });
+  }
+
+  test("said steps are shown as text only (a transcript cannot change the page around it)", async () => {
+    const hostile = "</li><b>x</b> \u202e abc";
+    const answer = matchC({
+      task_set: taskSetOf([
+        taskStep(1, [KNOWN[2]], { heard: hostile }),
+        taskStep(2, [KNOWN[1]]),
+      ]),
+    });
+    const h = await open({ script: { transcribe: echo(answer) } });
+    await speak(h);
+    expect(steps(h)).toHaveLength(2);
+    expect(h.host.querySelector("b")).toBeNull();
+    expect(steps(h)[0]!.textContent).not.toContain("\u202e");
+  });
+
+  test("a set with more steps than can be shown says so and shows none", async () => {
+    const h = await open({
+      script: {
+        transcribe: echo(
+          matchC({
+            task_set: taskSetOf([], { too_many: true, spoken_steps: 13 }),
+          }),
+        ),
+      },
+    });
+    await speak(h);
+    expect(q(h, "marvel0-speech-set")).toBeNull();
+    expect(q(h, "marvel0-speech-set-too-many")!.textContent).toContain("12");
+  });
+
+  test("a model switch keeps no step: the proposal is matched again for the new model", async () => {
+    const h = await open({
+      script: {
+        transcribe: echo(twoSteps()),
+        match: ok(matchedAnswer(matchC())),
+      },
+    });
+    await speak(h);
+    expect(stepUse(h)).toHaveLength(2);
+    await h.setModel(SP_MODEL);
+    await flushAll();
+    expect(stepUse(h)).toHaveLength(0);
+  });
+
+  test("speaks Chinese, with the same rules", async () => {
+    const h = await open({
+      zhLanguage: true,
+      script: { transcribe: echo(twoSteps(), { language: "Chinese" }) },
+    });
+    await speak(h);
+    expect(q(h, "marvel0-speech-set")!.textContent).toContain(
+      zh["marvel0.speech.set.title"],
+    );
+    expect(steps(h)[1]!.textContent).toContain("第 2 步");
+    expect(q(h, "marvel0-speech-set-note")!.textContent).toContain(
+      "没有任何东西在执行",
+    );
+    await armed();
+    await act(async () => stepUse(h)[0]!.click());
+    await flushAll();
+    expect(h.used).toEqual([KNOWN[2]]);
   });
 });

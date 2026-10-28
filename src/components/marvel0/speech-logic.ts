@@ -19,7 +19,12 @@
 //     flag, for a model that is not of the restricted family, or is the
 //     sentence as heard (`heardOption`: the transcript made tidy by the server
 //     and checked by the command card's own rule; owner decision 2026-11-01),
-//     which is never the default and never starts by itself.
+//     which is never the default and never starts by itself;
+//   * the task set preview (a transcript of several steps, each matched on its
+//     own) offers the same kind of sentence and nothing else: a step whose
+//     sentence is not on the list, a set the server refused, or a set beside a
+//     V result is not shown at all, and Use hands over ONE sentence of a step.
+//     Nothing here runs a set.
 import type { ApiFailure } from "./deploy-api";
 import { promptReasonSay, sayFailure } from "./marvel0-failure";
 import { bool, list, num, rec, str, type Worded } from "./marvel0-json";
@@ -157,6 +162,37 @@ export interface Match {
    * instruction field would refuse it (the server's check). Absent from older
    * answers. */
   asHeard?: AsHeard | null;
+  /** The transcript as ordered steps; null when the server sent none, refused
+   * the set, or sent something that cannot be trusted. A preview only. */
+  taskSet: TaskSet | null;
+}
+
+/** The longest words of a step the page shows. */
+export const STEP_HEARD_MAX = 120;
+/** The most steps of a set the page reads. */
+export const TASK_SET_MAX = 12;
+/** A set is shown from this many steps on (one step is the card's own result). */
+export const TASK_SET_MIN_SHOWN = 2;
+
+export interface TaskStep {
+  /** 1-based, in the order the steps would run. */
+  index: number;
+  /** Which spoken steps (1-based, as said) it stands for. */
+  spoken: number[];
+  /** The words of the step as the matcher read them (not a command). */
+  heard: string;
+  tier: "A" | "B" | "C";
+  best: Candidate | null;
+  alternatives: Candidate[];
+}
+export interface TaskSet {
+  steps: TaskStep[];
+  spokenSteps: number;
+  /** The spoken ordinals ("second ... first ...") changed the order. */
+  reordered: boolean;
+  /** The order could not be read with confidence: ask the person to check. */
+  orderUncertain: boolean;
+  tooMany: boolean;
 }
 
 /** Why the task instruction field refuses a sentence (the server's reasons of
@@ -434,6 +470,64 @@ function readCandidate(value: unknown, allowed: Set<string>): Candidate | null {
   };
 }
 
+function readStep(value: unknown, allowed: Set<string>): TaskStep | null {
+  const item = rec(value);
+  const tier = item?.tier;
+  const index = num(item?.index);
+  const heard = plain(item?.heard, STEP_HEARD_MAX);
+  if (!item || (tier !== "A" && tier !== "B" && tier !== "C")) return null;
+  if (index === null || !Number.isInteger(index) || index < 1 || !heard)
+    return null;
+  const spoken = list(item.spoken).filter(
+    (entry): entry is number =>
+      typeof entry === "number" && Number.isInteger(entry) && entry >= 1,
+  );
+  if (spoken.length === 0) return null;
+  if (tier === "C")
+    return { index, spoken, heard, tier, best: null, alternatives: [] };
+  // A step that promises a sentence must carry one that is on the list; an
+  // offered sentence that is not (or any extra) makes the whole set untrusted.
+  const best = readCandidate(item.best, allowed);
+  if (!best) return null;
+  const rawAlternatives = list(item.alternatives);
+  const alternatives = rawAlternatives
+    .map((entry) => readCandidate(entry, allowed))
+    .filter((entry): entry is Candidate => entry !== null)
+    .slice(0, 2);
+  if (alternatives.length !== Math.min(rawAlternatives.length, 2)) return null;
+  return { index, spoken, heard, tier, best, alternatives };
+}
+
+/** The task set of an answer, or null. Fail closed: a set the server refused,
+ * a step of an unknown shape, or a sentence outside the allowed list leaves no
+ * set at all (the rest of the result is unaffected). */
+export function readTaskSet(
+  value: unknown,
+  allowed: Set<string>,
+): TaskSet | null {
+  const body = rec(value);
+  if (!body || (body.refused !== null && body.refused !== undefined))
+    return null;
+  if (!Array.isArray(body.steps) || body.steps.length > TASK_SET_MAX)
+    return null;
+  const raw: unknown[] = body.steps;
+  const steps: TaskStep[] = [];
+  for (const entry of raw) {
+    const step = readStep(entry, allowed);
+    if (!step) return null;
+    steps.push(step);
+  }
+  const spokenSteps = num(body.spoken_steps);
+  if (spokenSteps === null || spokenSteps < steps.length) return null;
+  return {
+    steps,
+    spokenSteps,
+    reordered: bool(body.reordered) === true,
+    orderUncertain: bool(body.order_uncertain) === true,
+    tooMany: bool(body.too_many) === true,
+  };
+}
+
 /** The match of an answer, or null when it cannot be trusted: another format,
  * or a tier that promises a sentence the answer does not carry. A flag that is
  * not one of the known ones is read as `unsafe`, and any flag makes the result
@@ -473,8 +567,11 @@ export function readMatch(data: unknown): Match | null {
     revision: plain(body.allowed_revision, 64),
     generated: readGenerated(body.generated),
     asHeard: readAsHeard(body.as_heard),
+    taskSet: null,
   };
   const effective = effectiveTier(match);
+  // A vetoed utterance has no task set, whatever else the answer says.
+  if (effective !== "V") match.taskSet = readTaskSet(body.task_set, set);
   if ((effective === "A" || effective === "B") && !best) return null;
   return match;
 }
@@ -742,6 +839,17 @@ export function topChoices(match: Match): string[] {
   return [...new Set(all)].slice(0, 3);
 }
 
+/** The sentences Use can hand over right now: the card's own choices and, when
+ * a task set is shown, the sentences of its steps. Always of the allowed list. */
+export function usablePrompts(proposal: Proposal): string[] {
+  return [
+    ...new Set([
+      ...visiblePrompts(proposal),
+      ...taskSetPrompts(proposal.match),
+    ]),
+  ];
+}
+
 /** The sentences the person can choose from right now. */
 export function visiblePrompts(proposal: Proposal): string[] {
   switch (proposalView(proposal)) {
@@ -762,6 +870,38 @@ export function candidateOf(match: Match, prompt: string): Candidate | null {
     [match.best, ...match.alternatives].find((c) => c?.prompt === prompt) ??
     null
   );
+}
+
+/** The task set the card shows: from two steps on, never beside a V result. */
+export function shownTaskSet(match: Match): TaskSet | null {
+  const set = match.taskSet;
+  if (effectiveTier(match) === "V" || !set) return null;
+  return set.steps.length >= TASK_SET_MIN_SHOWN ? set : null;
+}
+
+/** The sentences one step offers: its best (tier A) or up to three (tier B,
+ * none pre-selected), nothing for a step that fits nothing (tier C). */
+export function stepChoices(step: TaskStep): Candidate[] {
+  if (step.tier === "C" || !step.best) return [];
+  if (step.tier === "A") return [step.best];
+  const seen = new Set<string>();
+  return [step.best, ...step.alternatives].filter((entry) => {
+    if (seen.has(entry.prompt)) return false;
+    seen.add(entry.prompt);
+    return true;
+  });
+}
+
+/** Every sentence a shown task set lets the person use. */
+export function taskSetPrompts(match: Match): string[] {
+  const set = shownTaskSet(match);
+  return set
+    ? [
+        ...new Set(
+          set.steps.flatMap((step) => stepChoices(step).map((c) => c.prompt)),
+        ),
+      ]
+    : [];
 }
 
 // -- the state machine
@@ -1048,7 +1188,7 @@ export function canUse(
     !proposal.checking &&
     age >= USE_DELAY_MS &&
     age < PROPOSAL_TTL_MS &&
-    ((visiblePrompts(proposal).includes(prompt) &&
+    ((usablePrompts(proposal).includes(prompt) &&
       proposal.match.allowed.includes(prompt)) ||
       generatedPrompts(proposal.match).includes(prompt) ||
       isUsableHeard(proposal.match, prompt))
