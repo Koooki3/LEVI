@@ -220,6 +220,19 @@ def transcript(text, *, heard=True, reason=None, loaded_now=True, load=900, infe
     )
 
 
+def empty_task_set(**over):
+    return {
+        "steps": [],
+        "spoken_steps": 1,
+        "reordered": False,
+        "order_uncertain": False,
+        "too_many": False,
+        "unclear": [],
+        "refused": None,
+        **over,
+    }
+
+
 class Matcher:
     """Stands for ``levi.marvel0.speech_match``: records what it was asked."""
 
@@ -249,6 +262,7 @@ class Matcher:
             },
             "alternatives": [],
             "allowed": list(allowed),
+            "task_set": empty_task_set(),
         }
 
 
@@ -1040,6 +1054,7 @@ def test_a_transcription_answers_with_the_contract_shape(machine):
             },
             "alternatives": [],
             "allowed": list(machine.matcher.calls[0][1]),
+            "task_set": empty_task_set(),
         },
         "engine": {"model": "qwen3-asr-1.7b-hf", "device": "cuda", "loaded_now": True},
     }
@@ -1355,6 +1370,104 @@ def test_a_vetoed_result_with_steps_is_a_502(machine):
     assert response.status_code == 502 and code_of(response) == "speech_failed"
     with_task_set(machine, flag="stop", steps=[])
     assert match(machine, {"transcript": "stop"}).status_code == 200
+
+
+def forged(**over):
+    """A result of the matcher's shape over the list ("a", "b"); ``over`` forges it."""
+    result = {
+        "tier": "A",
+        "flag": None,
+        "family": "all",
+        "best": candidate_of("a"),
+        "alternatives": [candidate_of("b")],
+        "allowed": ["a", "b"],
+        "task_set": empty_task_set(steps=[step("a"), step("b", "a")]),
+    }
+    return {**result, **over}
+
+
+def forged_set(**over):
+    return {"task_set": empty_task_set(**over)}
+
+
+FORGERIES = {
+    "a best outside the list": forged(best=candidate_of("zzz")),
+    "an alternative outside the list": forged(alternatives=[candidate_of("zzz")]),
+    "alternatives not a list": forged(alternatives=None),
+    "a step best outside the list": forged(**forged_set(steps=[step("zzz")])),
+    "a step alternative outside the list": forged(
+        **forged_set(steps=[step("a", "zzz")])
+    ),
+    "a step best that is a string": forged(
+        **forged_set(steps=[{"best": "a", "alternatives": []}])
+    ),
+    "a step prompt that is a list": forged(
+        **forged_set(steps=[{"best": {"prompt": ["a"]}, "alternatives": []}])
+    ),
+    "a step prompt with a trailing space": forged(
+        **forged_set(steps=[{"best": {"prompt": "a "}, "alternatives": []}])
+    ),
+    "a step without alternatives": forged(
+        **forged_set(steps=[{"best": candidate_of("a"), "alternatives": None}])
+    ),
+    "a step that is not an object": forged(**forged_set(steps=["a"])),
+    "steps that are a string": forged(**forged_set(steps="abc")),
+    "steps that are a tuple": forged(**forged_set(steps=(step("zzz"),))),
+    "steps that are a dict": forged(**forged_set(steps={"best": candidate_of("zzz")})),
+    "more than twelve steps": forged(**forged_set(steps=[step("a")] * 13)),
+    "a vetoed result with steps": forged(tier="V", flag="stop", best=None),
+    "a V tier with a null flag and steps": forged(tier="V", best=None),
+    "a refused set with steps": forged(**forged_set(steps=[step("a")], refused="stop")),
+    "another allowed list": forged(allowed=["zzz"], best=candidate_of("zzz")),
+    "an allowed list that is longer": forged(allowed=["a", "b", "c"]),
+    "no task set": {k: v for k, v in forged().items() if k != "task_set"},
+    "a task set that is None": forged(task_set=None),
+    "a task set that is a list": forged(task_set=[]),
+}
+
+
+@pytest.mark.parametrize("name", list(FORGERIES))
+def test_the_route_refuses_a_forged_result_in_every_way_it_can_be_forged(name):
+    with pytest.raises((ValueError, TypeError)):
+        speech_api._check_task_set(FORGERIES[name], ("a", "b"))
+
+
+def test_the_route_lets_a_proper_result_through_in_each_of_its_shapes():
+    check = speech_api._check_task_set
+    check(forged(), ("a", "b"))
+    check(forged(**forged_set(steps=[])), ("a", "b"))
+    check(forged(**forged_set(steps=[step("a")] * 12)), ("a", "b"))
+    check(forged(best=None, alternatives=[], tier="C", **forged_set()), ["a", "b"])
+    check(  # a vetoed result: no candidates, no steps, the flag in the task set
+        forged(
+            tier="V",
+            flag="stop",
+            best=None,
+            alternatives=[],
+            **forged_set(refused="stop"),
+        ),
+        ("a", "b"),
+    )
+
+
+def test_the_route_limit_is_the_matchers_limit():
+    matcher = pytest.importorskip("levi.marvel0.speech_match")
+    assert speech_api.TASK_SET_MAX_STEPS == matcher.MAX_SPOKEN_STEPS
+
+
+def test_a_matcher_that_forgets_the_task_set_or_the_list_is_a_502(machine):
+    original = machine.matcher.match_transcript
+    for forge in (
+        lambda r: {k: v for k, v in r.items() if k != "task_set"},
+        lambda r: {**r, "allowed": ["zzz"]},
+        lambda r: {**r, "best": candidate_of("zzz")},
+    ):
+        machine.matcher.match_transcript = lambda text, allowed, *, family, f=forge: f(
+            original(text, allowed, family=family)
+        )
+        response = match(machine, {"transcript": "a then b"})
+        assert response.status_code == 502 and code_of(response) == "speech_failed"
+        assert "zzz" not in response.text
 
 
 def test_with_the_real_matcher_the_route_returns_the_task_set(machine, monkeypatch):

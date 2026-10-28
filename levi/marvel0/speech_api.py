@@ -441,21 +441,51 @@ def _allowed_revision(allowed, family: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+# The most steps a task set may carry (``speech_match.MAX_SPOKEN_STEPS``).
+TASK_SET_MAX_STEPS = 12
+
+
 def _check_task_set(result: dict, allowed: tuple) -> None:
-    """The route's own check of the matcher's task set (a preview, never a
-    command): a vetoed utterance has no steps, and every sentence of every step
-    is an element of the allowed list. A result without a ``task_set`` passes."""
+    """The route's own check of the matcher's answer before it leaves: every
+    sentence it names (the best and the alternatives of the result and of every
+    task set step) is an element of the allowed list, which is the list the
+    result says it used; a vetoed or refused result has no steps; a task set is
+    present and has at most ``TASK_SET_MAX_STEPS`` steps. The task set is a
+    preview, never a command; this is the second lock on what it can offer.
+    Raises ``ValueError`` or ``TypeError`` (the caller answers ``speech_failed``)."""
+    known = list(allowed)
+    if result.get("allowed") != known:
+        raise ValueError("the result names another allowed list")
+
+    def sentence(item) -> bool:
+        return (
+            isinstance(item, dict)
+            and isinstance(item.get("prompt"), str)
+            and item["prompt"] in known
+        )
+
+    def offered(best, alternatives) -> None:
+        if best is not None and not sentence(best):
+            raise ValueError("a sentence outside the allowed list")
+        if not isinstance(alternatives, list) or not all(
+            sentence(item) for item in alternatives
+        ):
+            raise ValueError("an alternative outside the allowed list")
+
+    offered(result.get("best"), result.get("alternatives"))
     task_set = result.get("task_set")
-    if task_set is None:
-        return
+    if not isinstance(task_set, dict) or not isinstance(task_set.get("steps"), list):
+        raise TypeError("the result has no task set")
     steps = task_set["steps"]
-    if steps and (result.get("flag") is not None or result.get("tier") == "V"):
-        raise ValueError("a vetoed utterance has a task set")
+    if len(steps) > TASK_SET_MAX_STEPS:
+        raise ValueError("a task set with too many steps")
+    vetoed = result.get("flag") is not None or result.get("tier") == "V"
+    if steps and (vetoed or task_set.get("refused") is not None):
+        raise ValueError("a vetoed or refused utterance has a task set")
     for step in steps:
-        offered = [step["best"], *step["alternatives"]]
-        for candidate in offered:
-            if candidate is not None and candidate["prompt"] not in allowed:
-                raise ValueError("a task set step is outside the allowed list")
+        if not isinstance(step, dict):
+            raise TypeError("a task set step is not an object")
+        offered(step.get("best"), step.get("alternatives"))
 
 
 def _match(
