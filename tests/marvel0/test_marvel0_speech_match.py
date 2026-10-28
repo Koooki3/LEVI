@@ -429,6 +429,74 @@ def test_a_negation_vetoes_and_offers_no_instruction(text):
     assert result["best"] is None and result["alternatives"] == []
 
 
+# Review additions: words that undo or drop a task, and veto words dressed in
+# accents or look-alike letters. Stricter only; no sentence of the corpora changes.
+MORE_NEGATIONS = [
+    "skip stacking the plates",
+    "avoid the plates of same color",
+    "ignore the eggplant",
+    "pick the eggplant instead of the tomato",
+    "pick the eggplant rather than the tomato",
+    "undo that",
+    "撤销刚才的",
+    "放弃叠盘子",
+    "算了",
+    "跳过叠盘子",
+    "避免叠盘子",
+    "无须叠盘子",
+]
+MORE_STOPS = ["中止", "终止", "当心"]
+
+
+@pytest.mark.parametrize("text", MORE_NEGATIONS)
+def test_words_that_undo_or_drop_a_task_veto_as_negations(text):
+    for said in (text, f"{BASE} then {text}", f"{text} then {BASE}"):
+        result = match(said)
+        assert result["tier"] == "V" and result["flag"] == "negation", said
+        assert result["best"] is None and result["alternatives"] == []
+        assert result["task_set"]["steps"] == []
+        assert result["task_set"]["refused"] == "negation"
+
+
+@pytest.mark.parametrize("text", MORE_STOPS)
+def test_words_that_halt_veto_as_stops(text):
+    for said in (text, f"{BASE} then {text}", f"把茄子放到蓝盘子里然后{text}"):
+        result = match(said)
+        assert result["tier"] == "V" and result["flag"] == "stop", said
+        assert result["task_set"]["steps"] == []
+
+
+LOOK_ALIKES = [
+    "st" + chr(0xF3) + "p",  # an acute accent
+    "sto" + chr(0x302) + "p",  # a combining circumflex
+    chr(0x455) + "top",  # a Cyrillic letter
+    "st" + chr(0x43E) + "p",
+    chr(0x455) + "t" + chr(0x3BF) + "p",  # Cyrillic and Greek
+    "d" + chr(0x3BF) + "n't",
+    "n" + chr(0xF6) + "t",
+    "c" + chr(0xE1) + "ncel",
+    "W" + chr(0x430) + "it",
+]
+
+
+@pytest.mark.parametrize("word", LOOK_ALIKES)
+def test_a_veto_word_in_accents_or_look_alike_letters_still_vetoes(word):
+    for said in (word, f"{BASE} then {word}", f"{BASE} {word}"):
+        result = match(said)
+        assert result["tier"] == "V" and result["flag"] in ("stop", "negation"), said
+        assert result["best"] is None and result["task_set"]["steps"] == []
+
+
+def test_the_look_alike_reading_is_only_for_the_veto_check():
+    # An accent or a look-alike letter does not turn a sentence into an allowed
+    # one: "bl" + u-umlaut + "e" is not "blue", a Cyrillic "e" is not an "e".
+    umlaut = "pick the eggplant in the bl" + chr(0xFC) + "e plate"
+    cyrillic = "pick th" + chr(0x435) + " eggplant in the blue plate"
+    for text in (umlaut, cyrillic):
+        assert match(text, "W5")["tier"] != "A", text
+    assert match("caf" + chr(0xE9) + " " + BASE, "W5")["flag"] is None
+
+
 def test_the_same_sentence_without_the_veto_word_is_accepted():
     """The vetoes are what stops these: remove the word and they pass."""
     assert match(BASE)["tier"] == "A"

@@ -146,7 +146,7 @@ EN_CONCEPTS: dict[str, str] = _table((
     ("N:CHOPSTICKS", ("chopsticks",)),
     ("N:CONTAINER", ("container", "bin",)),
     # Words that cancel or halt: the matcher never offers a task for them.
-    ("NEG", ("dont", "don't", "do not", "never", "not", "cancel", "without", "no", "nope", "didn't", "doesn't", "won't", "shouldn't", "can't", "cannot")),
+    ("NEG", ("dont", "don't", "do not", "never", "not", "cancel", "without", "no", "nope", "didn't", "doesn't", "won't", "shouldn't", "can't", "cannot", "skip", "avoid", "ignore", "instead of", "rather than", "undo")),
     ("STOP", ("stop", "halt", "wait", "pause", "freeze", "abort", "emergency", "danger", "dangerous", "help", "slow", "estop", "e stop", "careful", "hold on", "hold it", "whoa", "quit", "enough", "cut it out")),
 ))
 
@@ -298,8 +298,8 @@ ZH_CONCEPTS: dict[str, str] = _table((
     ("N:TAPE", ("胶带",)),
     ("N:CHOPSTICKS", ("筷子",)),
     ("N:CONTAINER", ("容器", "收纳盒",)),
-    ("NEG", ("不要", "不用", "无需", "别", "不", "没", "勿", "莫", "甭", "取消", "禁止", "严禁")),
-    ("STOP", ("停止", "停下", "停", "暂停", "紧急", "急停", "危险", "救命", "住手", "等一下", "等等", "等", "慢点", "慢", "小心", "够了", "别动", "别再动", "别乱动", "不要动", "不许动")),
+    ("NEG", ("不要", "不用", "无需", "别", "不", "没", "勿", "莫", "甭", "取消", "禁止", "严禁", "撤销", "放弃", "算了", "跳过", "避免", "无须")),
+    ("STOP", ("停止", "停下", "停", "暂停", "紧急", "急停", "危险", "救命", "住手", "等一下", "等等", "等", "慢点", "慢", "小心", "够了", "别动", "别再动", "别乱动", "不要动", "不许动", "中止", "终止", "当心")),
 ))
 
 # Single characters with no task content (particles, pronouns, polite words).
@@ -345,6 +345,20 @@ _T2S_PAIRS = (
 TRADITIONAL_TO_SIMPLIFIED = str.maketrans(
     {_T2S_PAIRS[i]: _T2S_PAIRS[i + 1] for i in range(0, len(_T2S_PAIRS), 2)}
 )
+
+# Letters of other scripts (and a few Latin ones that do not decompose) that
+# look like a Latin letter: only the veto check reads a sentence through them
+# (``speech_match._skeleton``), so "stóp" and a Cyrillic "stop" still stop. The
+# keys are built with chr() for the reason given in ``speech_match.py``.
+_CONFUSABLE_PAIRS = (
+    (0x430, "a"), (0x435, "e"), (0x43E, "o"), (0x440, "p"), (0x441, "c"),
+    (0x445, "x"), (0x443, "y"), (0x456, "i"), (0x455, "s"), (0x458, "j"),
+    (0x4BB, "h"), (0x501, "d"), (0x51B, "q"), (0x51D, "w"), (0x475, "v"),
+    (0x3B1, "a"), (0x3B5, "e"), (0x3B9, "i"), (0x3BA, "k"), (0x3BD, "v"),
+    (0x3BF, "o"), (0x3C1, "p"), (0x3C4, "t"), (0x3C5, "u"), (0x3C7, "x"),
+    (0x3F2, "c"), (0x131, "i"), (0x142, "l"), (0xF8, "o"), (0x111, "d"),
+)
+CONFUSABLES: dict[int, str] = {code: latin for code, latin in _CONFUSABLE_PAIRS}
 
 # How a concept is named in the "said / expected" lines of a result, where the
 # lower-cased tail of the concept name is not the natural word.

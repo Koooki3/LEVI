@@ -176,6 +176,7 @@ _CJK: Final = re.compile(f"[{_CJK_RANGE}]+")
 class _Text:
     words: str
     unsafe: bool
+    skeleton: str = ""  # the words with accents and look-alike letters undone
 
 
 def _drop_hidden(text: str) -> tuple[str, bool]:
@@ -200,6 +201,19 @@ def _drop_hidden(text: str) -> tuple[str, bool]:
     return "".join(kept), found
 
 
+def _skeleton(text: str) -> str:
+    """``text`` without accents and with look-alike letters of other scripts
+    read as Latin ones. Used only to look for a veto word: "stóp" and a
+    Cyrillic "ѕtop" must stop like "stop"; a sentence is never matched through
+    it."""
+    plain = "".join(
+        ch
+        for ch in unicodedata.normalize("NFKD", text)
+        if not unicodedata.combining(ch)
+    )
+    return plain.translate(lexicon.CONFUSABLES)
+
+
 def _clean(raw: str) -> _Text:
     """The text to read, and whether it holds anything a task never would."""
     if len(raw) > MAX_TRANSCRIPT_CHARS:
@@ -214,7 +228,7 @@ def _clean(raw: str) -> _Text:
     text = _CURLY_APOSTROPHE.sub("'", text)
     text = _STEP_DIGIT.sub(lambda m: f"第{'一二三四五'[int(m[1]) - 1]}步", text)
     unsafe = unsafe or _UNSAFE.search(text) is not None
-    return _Text(_NOT_WORD.sub(" ", text), unsafe)
+    return _Text(_NOT_WORD.sub(" ", text), unsafe, _NOT_WORD.sub(" ", _skeleton(text)))
 
 
 # ------------------------------------------------------------------ lexicon ----
@@ -629,11 +643,17 @@ def _candidate(prompt: str) -> tuple[_Text, _Parsed]:
 
 
 def _flag(text: _Text, parsed: _Parsed) -> Flag | None:
-    if parsed.stop:
+    stop, neg = parsed.stop, parsed.neg
+    if text.skeleton and text.skeleton != text.words:
+        # the veto words are looked for once more with accents and look-alike
+        # letters undone (stricter only: the words themselves are not changed)
+        hidden = _parse(text.skeleton, repair=False)
+        stop, neg = stop or hidden.stop, neg or hidden.neg
+    if stop:
         return "stop"
     if text.unsafe:
         return "unsafe"
-    if parsed.neg:
+    if neg:
         return "negation"
     return None
 
