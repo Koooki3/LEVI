@@ -6474,7 +6474,7 @@
   "marvel0.speech.set.step": "第 {n} 步",
   "marvel0.speech.set.grade": "档位 {tier}",
   "marvel0.speech.set.said": "你说的是：{heard}",
-  "marvel0.speech.set.joined": "你说的步骤 {spoken} 合起来是一条训练过的指令。",
+  "marvel0.speech.set.joined": "你说的步骤 {spoken} 合并显示为一步。",
   "marvel0.speech.set.reordered": "步骤按你说的序号（第一、第二……）排列，不是按你说的先后。",
   "marvel0.speech.set.uncertain": "顺序没能可靠地读出来。使用某一步之前请先核对顺序。",
   "marvel0.speech.set.none": "没有允许的指令适合这一步。",

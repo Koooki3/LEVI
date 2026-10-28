@@ -49,7 +49,7 @@ EN_CONCEPTS: dict[str, str] = _table((
     ("A:ASSEMBLE", ("assemble", "mount")),
     ("A:INSERT", ("insert",)),
     ("A:TIDY", ("tidy", "clean up", "organize", "organise")),
-    ("T", ("then", "afterwards", "afterward", "next", "after that", "after", "later", "followed by", "following that", "subsequently", "thereafter")),
+    ("T", ("then", "afterwards", "afterward", "after that", "after", "later", "followed by", "following that", "subsequently", "thereafter")),
     ("B:ORDER", ("before that", "before this", "before", "beforehand", "earlier", "previously", "prior to", "ahead of")),
     ("O:1", ("firstly", "first of all", "to begin with", "step one", "step 1")),
     ("O:2", ("secondly", "step two", "step 2")),
@@ -158,6 +158,9 @@ EN_CONCEPTS: dict[str, str] = _table((
 ORDINALS_EN: dict[str, str] = {
     "first": "O:1", "second": "O:2", "third": "O:3", "fourth": "O:4", "fifth": "O:5",
     "last": "O:LAST",
+    # "next" ends a step ("pick it, next stack the plates"), but not in
+    # "next to the plate" or "the next plate".
+    "next": "T",
 }
 ORDINALS_ZH: dict[str, str] = {
     "第一": "O:1", "第二": "O:2", "第三": "O:3", "第四": "O:4", "第五": "O:5",
@@ -168,6 +171,11 @@ ORDINALS_ZH: dict[str, str] = {
 # a number or "的" ("第二个盘子", "最后一个", "最后的"). All of them are in
 # ``FILLERS_ZH`` or unknown to the lexicon, so without this they would vanish.
 ZH_COUNTERS = frozenset("个只件张块片条颗枚位次的一二两三四五六七八九几那这")
+
+# 再 before one of these and 先 after one of these belong to another word (再说,
+# 再次, 再见, 再来; 优先, 祖先, 率先), not to a sequence of steps.
+ZH_NOT_STEP_AFTER = frozenset("说次见来")
+ZH_NOT_STEP_BEFORE = frozenset("优祖率")
 
 # Words that carry no task content. A word of an allowed prompt that is neither
 # here nor in EN_CONCEPTS is "unknown" to the matcher (invariant I1).

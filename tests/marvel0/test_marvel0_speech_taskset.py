@@ -192,6 +192,63 @@ def test_the_reviewed_order_utterances():
         assert task_set(text)["order_uncertain"], text
 
 
+# ------------------------------------------- "next", repeated steps, 再 and 先 ----
+@pytest.mark.parametrize(
+    "text",
+    [
+        "pick the eggplant next to the blue plate",
+        "pick the eggplant in the blue plate next to the red plate",
+        "pick the eggplant in the next blue plate",
+        f"{EAT} next to {STACK}",
+    ],
+)
+def test_next_inside_an_object_phrase_does_not_split(text):
+    ts = task_set(text, W53)
+    assert ts["spoken_steps"] == 1 and ts["steps"] == []
+
+
+def test_next_splits_when_an_action_follows():
+    assert picks(f"{EAT} next {STACK}") == [([1], "A", EAT), ([2], "A", STACK)]
+    assert picks(f"{EAT}, next, {STACK}") == [([1], "A", EAT), ([2], "A", STACK)]
+
+
+def test_two_unsure_neighbours_that_offer_the_same_sentences_are_shown_once():
+    for text in (
+        "pick the eggplant then pick the eggplant",
+        "stack the plates then stack the plates",
+    ):
+        steps = task_set(text)["steps"]
+        assert len(steps) == 1 and steps[0]["spoken"] == [1, 2], text
+        assert steps[0]["tier"] == "B" and steps[0]["index"] == 1
+    # a repeated sure instruction is an instruction: it stays two steps
+    assert len(task_set(f"{EAT} then {EAT}")["steps"]) == 2
+
+
+def test_merging_keeps_the_steps_numbered_and_every_spoken_step_once():
+    ts = task_set(f"stack the plates then stack the plates then {EAT}")
+    assert [s["index"] for s in ts["steps"]] == [1, 2]
+    assert sorted(n for s in ts["steps"] for n in s["spoken"]) == [1, 2, 3]
+
+
+@pytest.mark.parametrize("word", ["再说", "再次", "再见", "再来"])
+def test_chinese_zai_inside_a_word_is_not_a_separator(word):
+    one, two = "拿起蓝盘子里的茄子", "叠同样颜色的盘子"
+    assert task_set(f"{one}{word}{two}")["spoken_steps"] == 1, word
+    # the real 再 still splits
+    assert task_set(f"{one}再{two}")["spoken_steps"] == 2
+
+
+@pytest.mark.parametrize("word", ["优先", "祖先", "率先"])
+def test_chinese_xian_inside_a_word_is_not_a_step_marker(word):
+    one, two = "拿起蓝盘子里的茄子", "叠同样颜色的盘子"
+    ts = task_set(f"{one}然后{word}{two}")
+    assert ts["spoken_steps"] == 2 and not ts["order_uncertain"], word
+    # the real 先 still opens a step
+    assert [s["spoken"] for s in task_set(f"先{one}再{two}")["steps"]] == [[1], [2]]
+    # and the word is not read as a marker anywhere else either
+    assert task_set(f"{word}{one}")["spoken_steps"] == 1
+
+
 # ------------------------------------------------------ "and" is not a step ----
 @pytest.mark.parametrize(
     "text",

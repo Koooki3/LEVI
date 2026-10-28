@@ -425,7 +425,8 @@ class _Reader:
                 self.tokens.append(_Tok(_EN_MANY[phrase], "exact", phrase, phrase))
                 return at + size
         ordinal = lexicon.ORDINALS_EN.get(word)
-        if ordinal and self._action_follows(words, at + 1):
+        beside = word == "next" and words[at + 1 : at + 2] == ["to"]
+        if ordinal and not beside and self._action_follows(words, at + 1):
             self.tokens.append(_Tok(ordinal, "exact", word, word))
             return at + 1
         found = _lookup_english(word)
@@ -473,6 +474,9 @@ class _Reader:
         at = 0
         while at < len(run):
             token = self._ordinal(run, at) or self._chinese_token(run, at)
+            if token and _not_a_step_word(run, at, token[0]):
+                token = None
+                gap.append(at)  # an ordinary word with a step word inside it
             if token:
                 self._flush(run, base, gap)
                 gap = []
@@ -526,6 +530,16 @@ class _Reader:
         if exact:
             return _Tok(lexicon.ZH_CONCEPTS[exact], "exact", exact, exact), len(exact)
         return None
+
+
+def _not_a_step_word(run: str, at: int, tok: _Tok) -> bool:
+    """再 in 再说 / 再次 / 再见 / 再来 and 先 in 优先 / 祖先 / 率先 are not step words;
+    the character stays in the sentence as an unknown one."""
+    if tok.heard == "再":
+        return run[at + 1 : at + 2] in lexicon.ZH_NOT_STEP_AFTER
+    if tok.heard == "先":
+        return at > 0 and run[at - 1] in lexicon.ZH_NOT_STEP_BEFORE
+    return False
 
 
 def _is_separator(tok: _Tok) -> bool:
@@ -1001,13 +1015,38 @@ def _task_set(
             at += size
             break
     return {
-        "steps": steps,
+        "steps": _merge_twins(steps),
         "spoken_steps": len(spoken),
         "reordered": reordered,
         "order_uncertain": uncertain,
         "too_many": False,
         "refused": None,
     }
+
+
+def _merge_twins(steps: list[SetStep]) -> list[SetStep]:
+    """Two neighbouring steps that are not sure and would offer the very same
+    sentences are one step said twice by a misreading ("pick it next to ..."),
+    so they are shown once. (Two grade A steps stay two: a repeat is an
+    instruction.)"""
+    merged: list[SetStep] = []
+    for step in steps:
+        last = merged[-1] if merged else None
+        if (
+            last is not None
+            and last["tier"] == step["tier"] == "B"
+            and last["best"] is not None
+            and step["best"] is not None
+            and [c["prompt"] for c in [last["best"], *last["alternatives"]]]
+            == [c["prompt"] for c in [step["best"], *step["alternatives"]]]
+        ):
+            last["spoken"] = [*last["spoken"], *step["spoken"]]
+            last["heard"] = _clip(f"{last['heard']} then {step['heard']}", _HEARD_LEN)
+            continue
+        merged.append(step)
+    for position, step in enumerate(merged, 1):
+        step["index"] = position
+    return merged
 
 
 def decompose(

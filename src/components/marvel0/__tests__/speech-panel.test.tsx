@@ -2535,7 +2535,7 @@ describe("the task set preview", () => {
     expect(text(h)).not.toContain(en["marvel0.speech.set.reordered"]);
   });
 
-  test("steps of one trained instruction say so", async () => {
+  test("steps shown as one say so", async () => {
     const answer = matchC({
       task_set: taskSetOf(
         [
@@ -2548,9 +2548,9 @@ describe("the task set preview", () => {
     const h = await open({ script: { transcribe: echo(answer) } });
     await speak(h);
     expect(steps(h)[0]!.textContent).toContain(
-      "Your steps 1, 2 are one trained instruction",
+      "Your steps 1, 2 are shown as one",
     );
-    expect(steps(h)[1]!.textContent).not.toContain("trained instruction");
+    expect(steps(h)[1]!.textContent).not.toContain("shown as one");
   });
 
   const hidden: Array<[string, () => Record<string, unknown>]> = [
