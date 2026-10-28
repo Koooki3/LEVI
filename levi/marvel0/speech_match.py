@@ -54,14 +54,14 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 from typing import Final, Literal, TypedDict
 
 from . import speech_lexicon as lexicon
 
-__all__ = ["check_allowed_set", "match_transcript"]
+__all__ = ["check_allowed_set", "decompose", "match_transcript"]
 
 FAMILIES: Final = ("restricted", "all")
 Family = Literal["restricted", "all"]
@@ -74,7 +74,10 @@ TIER_A_MIN: Final = 90
 TIER_B_MIN: Final = 60
 # At most this many offered instructions beside the best one.
 ALTERNATIVES: Final = 2
+# A spoken task set with more steps than this is not previewed.
+MAX_SPOKEN_STEPS: Final = 12
 _SHOWN_LEN: Final = 40
+_HEARD_LEN: Final = 120  # the words of a step, as shown beside it
 _SHOWN_UNKNOWN: Final = 5
 
 # Points taken off 100 for each kind of difference (see the module docstring).
@@ -114,6 +117,24 @@ class Best(Alternative):
     fixes: list[dict[str, str]]
 
 
+class SetStep(TypedDict):
+    index: int  # 1-based, in the order the steps would run
+    spoken: list[int]  # which spoken steps (1-based, as said) it stands for
+    heard: str  # the words of the spoken step(s), as the matcher read them
+    tier: Tier  # A, B or C: never V (a vetoed utterance has no steps at all)
+    best: Best | None
+    alternatives: list[Alternative]
+
+
+class TaskSet(TypedDict):
+    steps: list[SetStep]
+    spoken_steps: int
+    reordered: bool  # the spoken ordinals ("second ..., first ...") changed the order
+    order_uncertain: bool  # the order could not be read with confidence
+    too_many: bool  # more spoken steps than MAX_SPOKEN_STEPS: none is offered
+    refused: Flag | None  # the whole utterance was vetoed: no step is offered
+
+
 class MatchResult(TypedDict):
     tier: Tier
     flag: Flag | None
@@ -121,6 +142,7 @@ class MatchResult(TypedDict):
     best: Best | None
     alternatives: list[Alternative]
     allowed: list[str]
+    task_set: TaskSet
 
 
 # ------------------------------------------------------------ text cleaning ----
@@ -137,6 +159,7 @@ _UNSAFE: Final = re.compile(
     r"「」『』《》【】〔〕〈〉]"
     r"|--|\.\./|(?:^|\s)-\w|(?<![a-z])'|'(?![a-z])"
 )
+_STEP_DIGIT: Final = re.compile(r"第([1-5])步")  # "第2步" reads as "第二步"
 _NOT_WORD: Final = re.compile(r"[^\w\s']|_")
 _TOKEN: Final = re.compile(
     r"[a-z]+(?:'[a-z]+)?"  # an English word, contraction included
@@ -188,6 +211,7 @@ def _clean(raw: str) -> _Text:
         text, unsafe = _drop_hidden(text)
     text = text.lower().translate(lexicon.TRADITIONAL_TO_SIMPLIFIED)
     text = _CURLY_APOSTROPHE.sub("'", text)
+    text = _STEP_DIGIT.sub(lambda m: f"第{'一二三四五'[int(m[1]) - 1]}步", text)
     unsafe = unsafe or _UNSAFE.search(text) is not None
     return _Text(_NOT_WORD.sub(" ", text), unsafe)
 
@@ -313,10 +337,22 @@ class _Tok:
     via: str  # exact | stem | alias | joined | fuzzy | homophone
     heard: str
     spelled: str  # the lexicon spelling (what a repair read it as)
+    start: int = 0  # where it was heard, as offsets into the cleaned text
+    end: int = 0
 
     @property
     def repaired(self) -> bool:
         return self.via in _REPAIRED
+
+
+@dataclass(frozen=True)
+class _Miss:
+    """A stretch of the sentence the lexicon does not know."""
+
+    text: str
+    units: int
+    start: int
+    end: int
 
 
 @dataclass(frozen=True)
@@ -335,6 +371,7 @@ class _Parsed:
     clauses: tuple[_Clause, ...]
     stop: bool
     neg: bool
+    misses: tuple[_Miss, ...] = ()
 
 
 class _Reader:
@@ -343,15 +380,40 @@ class _Reader:
     def __init__(self, repair: bool) -> None:
         self.repair = repair
         self.tokens: list[_Tok] = []
-        self.unknown: list[str] = []
+        self.misses: list[_Miss] = []
         self.units = 0
 
-    def miss(self, text: str, units: int = 1) -> None:
-        self.unknown.append(text)
+    def miss(self, text: str, units: int = 1, start: int = 0, end: int = 0) -> None:
+        self.misses.append(_Miss(text, units, start, end))
         self.units += units
 
-    def english(self, words: list[str], at: int) -> int:
-        """Read the English word at ``at``; return the index after what was read."""
+    def english(
+        self, words: list[str], at: int, spans: Sequence[tuple[int, int]]
+    ) -> int:
+        """Read the English word at ``at``; return the index after what was read.
+
+        What it reads is stamped with where it stood (``spans``: the offsets of
+        every word in the cleaned text).
+        """
+        tokens, misses = len(self.tokens), len(self.misses)
+        stop = self._english(words, at)
+        start, end = spans[at][0], spans[stop - 1][1]
+        for i in range(tokens, len(self.tokens)):
+            self.tokens[i] = replace(self.tokens[i], start=start, end=end)
+        for i in range(misses, len(self.misses)):
+            self.misses[i] = replace(self.misses[i], start=start, end=end)
+        return stop
+
+    def _action_follows(self, words: list[str], at: int) -> bool:
+        """The next word that is not a filler is an action ("first PICK ...")."""
+        for word in words[at : at + 4]:
+            if _is_filler(word):
+                continue
+            found = _lookup_english(word)
+            return bool(found and found[0].startswith("A:"))
+        return False
+
+    def _english(self, words: list[str], at: int) -> int:
         word = words[at]
         if not _ENGLISH_WORD.fullmatch(word.replace("'", "")):
             self.miss(word)
@@ -361,6 +423,10 @@ class _Reader:
             if phrase in _EN_MANY:
                 self.tokens.append(_Tok(_EN_MANY[phrase], "exact", phrase, phrase))
                 return at + size
+        ordinal = lexicon.ORDINALS_EN.get(word)
+        if ordinal and self._action_follows(words, at + 1):
+            self.tokens.append(_Tok(ordinal, "exact", word, word))
+            return at + 1
         found = _lookup_english(word)
         if found:
             self.tokens.append(_Tok(found[0], found[1], word, word))
@@ -400,25 +466,45 @@ class _Reader:
             self.tokens.append(_Tok(found[0], via, heard, spelled))
         return found is not None
 
-    def chinese(self, run: str) -> None:
-        gap: list[str] = []
+    def chinese(self, run: str, base: int = 0) -> None:
+        """Read a run of Chinese characters that starts at offset ``base``."""
+        gap: list[int] = []
         at = 0
         while at < len(run):
-            token = self._chinese_token(run, at)
+            token = self._ordinal(run, at) or self._chinese_token(run, at)
             if token:
-                self._flush(gap)
+                self._flush(run, base, gap)
                 gap = []
-                self.tokens.append(token[0])
+                self.tokens.append(
+                    replace(token[0], start=base + at, end=base + at + token[1])
+                )
                 at += token[1]
             else:
                 if run[at] not in lexicon.FILLERS_ZH:
-                    gap.append(run[at])
+                    gap.append(at)
                 at += 1
-        self._flush(gap)
+        self._flush(run, base, gap)
 
-    def _flush(self, gap: list[str]) -> None:
+    def _flush(self, run: str, base: int, gap: list[int]) -> None:
         if gap:
-            self.miss("".join(gap), len(gap))
+            text = "".join(run[i] for i in gap)
+            self.miss(text, len(gap), base + gap[0], base + gap[-1] + 1)
+
+    def _ordinal(self, run: str, at: int) -> tuple[_Tok, int] | None:
+        """A bare ordinal ("第二", "最后") that opens a step. It does not when a
+        counter or "的" follows ("第二个盘子", "最后一个", "最后的"): that is
+        one thing among several, not a step. (A Chinese sentence puts its verb
+        late, so "an action follows" cannot be the test it is in English.)"""
+        exact = self._chinese_token(run, at)
+        for word, concept in lexicon.ORDINALS_ZH.items():
+            if not run.startswith(word, at) or (
+                exact and len(exact[0].heard) >= len(word)
+            ):
+                continue
+            end = at + len(word)
+            if end == len(run) or run[end] not in lexicon.ZH_COUNTERS:
+                return _Tok(concept, "exact", word, word), len(word)
+        return None
 
     def _chinese_token(self, run: str, at: int) -> tuple[_Tok, int] | None:
         exact = next(
@@ -441,11 +527,16 @@ class _Reader:
         return None
 
 
+def _is_separator(tok: _Tok) -> bool:
+    """ "then", or an ordinal that opens a step: both end the step before them."""
+    return tok.concept == "T" or tok.concept.startswith("O:")
+
+
 def _clauses(tokens: Sequence[_Tok]) -> tuple[_Clause, ...]:
     steps: list[list[_Tok]] = []
     current: list[_Tok] = []
     for tok in tokens:
-        if tok.concept == "T":
+        if _is_separator(tok):
             if current:
                 steps.append(current)
             current = []
@@ -483,27 +574,29 @@ def _clause(step: Sequence[_Tok]) -> _Clause:
 
 def _parse(words: str, *, repair: bool) -> _Parsed:
     reader = _Reader(repair)
-    pieces = _TOKEN.findall(words)
+    spans = [m.span() for m in _TOKEN.finditer(words)]
+    pieces = [words[start:end] for start, end in spans]
     at = 0
     while at < len(pieces):
         piece = pieces[at]
         if _CJK.fullmatch(piece):
-            reader.chinese(piece)
+            reader.chinese(piece, spans[at][0])
             at += 1
         elif piece[0].isdigit():
-            reader.miss(piece)
+            reader.miss(piece, 1, *spans[at])
             at += 1
         else:
-            at = reader.english(pieces, at)
+            at = reader.english(pieces, at, spans)
     concepts = [t.concept for t in reader.tokens]
     content = tuple(t for t in reader.tokens if t.concept not in _VETO)
     return _Parsed(
         content,
-        tuple(reader.unknown),
+        tuple(m.text for m in reader.misses),
         reader.units,
         _clauses(content),
         "STOP" in concepts,
         "NEG" in concepts,
+        tuple(reader.misses),
     )
 
 
@@ -525,8 +618,8 @@ def _flag(text: _Text, parsed: _Parsed) -> Flag | None:
 
 
 # ------------------------------------------------------------------ scoring ----
-def _clip(text: str) -> str:
-    return text if len(text) <= _SHOWN_LEN else text[: _SHOWN_LEN - 1] + "…"
+def _clip(text: str, limit: int = _SHOWN_LEN) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def _names(concepts: frozenset[str] | set[str]) -> str:
@@ -684,6 +777,7 @@ def _result(
     best: Best | None,
     alternatives: list[Alternative],
     allowed: list[str],
+    task_set: TaskSet,
 ) -> MatchResult:
     return {
         "tier": tier,
@@ -692,7 +786,37 @@ def _result(
         "best": best,
         "alternatives": alternatives,
         "allowed": list(allowed),
+        "task_set": task_set,
     }
+
+
+def _rank(
+    parsed: _Parsed, prompts: list[str]
+) -> tuple[Tier, Best | None, list[Alternative]]:
+    """Tier, best and alternatives of a sentence that holds no veto."""
+    scored: list[tuple[int, int]] = []
+    for index, prompt in enumerate(prompts):
+        wanted = _candidate(prompt)[1]
+        score = _score(parsed, wanted)
+        if wanted.unknown_units:  # a word the matcher cannot see: never pre-select
+            score = min(score, TIER_A_MIN - 1)
+        scored.append((-score, index))
+    scored.sort()
+    shown = [(-neg, index) for neg, index in scored[: 1 + ALTERNATIVES]]
+    if not shown or shown[0][0] < TIER_B_MIN:
+        return "C", None, []
+
+    def explain(score: int, index: int) -> Alternative:
+        notes: list[Difference] = []
+        _score(parsed, _candidate(prompts[index])[1], notes)
+        return {"prompt": prompts[index], "score": score, "differences": notes}
+
+    first = explain(*shown[0])
+    best: Best = {**first, "fixes": _fixes(parsed)}
+    alternatives = [explain(*pair) for pair in shown[1:]]
+    sole = len(shown) < 2 or shown[1][0] < TIER_A_MIN
+    tier: Tier = "A" if shown[0][0] >= TIER_A_MIN and sole else "B"
+    return tier, best, alternatives
 
 
 def match_transcript(
@@ -705,8 +829,10 @@ def match_transcript(
     ``negation``, ``unsafe`` or ``None``), ``family``, ``best``
     (``prompt`` / ``score`` / ``fixes`` / ``differences``, ``None`` at tiers C
     and V), ``alternatives`` (the next two, tiers A and B) and ``allowed`` (the
-    whole list, verbatim). Every ``prompt`` is an element of ``allowed``; the
-    transcript is never returned as one. Never raises on any string.
+    whole list, verbatim). ``task_set`` is the transcript split into ordered
+    steps, each matched on its own (see ``decompose``). Every ``prompt`` is an
+    element of ``allowed``; the transcript is never returned as one. Never
+    raises on any string.
     """
     if family not in FAMILIES:
         raise ValueError(f"family must be one of {FAMILIES}, not {family!r}")
@@ -717,32 +843,186 @@ def match_transcript(
     text = _clean(transcript)
     parsed = _parse(text.words, repair=True)
     flag = _flag(text, parsed)
+    task_set = _task_set(text, parsed, prompts, flag)
     if flag:
-        return _result("V", flag, family, None, [], prompts)
+        return _result("V", flag, family, None, [], prompts, task_set)
+    tier, best, alternatives = _rank(parsed, prompts)
+    return _result(tier, None, family, best, alternatives, prompts, task_set)
 
-    scored: list[tuple[int, int]] = []
-    for index, prompt in enumerate(prompts):
-        wanted = _candidate(prompt)[1]
-        score = _score(parsed, wanted)
-        if wanted.unknown_units:  # a word the matcher cannot see: never pre-select
-            score = min(score, TIER_A_MIN - 1)
-        scored.append((-score, index))
-    scored.sort()
-    shown = [(-neg, index) for neg, index in scored[: 1 + ALTERNATIVES]]
-    if not shown or shown[0][0] < TIER_B_MIN:
-        return _result("C", None, family, None, [], prompts)
 
-    def explain(score: int, index: int) -> Alternative:
-        notes: list[Difference] = []
-        _score(parsed, _candidate(prompts[index])[1], notes)
-        return {"prompt": prompts[index], "score": score, "differences": notes}
+# --------------------------------------------------------------- task sets ----
+@dataclass(frozen=True)
+class _Spoken:
+    """One spoken step: what lies between two step separators."""
 
-    first = explain(*shown[0])
-    best: Best = {**first, "fixes": _fixes(parsed)}
-    alternatives = [explain(*pair) for pair in shown[1:]]
-    sole = len(shown) < 2 or shown[1][0] < TIER_A_MIN
-    tier: Tier = "A" if shown[0][0] >= TIER_A_MIN and sole else "B"
-    return _result(tier, None, family, best, alternatives, prompts)
+    parsed: _Parsed
+    heard: str
+    marker: str | None  # the ordinal that opened it ("O:2"), if any
+
+
+def _spoken_steps(text: _Text, parsed: _Parsed) -> list[_Spoken]:
+    """Cut the sentence at its separators ("then", "after that", "finally",
+    "first ... second ...", "然后", "再", "第二步" ...). A separator is a token
+    of the same lexicon the matcher reads allowed instructions with, so "and"
+    (a filler: "the red and the blue plate") never ends a step. A step that
+    holds no word at all is dropped; an ordinal that opens it is kept."""
+    bounds: list[tuple[int, int, str | None]] = []  # (from, to, marker)
+    low, marker = 0, None
+    cuts = [t for t in parsed.tokens if _is_separator(t)]
+    for cut in [*cuts, None]:
+        high = cut.start if cut else len(text.words)
+        bounds.append((low, high, marker))
+        if cut is None:
+            break
+        low = cut.end
+        # An ordinal opens the next step that has words; "then" does not
+        # carry the marker over.
+        marker = cut.concept if cut.concept.startswith("O:") else None
+    steps: list[_Spoken] = []
+    carried: str | None = None
+    for low, high, marker in bounds:
+        carried = marker or carried
+        tokens = tuple(
+            t for t in parsed.tokens if low <= t.start < high and not _is_separator(t)
+        )
+        misses = tuple(m for m in parsed.misses if low <= m.start < high)
+        if not tokens and not misses:
+            continue
+        points = [(t.start, t.end) for t in tokens] + [(m.start, m.end) for m in misses]
+        heard = text.words[min(a for a, _ in points) : max(b for _, b in points)]
+        part = _Parsed(
+            tokens,
+            tuple(m.text for m in misses),
+            sum(m.units for m in misses),
+            _clauses(tokens),
+            False,
+            False,
+            misses,
+        )
+        steps.append(_Spoken(part, " ".join(heard.split()), carried))
+        carried = None
+    return steps
+
+
+_LAST: Final = "O:LAST"
+
+
+def _order(steps: Sequence[_Spoken]) -> tuple[list[int], bool, bool]:
+    """(run order as indexes into ``steps``, reordered, uncertain).
+
+    Spoken order stands unless every step carries an ordinal and the ordinals
+    are exactly 1..n ("second, put it in the box; first, pick the plate"). An
+    ordinal that disagrees with the place its step was said in, without that
+    clean reading, leaves the spoken order and marks it uncertain.
+    """
+    count = len(steps)
+    identity = list(range(count))
+    ranks: list[int | None] = []
+    for step in steps:
+        marker = step.marker
+        ranks.append(
+            None if marker is None else count if marker == _LAST else int(marker[2:])
+        )
+    whole = [r for r in ranks if r is not None]
+    if len(whole) == count and sorted(whole) == list(range(1, count + 1)):
+        order = sorted(identity, key=lambda i: whole[i])
+        return order, order != identity, False
+    agrees = all(r is None or r == i + 1 for i, r in enumerate(ranks))
+    return identity, False, not agrees
+
+
+def _task_set(
+    text: _Text, parsed: _Parsed, prompts: list[str], flag: Flag | None
+) -> TaskSet:
+    empty: TaskSet = {
+        "steps": [],
+        "spoken_steps": 0,
+        "reordered": False,
+        "order_uncertain": False,
+        "too_many": False,
+        "refused": flag,
+    }
+    if flag:  # a stop or danger word in any step refuses the whole set
+        return empty
+    spoken = _spoken_steps(text, parsed)
+    empty["spoken_steps"] = len(spoken)
+    if len(spoken) < 2:
+        return empty
+    if len(spoken) > MAX_SPOKEN_STEPS:
+        return {**empty, "too_many": True}
+    order, reordered, uncertain = _order(spoken)
+    if any(
+        t.heard == "after" and t.concept == "T" for t in parsed.tokens
+    ):  # "X after Y" means Y first; the matcher reads "after" as "then"
+        uncertain = True
+    ordered = [spoken[i] for i in order]
+    # The longest allowed instruction says how many spoken steps can stand for
+    # one trained sentence ("stack ... then place ..." is one instruction).
+    widest = max((len(_candidate(p)[1].clauses) for p in prompts), default=1)
+    steps: list[SetStep] = []
+    at = 0
+    while at < len(ordered):
+        for size in range(min(widest, len(ordered) - at), 0, -1):
+            group = ordered[at : at + size]
+            joined = _Parsed(
+                tuple(t for g in group for t in g.parsed.tokens),
+                tuple(u for g in group for u in g.parsed.unknown),
+                sum(g.parsed.unknown_units for g in group),
+                tuple(c for g in group for c in g.parsed.clauses),
+                False,
+                False,
+                tuple(m for g in group for m in g.parsed.misses),
+            )
+            tier, best, alternatives = _rank(joined, prompts)
+            # Several spoken steps become one only when they are exactly one
+            # trained multi-step sentence; otherwise each is matched alone.
+            if size > 1 and not (
+                tier == "A"
+                and best is not None
+                and len(_candidate(best["prompt"])[1].clauses) == size
+            ):
+                continue
+            steps.append(
+                {
+                    "index": len(steps) + 1,
+                    "spoken": [order[at + k] + 1 for k in range(size)],
+                    "heard": _clip(" then ".join(g.heard for g in group), _HEARD_LEN),
+                    "tier": tier,
+                    "best": best,
+                    "alternatives": alternatives,
+                }
+            )
+            at += size
+            break
+    return {
+        "steps": steps,
+        "spoken_steps": len(spoken),
+        "reordered": reordered,
+        "order_uncertain": uncertain,
+        "too_many": False,
+        "refused": None,
+    }
+
+
+def decompose(
+    transcript: str, allowed: Sequence[str], *, family: Family = "all"
+) -> TaskSet:
+    """The ordered steps of ``transcript``, each matched against ``allowed``.
+
+    The same cleaning, veto and scoring as ``match_transcript`` (which returns
+    this as ``task_set``). Every ``prompt`` in a step is an element of
+    ``allowed``; the transcript is never one. A stop, negation or unsafe word
+    anywhere in the utterance refuses the whole set (``refused``, no steps).
+    Nothing here runs anything: it is a preview.
+    """
+    if family not in FAMILIES:
+        raise ValueError(f"family must be one of {FAMILIES}, not {family!r}")
+    if not isinstance(transcript, str):
+        raise TypeError("transcript must be a string")
+    prompts = _prompt_list(allowed)
+    text = _clean(transcript)
+    parsed = _parse(text.words, repair=True)
+    return _task_set(text, parsed, prompts, _flag(text, parsed))
 
 
 def _signature(prompt: str) -> tuple[_Clause, ...]:

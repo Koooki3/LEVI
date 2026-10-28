@@ -1294,6 +1294,92 @@ def test_matching_with_an_unknown_model_is_a_422(machine):
     assert response.status_code == 422 and code_of(response) == "model_unknown"
 
 
+def step(*prompts, tier="A"):
+    best, *rest = [candidate_of(p) for p in prompts]
+    return {
+        "index": 1,
+        "spoken": [1],
+        "heard": "x",
+        "tier": tier,
+        "best": best,
+        "alternatives": rest,
+    }
+
+
+def candidate_of(prompt):
+    return {"prompt": prompt, "score": 100, "fixes": [], "differences": []}
+
+
+def with_task_set(machine, *, flag=None, steps=()):
+    """Make the stand-in matcher answer with this task set."""
+    original = machine.matcher.match_transcript
+
+    def match_transcript(text, allowed, *, family):
+        result = original(text, allowed, family=family)
+        task_set = {
+            "steps": list(steps),
+            "spoken_steps": 2,
+            "reordered": False,
+            "order_uncertain": False,
+            "too_many": False,
+            "refused": flag,
+        }
+        return {**result, "flag": flag, "task_set": task_set}
+
+    machine.matcher.match_transcript = match_transcript
+
+
+def test_a_task_set_of_allowed_sentences_passes_through_the_route(machine):
+    allowed = list(marvel0_site.require().prompts.known)
+    with_task_set(machine, steps=[step(allowed[0]), step(allowed[1], allowed[2])])
+    answer = match(machine, {"transcript": "a then b"}).json()["match"]
+    assert [s["best"]["prompt"] for s in answer["task_set"]["steps"]] == allowed[:2]
+    assert answer["allowed"] == allowed
+
+
+def test_a_task_set_step_outside_the_allowed_list_is_a_502_and_not_shown(machine):
+    for bad in (
+        step("rm -rf /"),
+        step(marvel0_site.require().prompts.known[0], "a then b"),
+    ):
+        with_task_set(machine, steps=[bad])
+        response = match(machine, {"transcript": "a then b"})
+        assert response.status_code == 502 and code_of(response) == "speech_failed"
+        assert "rm -rf" not in response.text and "a then b" not in response.text
+
+
+def test_a_vetoed_result_with_steps_is_a_502(machine):
+    allowed = list(marvel0_site.require().prompts.known)
+    with_task_set(machine, flag="stop", steps=[step(allowed[0])])
+    response = match(machine, {"transcript": "stop"})
+    assert response.status_code == 502 and code_of(response) == "speech_failed"
+    with_task_set(machine, flag="stop", steps=[])
+    assert match(machine, {"transcript": "stop"}).status_code == 200
+
+
+def test_with_the_real_matcher_the_route_returns_the_task_set(machine, monkeypatch):
+    matcher = pytest.importorskip("levi.marvel0.speech_match")
+    monkeypatch.setattr(speech_api, "_matcher", lambda: matcher)
+    known = list(marvel0_site.require().prompts.known)
+    text = "pick the eggplant in the blue plate then stack the plates of same color together"
+    task_set = match(machine, {"transcript": text}).json()["match"]["task_set"]
+    assert [s["best"]["prompt"] for s in task_set["steps"]] == [known[2], known[1]]
+    assert task_set["spoken_steps"] == 2 and task_set["refused"] is None
+    vetoed = match(machine, {"transcript": f"{text} then stop"}).json()["match"]
+    assert vetoed["tier"] == "V" and vetoed["task_set"]["steps"] == []
+    assert vetoed["task_set"]["refused"] == "stop"
+    restricted = match(
+        machine, {"transcript": text, "model_id": "pi05_fr3_sp_v1"}
+    ).json()["match"]
+    offered = {
+        c["prompt"]
+        for s in restricted["task_set"]["steps"]
+        for c in [s["best"], *s["alternatives"]]
+        if c
+    }
+    assert offered <= set(marvel0_site.RESTRICTED_PROMPTS)
+
+
 @pytest.mark.parametrize(
     "body",
     [

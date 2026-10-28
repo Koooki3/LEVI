@@ -2,7 +2,9 @@
 
 Every word becomes a *concept*: ``A:`` an action, ``J:`` a modifier (colour,
 size, ...), ``N:`` a thing, ``R:`` a relation word ("same", "from"), ``T`` the
-separator between two steps ("then"), and the two veto concepts ``NEG``
+separator between two steps ("then"), ``O:`` an ordinal that opens a step
+("first", "step two", "第二步"; ``ORDINALS_*`` hold the ones that count only
+when they open a step: in English an action follows, in Chinese no counter does), and the two veto concepts ``NEG``
 ("don't") and ``STOP`` ("halt"). English and Chinese surface forms that name
 the same concept are interchangeable, which is how a Chinese sentence matches an
 English allowed prompt. Plain inflections ("plates", "stacked") are handled by
@@ -44,7 +46,13 @@ EN_CONCEPTS: dict[str, str] = _table((
     ("A:ASSEMBLE", ("assemble", "mount")),
     ("A:INSERT", ("insert",)),
     ("A:TIDY", ("tidy", "clean up", "organize", "organise")),
-    ("T", ("then", "afterwards", "next", "after that", "after", "later", "followed by")),
+    ("T", ("then", "afterwards", "afterward", "next", "after that", "after", "later", "followed by", "following that", "subsequently", "thereafter")),
+    ("O:1", ("firstly", "first of all", "to begin with", "step one", "step 1")),
+    ("O:2", ("secondly", "step two", "step 2")),
+    ("O:3", ("thirdly", "step three", "step 3")),
+    ("O:4", ("fourthly", "step four", "step 4")),
+    ("O:5", ("fifthly", "step five", "step 5")),
+    ("O:LAST", ("finally", "lastly", "last of all", "at last", "in the end")),
     ("R:SAME", ("same", "identical", "matching", "equal")),
     ("R:DIFF", ("different", "differing", "distinct", "mismatched", "unlike")),
     ("R:COLOR", ("color", "colour", "colored", "coloured")),
@@ -138,6 +146,25 @@ EN_CONCEPTS: dict[str, str] = _table((
     ("STOP", ("stop", "halt", "wait", "pause", "freeze", "abort", "emergency", "danger", "dangerous", "help", "slow", "estop", "e stop", "careful", "hold on", "hold it", "whoa", "quit", "enough", "cut it out")),
 ))
 
+# Ordinal words that mark the start of a step only when an action follows
+# ("first pick the plate", "second, put it in the box") and are ordinary words
+# in other places ("the first plate", "第一个盘子"). The matcher (``_Reader``)
+# reads one as a step marker only in the first case; elsewhere it stays what it
+# was before (a filler or an unknown word).
+ORDINALS_EN: dict[str, str] = {
+    "first": "O:1", "second": "O:2", "third": "O:3", "fourth": "O:4", "fifth": "O:5",
+    "last": "O:LAST",
+}
+ORDINALS_ZH: dict[str, str] = {
+    "第一": "O:1", "第二": "O:2", "第三": "O:3", "第四": "O:4", "第五": "O:5",
+    "最后": "O:LAST",
+}
+
+# What may follow a Chinese ordinal without making it a step marker: a counter,
+# a number or "的" ("第二个盘子", "最后一个", "最后的"). All of them are in
+# ``FILLERS_ZH`` or unknown to the lexicon, so without this they would vanish.
+ZH_COUNTERS = frozenset("个只件张块片条颗枚位次的一二两三四五六七八九几那这")
+
 # Words that carry no task content. A word of an allowed prompt that is neither
 # here nor in EN_CONCEPTS is "unknown" to the matcher (invariant I1).
 FILLERS_EN: frozenset[str] = frozenset("""
@@ -167,7 +194,13 @@ ZH_CONCEPTS: dict[str, str] = _table((
     ("A:ASSEMBLE", ("组装", "装配", "安装")),
     ("A:INSERT", ("插入", "插")),
     ("A:TIDY", ("整理", "收拾")),
-    ("T", ("然后", "接着", "之后", "随后", "接下来", "再")),
+    ("T", ("然后", "接着", "之后", "随后", "接下来", "而后", "再")),
+    ("O:1", ("第一步", "第一件事", "第一件", "首先", "先")),
+    ("O:2", ("第二步", "第二件事", "第二件", "其次")),
+    ("O:3", ("第三步", "第三件事", "第三件")),
+    ("O:4", ("第四步", "第四件事", "第四件")),
+    ("O:5", ("第五步", "第五件事", "第五件")),
+    ("O:LAST", ("最后一步", "最终", "末了")),
     ("R:SAME", ("相同", "同样", "一样", "相等", "同")),
     ("R:DIFF", ("不同", "不一样", "不一致")),
     ("R:COLOR", ("颜色", "色")),

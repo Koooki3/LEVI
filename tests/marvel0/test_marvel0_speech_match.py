@@ -593,7 +593,15 @@ def test_the_result_has_the_documented_shape_and_survives_json():
     result = M.match_transcript(
         "please put the egg plant in the blew plate", allowed, family="all"
     )
-    assert set(result) == {"tier", "flag", "family", "best", "alternatives", "allowed"}
+    assert set(result) == {
+        "tier",
+        "flag",
+        "family",
+        "best",
+        "alternatives",
+        "allowed",
+        "task_set",
+    }
     assert result["family"] == "all" and result["allowed"] == allowed
     best = result["best"]
     assert set(best) == {"prompt", "score", "fixes", "differences"}

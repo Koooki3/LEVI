@@ -5,7 +5,9 @@
   starts the worker;
 - ``POST /api/levi/marvel0/speech/transcribe``: one WAV recording (16 kHz mono
   16-bit, at most 10 s) in, the transcript out, with the closest of the allowed
-  task instructions (``speech_match.py``);
+  task instructions (``speech_match.py``), and the same transcript split into
+  a preview task set (``match.task_set``: ordered steps, each matched on its
+  own; nothing runs it);
 - ``POST /api/levi/marvel0/speech/match``: the same matching for a transcript
   the person edited. Text only: it never starts the worker (a loaded one may
   translate object names, below);
@@ -439,11 +441,29 @@ def _allowed_revision(allowed, family: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _check_task_set(result: dict, allowed: tuple) -> None:
+    """The route's own check of the matcher's task set (a preview, never a
+    command): a vetoed utterance has no steps, and every sentence of every step
+    is an element of the allowed list. A result without a ``task_set`` passes."""
+    task_set = result.get("task_set")
+    if task_set is None:
+        return
+    steps = task_set["steps"]
+    if steps and (result.get("flag") is not None or result.get("tier") == "V"):
+        raise ValueError("a vetoed utterance has a task set")
+    for step in steps:
+        offered = [step["best"], *step["alternatives"]]
+        for candidate in offered:
+            if candidate is not None and candidate["prompt"] not in allowed:
+                raise ValueError("a task set step is outside the allowed list")
+
+
 def _match(
     transcript: str, allowed: tuple, family: str, translator=None, as_heard=None
 ):
     try:
         result = _matcher().match_transcript(transcript, allowed, family=family)
+        _check_task_set(result, allowed)
         return {
             **result,
             "allowed_revision": _allowed_revision(allowed, family),
