@@ -102,7 +102,10 @@ export async function waitFor<T>(
   check: () => T | null | undefined | false,
   { timeoutMs = 8000, label = "the expected state" } = {},
 ): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
+  // The budget grows with LEVI_TEST_TIME_SCALE like `flush` does: a CI run on
+  // 2026-10-27 timed out at the fixed 8 s while its runner was starved (the
+  // same job's ffmpeg install took 26 minutes), with the scale already at 2.
+  const deadline = Date.now() + timeoutMs * TIME_SCALE;
   for (;;) {
     const found = check();
     if (found) return found;

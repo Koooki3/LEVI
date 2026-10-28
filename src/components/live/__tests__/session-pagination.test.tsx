@@ -1,4 +1,9 @@
-import { click, render, setupDom } from "@/components/ds/__tests__/dom";
+import {
+  click,
+  render,
+  setupDom,
+  waitFor,
+} from "@/components/ds/__tests__/dom";
 import { describe, expect, mock, test } from "bun:test";
 import { SessionsPanel } from "../session-panels";
 import type { LiveSession } from "../types";
@@ -25,6 +30,8 @@ function next(host: HTMLElement) {
 describe("dense session pagination", () => {
   test("all 23 sessions remain reachable without rendering an endless list", async () => {
     const { host } = await render(<SessionsPanel sessions={sessions} />);
+    // On a starved runner the panel may not have drawn its buttons yet.
+    await waitFor(() => next(host), { label: "the Next button" });
     const seen = new Set<string>();
     for (let i = 0; i < 4; i++) {
       const cards = host.querySelectorAll(".pg-live-list-row");
