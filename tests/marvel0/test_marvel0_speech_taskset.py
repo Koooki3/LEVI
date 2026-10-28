@@ -133,6 +133,65 @@ def test_a_bare_after_is_read_as_a_separator_but_the_order_is_marked_uncertain()
     assert not task_set(f"{EAT} after that {STACK}")["order_uncertain"]
 
 
+# ------------------------------------- words that may reverse the order of steps ----
+EN_ORDER_WORDS = [
+    "before that",
+    "before this",
+    "before",
+    "beforehand",
+    "earlier",
+    "previously",
+    "prior to",
+    "ahead of",
+]
+ZH_ORDER_WORDS = ["在此之前", "此前", "之前", "先前", "事先", "以前"]
+
+
+@pytest.mark.parametrize("word", EN_ORDER_WORDS)
+def test_an_english_order_word_marks_the_order_uncertain_and_never_splits(word):
+    text = f"{EAT} then {word} {STACK}"
+    ts = task_set(text)
+    assert ts["spoken_steps"] == 2 and len(ts["steps"]) == 2, text
+    assert ts["order_uncertain"] and not ts["reordered"], text
+    # on its own it does not split or reorder anything
+    assert task_set(f"{EAT} {word} {STACK}")["spoken_steps"] == 1
+    # the word is still an unknown word to the matcher: the step that holds it
+    # is never a grade A
+    second = ts["steps"][1]
+    assert second["tier"] != "A" and second["best"]["prompt"] == STACK
+    assert any(d["code"] == "unknown_word" for d in second["best"]["differences"])
+
+
+@pytest.mark.parametrize("word", ZH_ORDER_WORDS)
+def test_a_chinese_order_word_marks_the_order_uncertain_and_never_splits(word):
+    one, two = "拿起蓝盘子里的茄子", "叠同样颜色的盘子"
+    ts = task_set(f"{one}然后{word}{two}")
+    assert ts["spoken_steps"] == 2 and ts["order_uncertain"], word
+    assert not ts["reordered"]
+    assert task_set(f"{one}{word}{two}")["spoken_steps"] == 1
+
+
+def test_the_reviewed_order_utterances():
+    # "Y, then before that X" means X first: the spoken order is kept and the
+    # card is told not to trust it.
+    ts = task_set(f"{EAT} then before that {STACK}")
+    assert [s["spoken"] for s in ts["steps"]] == [[1], [2]]
+    assert ts["order_uncertain"] and not ts["reordered"]
+    for text in (
+        f"{EAT}, prior to that, {STACK}",  # no separator: one step
+        f"{EAT} and before that {STACK}",
+    ):
+        assert task_set(text)["steps"] == []
+    for text in (
+        f"{EAT} then beforehand {STACK}",
+        f"{EAT} then earlier {STACK}",
+        f"{EAT} then previously {STACK}",
+        "拿起蓝盘子里的茄子之前先叠同样颜色的盘子",
+        f"first {STACK} then {EAT} then before that {SCREWS}",
+    ):
+        assert task_set(text)["order_uncertain"], text
+
+
 # ------------------------------------------------------ "and" is not a step ----
 @pytest.mark.parametrize(
     "text",

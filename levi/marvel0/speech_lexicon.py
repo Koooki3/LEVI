@@ -4,7 +4,10 @@ Every word becomes a *concept*: ``A:`` an action, ``J:`` a modifier (colour,
 size, ...), ``N:`` a thing, ``R:`` a relation word ("same", "from"), ``T`` the
 separator between two steps ("then"), ``O:`` an ordinal that opens a step
 ("first", "step two", "第二步"; ``ORDINALS_*`` hold the ones that count only
-when they open a step: in English an action follows, in Chinese no counter does), and the two veto concepts ``NEG``
+when they open a step: in English an action follows, in Chinese no counter does),
+``B:ORDER`` a word that may reverse the order of two steps ("before that",
+"之前"; it never splits a step, and the matcher still counts it as an unknown
+word, so it can only make a result less sure), and the two veto concepts ``NEG``
 ("don't") and ``STOP`` ("halt"). English and Chinese surface forms that name
 the same concept are interchangeable, which is how a Chinese sentence matches an
 English allowed prompt. Plain inflections ("plates", "stacked") are handled by
@@ -47,6 +50,7 @@ EN_CONCEPTS: dict[str, str] = _table((
     ("A:INSERT", ("insert",)),
     ("A:TIDY", ("tidy", "clean up", "organize", "organise")),
     ("T", ("then", "afterwards", "afterward", "next", "after that", "after", "later", "followed by", "following that", "subsequently", "thereafter")),
+    ("B:ORDER", ("before that", "before this", "before", "beforehand", "earlier", "previously", "prior to", "ahead of")),
     ("O:1", ("firstly", "first of all", "to begin with", "step one", "step 1")),
     ("O:2", ("secondly", "step two", "step 2")),
     ("O:3", ("thirdly", "step three", "step 3")),
@@ -195,6 +199,7 @@ ZH_CONCEPTS: dict[str, str] = _table((
     ("A:INSERT", ("插入", "插")),
     ("A:TIDY", ("整理", "收拾")),
     ("T", ("然后", "接着", "之后", "随后", "接下来", "而后", "再")),
+    ("B:ORDER", ("在此之前", "此前", "之前", "先前", "事先", "以前")),
     ("O:1", ("第一步", "第一件事", "第一件", "首先", "先")),
     ("O:2", ("第二步", "第二件事", "第二件", "其次")),
     ("O:3", ("第三步", "第三件事", "第三件")),

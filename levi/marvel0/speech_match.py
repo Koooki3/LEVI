@@ -224,6 +224,7 @@ _ZH_LENGTHS: Final = sorted({len(k) for k in lexicon.ZH_CONCEPTS}, reverse=True)
 _ZH_ALIASES: Final = lexicon.zh_repair_spellings()
 _ZH_ALIAS_LENGTHS: Final = sorted({len(k) for k in _ZH_ALIASES}, reverse=True)
 _VETO: Final = frozenset({"NEG", "STOP"})
+_ORDER_WORDS: Final = frozenset({"B:ORDER"})
 
 
 def _index_fuzzy_keys() -> dict[str, list[str]]:
@@ -587,6 +588,11 @@ def _parse(words: str, *, repair: bool) -> _Parsed:
             at += 1
         else:
             at = reader.english(pieces, at, spans)
+    for tok in reader.tokens:
+        if tok.concept in _ORDER_WORDS:
+            # An order word is still a word the matcher does not understand: it
+            # is scored as unknown, so it can only lower a result.
+            reader.miss(tok.heard, 1, tok.start, tok.end)
     concepts = [t.concept for t in reader.tokens]
     content = tuple(t for t in reader.tokens if t.concept not in _VETO)
     return _Parsed(
@@ -951,9 +957,9 @@ def _task_set(
     if len(spoken) > MAX_SPOKEN_STEPS:
         return {**empty, "too_many": True}
     order, reordered, uncertain = _order(spoken)
-    if any(
-        t.heard == "after" and t.concept == "T" for t in parsed.tokens
-    ):  # "X after Y" means Y first; the matcher reads "after" as "then"
+    if any(t.heard == "after" and t.concept == "T" for t in parsed.tokens) or any(
+        t.concept in _ORDER_WORDS for t in parsed.tokens
+    ):  # "X after Y" and "Y before that" mean the other order than the words'
         uncertain = True
     ordered = [spoken[i] for i in order]
     # The longest allowed instruction says how many spoken steps can stand for
