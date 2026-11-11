@@ -478,7 +478,8 @@ def session_name(group: str, prompt: str) -> str:
 
 def task_floor(prompt: str) -> float | None:
     """The floor the client measured for ``prompt`` when it is one of the two
-    tasks that have one, else None (an unlisted task only gets a warning)."""
+    tasks that have one, else None (an unlisted task is neither refused nor
+    warned about: the site's min_z_floor is its floor)."""
     for task, floor in RESTRICTED_FLOORS.items():
         if command._normalise(task) == command._normalise(prompt):
             return floor

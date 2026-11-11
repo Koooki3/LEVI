@@ -112,7 +112,7 @@ duration_s = 3.0               # 1 to 30 seconds
 
 [safety]
 min_z_floor = 0.025            # the form can only raise it
-min_z_default = 0.025          # the marvel0 owner decides: the client's own floors are 0.075 (screws) and 0.05325 (plates), so this default warns
+min_z_default = 0.025          # the marvel0 owner decides (2026-11-11: 0.025); only the screws (0.075) and plates (0.05325) instructions, which have a measured floor, warn below it
 max_xy = 0.85
 max_step_m = 0.10
 max_step_rad = 0.35
