@@ -582,7 +582,11 @@ function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
   // cannot arm it again.
   const offAt = voiceRun.offAt ?? 0;
   const [now, setNow] = useState(() => Date.now());
-  const leftMs = Math.max(0, offAt + VOICE_RUN_OFF_LOCK_MS - now);
+  // (now is refreshed by the effect below; until then it may predate offAt)
+  const leftMs = Math.max(
+    0,
+    offAt + VOICE_RUN_OFF_LOCK_MS - Math.max(now, offAt),
+  );
   useEffect(() => {
     if (offAt === 0) return;
     const wait = offAt + VOICE_RUN_OFF_LOCK_MS - Date.now();

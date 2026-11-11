@@ -236,7 +236,7 @@ export function useClock(active: boolean, ms = 100): number {
 }
 
 /** When this page first showed each allowed key (by `armKey`): a key is new
- * whenever the run, the state counter or the key is, and one that stops being
+ * whenever the run, the state counter, the prompt or the key is, and one that stops being
  * allowed is forgotten, so it starts its delay again when it comes back. */
 export function useArming(run: RunView | null): ReadonlyMap<string, number> {
   const map = useRef(new Map<string, number>()).current;
