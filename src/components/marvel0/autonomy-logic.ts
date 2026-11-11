@@ -436,9 +436,9 @@ export const TERMINAL_CHECKS = {
   release: ["scene_ready"],
 } as const;
 
-/** The two checks of the windows of the arm stack that still stand in front of a
- * level C key: hands and objects clear, no evaluation client. (A hand on the
- * physical e-stop is no tick any more: it is the standing line of the step,
+/** The two checks of the arm stack that still stand in front of a level C key:
+ * hands and objects clear, no evaluation client. (A hand on the physical e-stop
+ * is no statement any more: it is the standing line of the step,
  * `marvel0.autonomy.honest`, L2-STEP5-SIMPLIFY-1117.) */
 export const WINDOW_CHECKS = ["hands_clear", "no_client"] as const;
 
@@ -457,9 +457,9 @@ const windowCheck = (code: string): KeyCheck => ({
  * their own sentences and the delay) except the release of a round, which has
  * the one thing D itself asks there (the scene is ready); and for each level C
  * key everything the terminal asks, in the order it asks it, then the two
- * checks of the stack windows. `end` is the third level C action: the terminal
+ * checks of the arm stack. `end` is the third level C action: the terminal
  * asks nothing there, so it has the two alone. The codes are also what the
- * backend is sent as `attest` (`attestOf`), so they are stable. */
+ * backend is sent as `attest` (`requiredAttest`), so they are stable. */
 export function keyChecks(id: KeyId | "end"): KeyCheck[] {
   if (id === "release_round") return TERMINAL_CHECKS.release.map(terminalCheck);
   const terminal: readonly string[] =
@@ -587,9 +587,12 @@ export interface KeyCtx {
 }
 
 /** The map key under which the first time a key was shown is remembered: a key
- * is new whenever the run, the state counter or the action is. */
+ * is new whenever the run, the state counter, the prompt or the action is. The
+ * prompt id is in it because D prints the same prompt again with a new id and
+ * the same counter; the person has to look at that one again, so the delay
+ * starts over (there is no window any more to close on the change). */
 export const armKey = (run: RunView, key: KeyView): string =>
-  `${run.runId ?? ""}:${run.state.seq}:${key.id}`;
+  `${run.runId ?? ""}:${run.state.seq}:${run.state.prompt?.id ?? ""}:${key.id}`;
 
 const local = (code: string): Worded<Say> => ({
   say: { key: `marvel0.autonomy.local.${code}` },

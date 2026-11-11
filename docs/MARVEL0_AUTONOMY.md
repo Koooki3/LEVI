@@ -234,7 +234,11 @@ the arm controller is on, and under `nice -n 19 taskset`):
   `autonomy-confirm.test.tsx` (the statements of the level C presses, all of them; the phrase; the keys following the
   prompt; `pressKey` on its own), `autonomy-poll.test.tsx` (how often it reads, the dock's watch, the lazy load, the
   boundary), `autonomy-chain.test.ts` (the chain's run node follows D),
+<<<<<<< HEAD
   `autonomy-actions.test.tsx` (Stop, the other keys, the dead and stuck states, presence, switched off,
+=======
+  `autonomy-actions.test.tsx` (Stop, the lines and presses of the other keys, the dead and stuck states, presence, switched off,
+>>>>>>> 9ff92ced (fix(marvel0): review follow-ups of the one-press buttons (voice run re-arm, pause kept on refusal, prompt re-arm, docs))
   Chinese), `autonomy-prepare.test.tsx` (readiness, preparing, starting, the live service and leftovers),
   `autonomy-page.test.tsx` (the mount on the page);
 - `tests/marvel0/mutate_autonomy_ui.py` breaks one gate at a time in a temporary state of the front end and requires a

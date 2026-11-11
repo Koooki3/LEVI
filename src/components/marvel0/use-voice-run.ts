@@ -22,6 +22,7 @@ import {
   gateStep,
   voiceRoute,
   type GateWait,
+  VOICE_RUN_OFF_LOCK_MS,
 } from "./voice-run";
 
 export type VoiceRunPhase =
@@ -58,6 +59,9 @@ export interface VoiceRun {
   on: boolean;
   /** When the switch was turned on (epoch ms); 0 while off. */
   armedAt: number;
+  /** When the switch was last turned off (epoch ms); 0 if never. Switching
+   * on is refused for `VOICE_RUN_OFF_LOCK_MS` after it. */
+  offAt?: number;
   status: VoiceRunStatus | null;
   arm: (attest: ChangeAttest) => void;
   disarm: () => void;
@@ -119,7 +123,11 @@ export function useVoiceRun({
   const waitRef = useRef(wait);
   waitRef.current = wait;
 
+  const [offAt, setOffAt] = useState(0);
+  const offAtRef = useRef(0);
   const off = useCallback((next: VoiceRunStatus | null) => {
+    offAtRef.current = Date.now();
+    setOffAt(offAtRef.current);
     generation.current += 1;
     setArmed(null);
     setWait(null);
@@ -140,6 +148,7 @@ export function useVoiceRun({
   );
   const arm = useCallback((ticks: ChangeAttest) => {
     if (!ticks.estop || !ticks.scene_reset || !ticks.area_clear) return;
+    if (Date.now() - offAtRef.current < VOICE_RUN_OFF_LOCK_MS) return;
     // A frozen or lost client is ended first; the ticks are for a scene after it.
     const state = viewRef.current.view?.state;
     if (state && OFF_STATES.has(state)) {
@@ -312,6 +321,7 @@ export function useVoiceRun({
   return {
     on: armed !== null,
     armedAt: armed?.at ?? 0,
+    offAt,
     status,
     arm,
     disarm,

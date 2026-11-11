@@ -820,8 +820,8 @@ refused). It stops only the unit recorded at deploy time:
    can leave the arm mid-motion. The check is made
    twice, 0.3 seconds apart, the second after the record is marked `stopping`
    and just before the stop command; if a connection shows only then, the record
-   goes back to its earlier phase and the stop is refused. Only the typed
-   `client_override` goes on, and the answer then carries a warning to keep a
+   goes back to its earlier phase and the stop is refused. Only a stop that carries the
+   `client_override` (sent by the Force stop button) goes on, and the answer then carries a warning to keep a
    hand on the e-stop;
 4. `systemctl --user stop <unit>`: the server gets SIGINT and, after
    `TimeoutStopSec`, systemd ends the unit's own processes. LEVI sends no signal

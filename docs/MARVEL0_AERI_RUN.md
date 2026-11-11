@@ -59,7 +59,7 @@ one (the pty's master is the page's).
 
   | State | D waits for | Keys offered |
   | --- | --- | --- |
-  | `await_phrase` | the line `execute <name>` | `execute` (typed phrase) |
+  | `await_phrase` | the line `execute <name>` | `execute` (phrase, sent by the page) |
   | `await_phrase_variant` | `execute <name> after policy switch check` (an unfinished switch log) | `execute_variant` only |
   | `await_home_o` / `_p` / `_h` | the startup home: `o` (object handled), `p` (path clear), `h` (authorise: the arm moves, the gripper opens) | **one button** for the three keys (the page sends `o`, `p`, `h` itself, one by one, see below), `q` |
   | `await_inventory` | the VLM's object list | `y` (freeze as whitelist), `n` (wait for a person), `q`; never Enter |

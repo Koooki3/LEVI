@@ -1379,6 +1379,29 @@ describe("the other writes", () => {
     ).toBe(false);
   });
 
+  test("a refused or unanswered start keeps the pause switch on, so the retry carries the pause too", async () => {
+    const { host, state } = await open(stackDoc("idle"));
+    state.answer = () =>
+      errorOf(409, { detail: { code: "busy_now", message: "x" } });
+    await click(host.querySelector("input[role=switch]")!);
+    await click(button(host, "Start whole stack")!);
+    await tick(3, 10);
+    expect(
+      host.querySelector<HTMLInputElement>("input[role=switch]")!.checked,
+    ).toBe(true);
+    state.answer = () => ({ ok: true, status: 202, data: {} });
+    await click(button(host, "Start whole stack")!);
+    await tick(3, 10);
+    expect(state.calls).toHaveLength(2);
+    expect(state.calls[1].body).toMatchObject({
+      pause_before_b: true,
+      pause_before_c: true,
+    });
+    expect(
+      host.querySelector<HTMLInputElement>("input[role=switch]")!.checked,
+    ).toBe(false);
+  });
+
   test("a start that waits for B and C (the pause was on) leaves their Start to the person, one press each; Cancel ends it", async () => {
     const waiting = await open(stackDoc("sequence_waiting_b"));
     expect(

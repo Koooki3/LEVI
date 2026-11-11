@@ -490,7 +490,7 @@ after it is ready (no health source): a gripper driver that dies without a `proc
   test, the sequence, the guided stop (`test_marvel0_stack_act_stopall.py`; what it holds back and what it says when it
   cannot finish: `test_marvel0_stack_act_stopping.py`), the guided start through B and C (`test_marvel0_stack_act_chain.py`:
   the confirmations per stage, the pauses, every gate of B's and C's single start alone at its step, a failure at each step
-  and a press again that skips what is ready, the retry of the listing, the windows, cancel at every step, "stop whole
+  and a press again that skips what is ready, the retry of the listing, the lines beside the buttons, cancel at every step, "stop whole
   stack" taking its place, a restart; `test_marvel0_stack_act_race.py`: a stop or a cancel answered just before each start,
   touch or check of the sequence), the document. L2, real child processes of stand-in programs (`fake_stack/`; the guided
   stop in `test_marvel0_stack_act_stopall_processes.py`, the whole chain to C ready, a B that never becomes ready, a listing

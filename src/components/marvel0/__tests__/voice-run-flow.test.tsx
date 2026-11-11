@@ -402,6 +402,7 @@ describe("the voice run on the action page", () => {
     expect(status(h)?.getAttribute("data-phase")).toBe("off_held");
 
     await h.show(poll("idle_ready"));
+    await advance(2100);
     await switchOn(h);
     await act(async () => byTest(h, "marvel0-speech-run-off")!.click());
     await speak(h);
@@ -659,6 +660,7 @@ describe("the voice run on the action page", () => {
     await flushAll();
     expect(h.starts).toHaveLength(1);
     await act(async () => byTest(h, "marvel0-speech-run-off")!.click());
+    await advance(2100);
     await switchOn(h);
     await speak(h);
     await advance(2100);
@@ -669,6 +671,41 @@ describe("the voice run on the action page", () => {
     await h.show(poll("at_gate", NEXT, KNOWN[1]));
     expect(h.pressed).toEqual([]);
   });
+  test("switching off cannot arm it again by a double click, a bounce or a key on the same button; it works again after 2 s", async () => {
+    const h = await open(poll("idle_ready"));
+    await switchOn(h);
+    expect(byTest(h, "marvel0-speech-run")?.dataset.on).toBe("true");
+    // The on and off buttons are two nodes: the press on "off" never lands on "on".
+    const off = byTest(h, "marvel0-speech-run-off")!;
+    await act(async () => {
+      off.click();
+      off.click();
+    });
+    await flushAll();
+    expect(byTest(h, "marvel0-speech-run")?.dataset.on).toBe("false");
+    const on = byTest(h, "marvel0-speech-run-on") as HTMLButtonElement;
+    expect(on).not.toBe(off);
+    expect(on.disabled).toBe(true);
+    expect(document.activeElement).not.toBe(on);
+    expect(byTest(h, "marvel0-speech-run-lock")?.textContent).toContain("2 s");
+    // A click or a Space/Enter (a click on the button) is refused.
+    await act(async () => on.click());
+    await act(async () =>
+      on.dispatchEvent(
+        new KeyboardEvent("keydown", { key: " ", bubbles: true }),
+      ),
+    );
+    expect(byTest(h, "marvel0-speech-run")?.dataset.on).toBe("false");
+    await advance(2100);
+    await flushAll();
+    expect(byTest(h, "marvel0-speech-run-lock")).toBeNull();
+    expect(
+      (byTest(h, "marvel0-speech-run-on") as HTMLButtonElement).disabled,
+    ).toBe(false);
+    await switchOn(h);
+    expect(byTest(h, "marvel0-speech-run")?.dataset.on).toBe("true");
+  });
+
   test("a sentence with a translated name runs after 4 s, with the translation shown", async () => {
     const kumquat = generated({
       prompt: "put the kumquat in the blue bowl",

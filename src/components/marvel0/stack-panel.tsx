@@ -522,12 +522,17 @@ export function StackPanel({
   // by the Force stop button of C.
   const press = (want: DialogKind, input: { override?: string } = {}) => {
     actions.clear();
-    void actions.confirm(want, dialogSpec(want, act), {
-      override: input.override ?? "",
-      pause: want.kind === "sequence" && pause,
-    });
-    // The pause is a choice for this one start: off again after the press.
-    if (want.kind === "sequence") setPause(false);
+    void actions
+      .confirm(want, dialogSpec(want, act), {
+        override: input.override ?? "",
+        pause: want.kind === "sequence" && pause,
+      })
+      .then((outcome) => {
+        // The pause is a choice for this one start: off again once it went
+        // through. A refused or unanswered start keeps it, so the retry is the
+        // same request with the same pause.
+        if (want.kind === "sequence" && outcome.ok) setPause(false);
+      });
   };
   // The refusals of the writes that have no card of their own (the marker and
   // the guided start and stop) are shown under them.

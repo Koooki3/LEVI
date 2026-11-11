@@ -311,7 +311,7 @@ GPU 锁只从第 15 步持有到服务器常驻显存为止（状态离开 `star
 | `foreign_listener`（手动启动） | 端口上有监听者，但它不是本面板的单元：`hand_started`（手动启动的服务器）、`listener_not_ours`，或 `owner_unknown`（读不到单元的进程，所以把监听者当作不是我们的）。面板从不去动它：请在运行它的终端里按 Ctrl+C |
 | `stopping`（停止中） | 已请求停止而单元还没有消失，或者单元在没有本面板停止请求的情况下正在关闭（`stopped_elsewhere`）。单元仍在运行而没有任何停止在进行（核心在“停止中”标记与停止命令之间停了）时，可以再停一次 |
 
-状态为 `idle`、`failed` 和 `dead` 时，只有与模型无关的检查全部通过，才提供部署（`can_deploy`）：状态文件夹、套接字表、端口空闲、没有客户端、没有策略单元、机械臂锁、GPU 锁、GPU 可读，以及最小的比例放得下（每一项是 `checks` 里的一行，级别为 `ok`、`refuse` 或 `unknown`；运行登记册由部署本身读，见第 10 步）；模型和比例由部署本身再检查一次。状态为 `starting`、`ready`，单元仍在运行的 `failed`，或单元仍在运行且本进程没有停止在进行的 `stopping` 时，提供停止（`can_stop`）。答复里还有就绪标志、`failure`、`gpu` 数字、每个预设的 `vram` 需求、`stop_blockers`（`client_connected`、`foreign_listener`、`net_unreadable`）、`live_annotation`、`estop`、`notes`、`confirm`（确认弹窗发送的确认语）和 `operation`（正在进行的部署或停止）。失败或已死的记录一直显示，直到下一次部署把它换掉。
+状态为 `idle`、`failed` 和 `dead` 时，只有与模型无关的检查全部通过，才提供部署（`can_deploy`）：状态文件夹、套接字表、端口空闲、没有客户端、没有策略单元、机械臂锁、GPU 锁、GPU 可读，以及最小的比例放得下（每一项是 `checks` 里的一行，级别为 `ok`、`refuse` 或 `unknown`；运行登记册由部署本身读，见第 10 步）；模型和比例由部署本身再检查一次。状态为 `starting`、`ready`，单元仍在运行的 `failed`，或单元仍在运行且本进程没有停止在进行的 `stopping` 时，提供停止（`can_stop`）。答复里还有就绪标志、`failure`、`gpu` 数字、每个预设的 `vram` 需求、`stop_blockers`（`client_connected`、`foreign_listener`、`net_unreadable`）、`live_annotation`、`estop`、`notes`、`confirm`（按钮发送的确认语）和 `operation`（正在进行的部署或停止）。失败或已死的记录一直显示，直到下一次部署把它换掉。
 
 监听的套接字属于谁，只根据本面板**自己**那个单元的进程来判断（先看单元的控制组，再看这些进程的套接字链接）；不读任何别人的进程目录。
 
@@ -321,7 +321,7 @@ GPU 锁只从第 15 步持有到服务器常驻显存为止（状态离开 `star
 
 1. `systemctl --user show` 必须报告同一个 `Id` 和完全相同的命令（`ExecStart`），否则返回 `unit_mismatch`，什么都不停；单元已经不在时返回 200，带 `already: true`；
 2. 端口上有单元并不拥有的监听者时返回 `foreign_listener_not_stoppable`（本面板没有记录而手动启动的服务器同样如此：请在它的终端里按 Ctrl+C）；既没有记录也没有监听者时返回 `nothing_to_stop`；
-3. **有客户端连着时绝不停止**：处于 ESTABLISHED 状态、由服务器接受的套接字（该端口是它的本地端口），或本机客户端经回环地址连到该端口的套接字，就以 `client_connected` 拒绝；本机向其他主机的 8000 端口发起的外连不算客户端。策略服务器一消失，客户端不会自己回位或恢复手臂，所以在客户端下面切断服务器，可能让手臂停在运动中途。这项检查做两次，间隔 0.3 秒，第二次在记录标为 `stopping` 之后、执行停止命令之前；如果直到这时才出现连接，记录退回到之前的阶段（phase），停止被拒绝。只有输入 `client_override` 才会继续，此时答复里带一条警告，提醒把手放在急停上；
+3. **有客户端连着时绝不停止**：处于 ESTABLISHED 状态、由服务器接受的套接字（该端口是它的本地端口），或本机客户端经回环地址连到该端口的套接字，就以 `client_connected` 拒绝；本机向其他主机的 8000 端口发起的外连不算客户端。策略服务器一消失，客户端不会自己回位或恢复手臂，所以在客户端下面切断服务器，可能让手臂停在运动中途。这项检查做两次，间隔 0.3 秒，第二次在记录标为 `stopping` 之后、执行停止命令之前；如果直到这时才出现连接，记录退回到之前的阶段（phase），停止被拒绝。只有带着 `client_override`（由“强制停止”按钮发送）的停止才会继续，此时答复里带一条警告，提醒把手放在急停上；
 4. `systemctl --user stop <单元>`：服务器收到 SIGINT，到了 `TimeoutStopSec` 之后由 systemd 结束该单元自己的进程。LEVI 自己不发任何信号，也绝不按进程号、端口或名字模式去停任何东西；
 5. 接口最多等 `stop_timeout_s` + 30 秒，等单元消失、端口空闲，然后返回 `idle`（`stopped: true`），仍在停时返回 `stopping`。单元已经没了而端口还被占着，或再请求一次停止后仍在 deactivating，就是 `stop_incomplete`：请自己运行 `systemctl --user stop <单元>`。
 

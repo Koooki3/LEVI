@@ -248,13 +248,24 @@ describe("a key that the prompt no longer has is not there to press", () => {
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 
-  test("the same prompt printed again (a new prompt id, even with the same counter): a press goes with the new id", async () => {
-    const f = await openStep({ run: runDoc("await_phrase") });
+  test("the same prompt printed again (a new prompt id, even with the same counter): the key waits its delay again, then a press goes with the new id", async () => {
+    const f = await openStep({
+      run: runDoc("await_phrase"),
+      limits: { armDelayMs: 600 },
+    });
     await ready(f, "execute");
     const again = structuredClone(f.state.run!);
     again.state.prompt.id = `${again.state.prompt.id}9`;
     f.state.run = again; // the counter is the same on purpose
     await tick(4, 30);
+    // The window used to close on this; now the person must look at the new
+    // printing, so the 1.5 s delay (here 0.6 s) starts over: the key is off.
+    expect(keyButton(f.host, "execute")!.disabled).toBe(true);
+    expect(text(keyButton(f.host, "execute")!.closest(".rg-akey"))).toMatch(
+      /Available in/,
+    );
+    await click(keyButton(f.host, "execute"));
+    expect(callsOf(f.state, "key")).toEqual([]);
     await waitOn(f.host, "execute");
     await click(keyButton(f.host, "execute"));
     await tick(3, 10);

@@ -33,6 +33,11 @@ import { effectiveTier, generatedPrompts, type Proposal } from "./speech-logic";
 
 /** How long a clear proposal is on screen before it runs by itself. */
 export const VOICE_RUN_DELAY_MS = 2_000;
+
+/** After the voice run is switched off (by the person or by itself) it cannot
+ * be switched on again for this long: a double click, a bounce or a key press
+ * on the button that was just pressed must not arm it again. */
+export const VOICE_RUN_OFF_LOCK_MS = 2_000;
 /** The same for a sentence with a name the local model translated: longer,
  * so the translation shown beside it can be read (and Cancel pressed). */
 export const TRANSLATED_DELAY_MS = 4_000;

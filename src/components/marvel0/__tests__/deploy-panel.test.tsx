@@ -242,6 +242,17 @@ describe("deploying", () => {
     );
   });
 
+  test("the line beside Deploy names the model that the press deploys, and follows the shared selection", async () => {
+    const { host } = await open({ startDeploy: ok(deployed(), 202) });
+    const named = () =>
+      text(host.querySelector("[data-testid=marvel0-deploy-press-model]"));
+    expect(named()).toContain(SFT);
+    await choose(field<HTMLSelectElement>(card(host), "Model"), CFG);
+    await tick(3, 10);
+    expect(named()).toContain(CFG);
+    expect(named()).not.toContain(SFT);
+  });
+
   test("the line beside Deploy tells the person not to start a server by hand at the same time", async () => {
     const { host } = await open({ startDeploy: ok(deployed(), 202) });
     expect(

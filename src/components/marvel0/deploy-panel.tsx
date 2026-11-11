@@ -616,6 +616,18 @@ export function DeployPanel({
                 id={deployLineId}
                 data-testid="marvel0-deploy-press"
               >
+                <p
+                  className="rg-muted"
+                  data-testid="marvel0-deploy-press-model"
+                >
+                  {sayText(
+                    {
+                      key: "marvel0.deploy.press.model",
+                      params: { model: { raw: model.id } },
+                    },
+                    t,
+                  )}
+                </p>
                 <p className="rg-warn">{t("marvel0.deploy.dialog.hand")}</p>
                 <p className="rg-muted">
                   {t("marvel0.deploy.dialog.deploy_intro")}

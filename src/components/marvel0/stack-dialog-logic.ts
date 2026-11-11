@@ -52,8 +52,8 @@ export interface DialogSpec {
    * the stop is blocked by that rule now. The "Force stop" button sends it:
    * it cuts a client off. */
   override: { phrase: string; now: boolean } | null;
-  /** The arm controller the window names for A (A's start and the whole
-   * stack's; null for every other window, or when the backend names none). It
+  /** The arm controller the line names for A (A's start and the whole
+   * stack's; null for every other press, or when the backend names none). It
    * is sent with the start: the backend starts A only as that one and refuses
    * (`arm_choice_changed`) when it would now start another. */
   arm: ArmController | null;
@@ -79,7 +79,7 @@ const STOP_HAZARD: Record<CompId, string[]> = {
 const attestOf = (keys: string[]): Attest[] =>
   keys.map((code) => ({ code, label: k(`marvel0.ctl.attest.${code}`) }));
 
-/** The arm controller a window that starts A names: the one the page would
+/** The arm controller the line beside a button that starts A names: the one the page would
  * start A as now (`act.arm.configured`). The hazard line and the request both
  * take it from here, so what is sent is what was read. */
 const namedArm = (act: ActView | null): ArmController | null =>
@@ -87,7 +87,7 @@ const namedArm = (act: ActView | null): ArmController | null =>
 
 /** The hazard lines of starting a terminal, with the arm controller A is
  * started as right after A's own line (it can be chosen on A's card, so the
- * window that starts A says which one). */
+ * line beside the button that starts A says which one). */
 function startHazards(ids: CompId[], act: ActView | null): Say[] {
   const arm = namedArm(act);
   return ids.flatMap((id) => [
@@ -164,7 +164,7 @@ export function dialogSpec(want: DialogKind, act: ActView | null): DialogSpec {
       };
     }
     case "sequence":
-      // One window for the whole chain: the hazard sentences and the checks
+      // One press for the whole chain: the hazard sentences and the checks
       // of A, B and C, all of them, because nothing asks again between the
       // steps (unless the person asks for the pause).
       return {

@@ -39,6 +39,7 @@ import type { VoiceRun, VoiceRunPhase } from "./use-voice-run";
 import {
   GATE_WAIT_MS,
   VOICE_RUN_DELAY_MS,
+  VOICE_RUN_OFF_LOCK_MS,
   autoPick,
   type NoAutoWhy,
 } from "./voice-run";
@@ -576,6 +577,24 @@ function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
   const { t } = useLocale();
   const seconds = VOICE_RUN_DELAY_MS / 1000;
   const status = voiceRun.status;
+  // Right after it was switched off the switch-on button is off for a moment,
+  // so a double click, a bounce or a key press on the button just pressed
+  // cannot arm it again.
+  const offAt = voiceRun.offAt ?? 0;
+  const [now, setNow] = useState(() => Date.now());
+  const leftMs = Math.max(0, offAt + VOICE_RUN_OFF_LOCK_MS - now);
+  useEffect(() => {
+    if (offAt === 0) return;
+    const wait = offAt + VOICE_RUN_OFF_LOCK_MS - Date.now();
+    if (wait <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    setNow(Date.now());
+    const timer = setTimeout(() => setNow(Date.now()), wait + 20);
+    return () => clearTimeout(timer);
+  }, [offAt]);
+  const locked = !voiceRun.on && leftMs > 0;
   return (
     <div
       className="rg-speech__run"
@@ -586,6 +605,7 @@ function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
         <h4>{t("marvel0.speech.run.title")}</h4>
         {voiceRun.on ? (
           <Button
+            key="off"
             size="sm"
             data-testid="marvel0-speech-run-off"
             onClick={voiceRun.disarm}
@@ -594,9 +614,11 @@ function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
           </Button>
         ) : (
           <Button
+            key="on"
             size="sm"
             icon={Play}
             data-testid="marvel0-speech-run-on"
+            disabled={locked}
             onClick={() => voiceRun.arm({ ...PRESS_STATES })}
           >
             {t("marvel0.speech.run.btn.on")}
@@ -617,6 +639,21 @@ function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
         </div>
       ) : (
         <>
+          {locked && (
+            <p
+              className="rg-block"
+              role="status"
+              data-testid="marvel0-speech-run-lock"
+            >
+              {sayText(
+                {
+                  key: "marvel0.speech.run.off_lock",
+                  params: { s: Math.ceil(leftMs / 1000) },
+                },
+                t,
+              )}
+            </p>
+          )}
           <p className="rg-muted">
             {sayText(
               { key: "marvel0.speech.run.off_hint", params: { s: seconds } },

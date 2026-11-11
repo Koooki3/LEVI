@@ -17,7 +17,7 @@ press of "Start the client" makes). Then LEVI:
 2. waits until the same run ID reports an ended phase, a quiet state and a
    released supervisor lock;
 3. starts a new client once, with the saved run form, the new instruction and
-   the checks given in the window. The server checks the form again exactly as
+   the three statements the press made. The server checks the form again exactly as
    for any start (the task's minimum height included).
 
 The new client stops at its start gate. Nothing moves until the person presses
