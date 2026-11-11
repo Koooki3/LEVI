@@ -579,7 +579,7 @@ describe("preparing a run", () => {
             field: "reset_policy",
             reason: "template",
           })
-        : { ok: true, status: 200, data: {} };
+        : undefined;
     await type(
       textFields($(f.host, "marvel0-autonomy-form")!)[0],
       "pick the pepper into the white plate",
@@ -1010,20 +1010,16 @@ describe("what comes first on the card", () => {
 });
 
 describe("the two things that stop something", () => {
-  test("the live annotation service holds :8100: a button with a window; the page sends the backend's phrase once", async () => {
+  test("the live annotation service holds :8100: one button, its line says what it does; the page sends the backend's phrase once", async () => {
     const f = await openStep({ ready: readyDoc("blocked") });
     const box = $(f.host, "marvel0-autonomy-live")!;
-    await click(button(box, E["marvel0.autonomy.live.button"]));
-    const d = dialog()!;
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    expect(text(d)).toContain(E["marvel0.autonomy.live.hazard"]);
-    expect(textFields(d)).toHaveLength(0);
-    await doubleClick(
-      Array.from(d.querySelectorAll("button")).find(
-        (b) => text(b) === E["marvel0.autonomy.live.button"],
-      )!,
+    expect(text($(box, "marvel0-autonomy-live-press"))).toBe(
+      E["marvel0.autonomy.live.hazard"],
     );
+    expect(textFields(box)).toHaveLength(0);
+    await doubleClick(button(box, E["marvel0.autonomy.live.button"])!);
     await tick(3, 10);
+    expect(dialog()).toBeNull();
     expect(callsOf(f.state, "live_stop")).toEqual([
       { request_id: expect.any(String), confirm: "stop live service" },
     ]);
@@ -1039,18 +1035,15 @@ describe("the two things that stop something", () => {
     expect($(stuck.host, "marvel0-autonomy-live") === null).toBe(true);
   });
 
-  test("leftover units: a button with a window that names what it stops and what it leaves; the phrase is the backend's", async () => {
+  test("leftover units: one button, its line names what it stops and what it leaves; the phrase is the backend's", async () => {
     const f = await openStep({ ready: readyDoc("leftovers_present") });
     const box = $(f.host, "marvel0-autonomy-leftovers")!;
-    await click(button(box, E["marvel0.autonomy.leftovers.button"]));
-    const d = dialog()!;
-    expect(text(d)).toContain(E["marvel0.autonomy.leftovers.hazard"]);
-    await click(
-      Array.from(d.querySelectorAll("button")).find(
-        (b) => text(b) === E["marvel0.autonomy.leftovers.button"],
-      )!,
+    expect(text($(box, "marvel0-autonomy-leftovers-press"))).toBe(
+      E["marvel0.autonomy.leftovers.hazard"],
     );
+    await click(button(box, E["marvel0.autonomy.leftovers.button"]));
     await tick(3, 10);
+    expect(dialog()).toBeNull();
     expect(callsOf(f.state, "leftovers_stop")).toEqual([
       { request_id: expect.any(String), confirm: "stop leftover aeri units" },
     ]);
@@ -1059,7 +1052,7 @@ describe("the two things that stop something", () => {
     expect($(none.host, "marvel0-autonomy-leftovers") === null).toBe(true);
   });
 
-  test("a refusal inside the window is shown in words", async () => {
+  test("a refusal is shown beside the button in words, and the button is off while the stop is on its way", async () => {
     const f = await openStep({ ready: readyDoc("blocked") });
     f.state.answer = (call) =>
       call.op === "live_stop"
@@ -1071,13 +1064,8 @@ describe("the two things that stop something", () => {
         E["marvel0.autonomy.live.button"],
       ),
     );
-    await click(
-      Array.from(dialog()!.querySelectorAll("button")).find(
-        (b) => text(b) === E["marvel0.autonomy.live.button"],
-      )!,
-    );
     await tick(3, 10);
-    expect(text($(dialog()!, "marvel0-autonomy-live-refused"))).toContain(
+    expect(text($(f.host, "marvel0-autonomy-live-refused"))).toContain(
       E["marvel0.autonomy.err.live_stop_failed"],
     );
   });

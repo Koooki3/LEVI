@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
-import { button, doubleClick, tick } from "./actions-helpers";
+import { button, doubleClick, textFields, tick } from "./actions-helpers";
 import {
   $,
   dialog,
@@ -16,7 +16,14 @@ import {
   serve,
   text,
 } from "./autonomy-helpers";
-import { callsOf, fakeAutonomy, keyOf, runDoc } from "./autonomy-fixtures";
+import {
+  callsOf,
+  fakeAutonomy,
+  keyOf,
+  ok,
+  refusal,
+  runDoc,
+} from "./autonomy-fixtures";
 import { runView, type KeyView } from "../autonomy-doc";
 import { keyChecks, requiredAttest } from "../autonomy-logic";
 import {
@@ -28,14 +35,14 @@ import { readyView } from "../autonomy-doc";
 import type { Polled } from "../use-polled";
 import { readyDoc } from "./autonomy-fixtures";
 
-// The confirm window of the level C keys that keep one (review R10 #1: the
-// long start after an unfinished policy switch, and the forced end; the plain
-// start is one click now): the page sends the
-// phrase itself, so the window is where a person confirms what terminal D asks
-// of them. Every check D itself asks before it takes the phrase is a tick of
-// its own, then the two checks of the stack's windows; Confirm stays off
-// until every box is ticked; Cancel has the focus; a double click sends once;
-// and nothing is sent, and the window closes, when the prompt changes under it.
+// The level C keys are one press each (owner decision 2026-11-11): no window,
+// no tick boxes, nothing typed. The page sends the phrase of the document
+// itself and the codes of every check D itself asks before it takes the phrase,
+// then the two checks of the stack's windows (all of them, as the press
+// states them in the line under the key; the plain start of execute is
+// worded beside its button instead, L2-STEP5-SIMPLIFY-1117); the line names the key. A double
+// click sends once, a document with no phrase gets nothing sent, and a key
+// that the prompt no longer has is not there to press.
 
 setupDom();
 afterEach(() => {
@@ -47,69 +54,18 @@ afterEach(() => {
 });
 
 const E = en as Record<string, string>;
-const label = (id: string) => E[`marvel0.autonomy.key.${id}`];
-const confirmOf = (id: string) =>
-  Array.from(dialog()!.querySelectorAll("button")).find((b) =>
-    text(b).startsWith(label(id)),
-  ) as HTMLButtonElement;
-const boxes = (d: ParentNode) =>
-  Array.from(
-    d.querySelectorAll<HTMLInputElement>(
-      "input[type=checkbox]:not([role=switch])",
-    ),
-  );
-async function tickBox(box: HTMLInputElement) {
-  await act(async () => box.click());
-}
-async function pressKey(host: ParentNode, id: string) {
+const states = (host: ParentNode, id: string) =>
+  text($(host, `marvel0-autonomy-press-${id}-states`));
+async function waitOn(host: ParentNode, id: string) {
   await waitFor(() => !keyButton(host, id)!.disabled, {
     label: `key ${id} to be on`,
   });
-  await click(keyButton(host, id));
 }
 
-/** For a window with n ticks: with each one in turn left out, Confirm is off;
- * with all of them, on. Returns the sentences of the ticks. */
-async function everyTickIsNeeded(
-  open: () => Promise<void>,
-  confirm: () => HTMLButtonElement,
-  expected: number,
-): Promise<string[]> {
-  await open();
-  const sentences = boxes(dialog()!).map(
-    (box) => box.closest("label")?.textContent ?? "",
-  );
-  expect(sentences).toHaveLength(expected);
-  await click(button(dialog()!, "Cancel")!);
-  for (let left = 0; left < expected; left += 1) {
-    await open();
-    const all = boxes(dialog()!);
-    expect(confirm().disabled).toBe(true);
-    for (let i = 0; i < all.length; i += 1)
-      if (i !== left) await tickBox(all[i]);
-    // One short: still off, and the footer says how many are left.
-    expect([left, confirm().disabled]).toEqual([left, true]);
-    expect(
-      text(
-        $(
-          dialog()!.parentElement ?? document.body,
-          "marvel0-autonomy-key-dialog-ticks-left",
-        ) ?? document.body.querySelector("[data-testid$=ticks-left]"),
-      ),
-    ).toContain("1");
-    await tickBox(all[left]);
-    expect([left, confirm().disabled]).toEqual([left, false]);
-    await click(button(dialog()!, "Cancel")!);
-  }
-  return sentences;
-}
-
-describe("execute is one click (L2-STEP5-SIMPLIFY-1117)", () => {
-  test("no window and no tick: D's five checks and the stack's two are written beside the button, and one click sends the backend's phrase with the codes of all seven", async () => {
+describe("the key of execute", () => {
+  test("one press: D's five checks and the stack's two are written beside the button, the codes of all seven are sent; nothing is ticked or typed", async () => {
     const f = await openStep({ run: runDoc("await_phrase") });
-    expect(
-      f.host.querySelectorAll("input[type=checkbox]:not([role=switch])"),
-    ).toHaveLength(0);
+    await waitOn(f.host, "execute");
     const beside = Array.from(
       f.host.querySelectorAll(
         '[data-testid="marvel0-autonomy-hazard-execute"]',
@@ -119,25 +75,24 @@ describe("execute is one click (L2-STEP5-SIMPLIFY-1117)", () => {
       E["marvel0.autonomy.hazard.execute"],
       E["marvel0.autonomy.execute.inline"],
     ]);
-    await pressKey(f.host, "execute");
-    await tick(3, 10);
+    expect(keyChecks("execute")).toHaveLength(7);
+    expect(
+      f.host.querySelectorAll("input[type=checkbox]:not([role=switch])"),
+    ).toHaveLength(0);
+    expect(
+      textFields($(f.host, "marvel0-autonomy-keys") as HTMLElement),
+    ).toHaveLength(0);
+    expect(document.activeElement).not.toBe(keyButton(f.host, "execute"));
     expect(dialog()).toBeNull();
-    const sent = callsOf(f.state, "key");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({
-      action: "execute",
-      confirm: keyOf(runDoc("await_phrase"), "execute")!.phrase,
-    });
-    expect(sent[0].attest).toEqual(requiredAttest("execute"));
-    expect(requiredAttest("execute")).toEqual([
-      "scene",
-      "limits",
-      "checkpoints",
-      "providers",
-      "hardware",
-      "hands_clear",
-      "no_client",
-    ]);
+    // Nothing was sent by all of that.
+    expect(callsOf(f.state, "key")).toEqual([]);
+  });
+
+  test("the card quotes the line D is showing, so the person presses on that prompt", async () => {
+    const f = await openStep({ run: runDoc("await_phrase") });
+    const quote = $(f.host, "marvel0-autonomy-prompt");
+    expect(quote).not.toBeNull();
+    expect(text(quote)).toBe(f.state.run!.state.prompt.line);
   });
 
   test("the phrase sent is the backend's own, word for word, whatever the run is called; a double click is one request", async () => {
@@ -147,11 +102,10 @@ describe("execute is one click (L2-STEP5-SIMPLIFY-1117)", () => {
         keyOf(doc, "execute")!.phrase = phrase;
       }),
     });
-    await waitFor(() => !keyButton(f.host, "execute")!.disabled, {
-      label: "key execute to be on",
-    });
-    await doubleClick(keyButton(f.host, "execute"));
+    await waitOn(f.host, "execute");
+    await doubleClick(keyButton(f.host, "execute")!);
     await tick(3, 10);
+    expect(dialog()).toBeNull();
     const sent = callsOf(f.state, "key");
     expect(sent).toHaveLength(1);
     expect(sent[0].confirm).toBe(phrase);
@@ -167,6 +121,16 @@ describe("execute is one click (L2-STEP5-SIMPLIFY-1117)", () => {
       "tab_id",
       "token",
     ]);
+    expect(sent[0].attest).toEqual(requiredAttest("execute"));
+    expect(sent[0].attest).toEqual([
+      "scene",
+      "limits",
+      "checkpoints",
+      "providers",
+      "hardware",
+      "hands_clear",
+      "no_client",
+    ]);
   });
 
   test("a document that names no phrase for the key gets nothing sent: the page never makes one up, and says it is the page's own mistake", async () => {
@@ -175,35 +139,44 @@ describe("execute is one click (L2-STEP5-SIMPLIFY-1117)", () => {
         keyOf(doc, "execute")!.phrase = null;
       }),
     });
-    await pressKey(f.host, "execute");
+    await waitOn(f.host, "execute");
+    await click(keyButton(f.host, "execute"));
     await tick(3, 10);
     expect(callsOf(f.state, "key")).toEqual([]);
     const refused = $(f.host, "marvel0-autonomy-refused");
     expect(refused?.getAttribute("data-code")).toBe("confirm_required");
+    expect(refused?.getAttribute("data-internal")).toBe("true");
+  });
+
+  test("while the key is on its way it is off and a second press sends nothing", async () => {
+    const f = await openStep({ run: runDoc("await_phrase") });
+    await waitOn(f.host, "execute");
+    await click(keyButton(f.host, "execute"));
+    await click(keyButton(f.host, "execute"));
+    await tick(3, 10);
+    expect(callsOf(f.state, "key")).toHaveLength(1);
   });
 });
 
-describe("the window of execute_variant", () => {
-  test("it asks the four items of the policy switch check, D's five, and the stack's two, each one needed", async () => {
+describe("the key of execute_variant", () => {
+  test("its line states the four items of the policy switch check, D's five, and the stack's two", async () => {
     const f = await openStep({ run: runDoc("await_phrase_variant") });
-    const sentences = await everyTickIsNeeded(
-      () => pressKey(f.host, "execute_variant"),
-      () => confirmOf("execute_variant"),
-      11,
-    );
-    expect(sentences.slice(0, 4)).toEqual([
-      E["marvel0.autonomy.dcheck.switch_units"],
-      E["marvel0.autonomy.dcheck.switch_ports"],
-      E["marvel0.autonomy.dcheck.switch_gpu"],
-      E["marvel0.autonomy.dcheck.switch_home"],
-    ]);
+    await waitOn(f.host, "execute_variant");
+    const said = states(f.host, "execute_variant");
+    expect(keyChecks("execute_variant")).toHaveLength(11);
+    for (const code of [
+      "switch_units",
+      "switch_ports",
+      "switch_gpu",
+      "switch_home",
+    ])
+      expect(said).toContain(E[`marvel0.autonomy.dcheck.${code}`]);
   });
 
   test("the phrase sent is the long one of the document, once", async () => {
     const f = await openStep({ run: runDoc("await_phrase_variant") });
-    await pressKey(f.host, "execute_variant");
-    for (const box of boxes(dialog()!)) await tickBox(box);
-    await doubleClick(confirmOf("execute_variant"));
+    await waitOn(f.host, "execute_variant");
+    await doubleClick(keyButton(f.host, "execute_variant")!);
     await tick(3, 10);
     const sent = callsOf(f.state, "key");
     expect(sent).toHaveLength(1);
@@ -212,7 +185,7 @@ describe("the window of execute_variant", () => {
         .phrase,
     );
     expect(sent[0].confirm).toMatch(/ after policy switch check$/);
-    // The eleven ticks of the long variant, in the order of the window.
+    // The eleven codes of the long variant, in the order of the line.
     expect(sent[0].attest).toEqual(requiredAttest("execute_variant"));
     expect((sent[0].attest as string[]).slice(0, 4)).toEqual([
       "switch_units",
@@ -223,23 +196,21 @@ describe("the window of execute_variant", () => {
   });
 });
 
-describe("the window of the forced end", () => {
-  const open = (host: ParentNode) => async () => {
-    const fold = $(host as HTMLElement, "marvel0-autonomy-end")!;
-    await click(button(fold, E["marvel0.autonomy.end.button"])!);
-  };
-  const confirm = () =>
-    Array.from(dialog()!.querySelectorAll("button")).find(
-      (b) => text(b) === E["marvel0.autonomy.end.button"],
-    ) as HTMLButtonElement;
-
-  test("it asks the stack's two checks, each one needed, and sends the document's phrase once", async () => {
+describe("the forced end", () => {
+  test("its line states the stack's two checks and names the button; one press sends the document's phrase once", async () => {
     const f = await openStep({ run: runDoc("stalled") });
-    const sentences = await everyTickIsNeeded(open(f.host), confirm, 2);
-    expect(sentences).toEqual(keyChecks("end").map((c) => E[c.label]));
-    await open(f.host)();
-    for (const box of boxes(dialog()!)) await tickBox(box);
-    await doubleClick(confirm());
+    const fold = $(f.host, "marvel0-autonomy-end")!;
+    expect(text($(fold, "marvel0-autonomy-end-states"))).toBe(
+      E["marvel0.ctl.press.states"]
+        .replace("{button}", E["marvel0.autonomy.end.button"])
+        .replace(
+          "{checks}",
+          keyChecks("end")
+            .map((c) => E[c.label])
+            .join("; "),
+        ),
+    );
+    await doubleClick(button(fold, E["marvel0.autonomy.end.button"])!);
     await tick(3, 10);
     expect(callsOf(f.state, "end")).toEqual([
       {
@@ -249,54 +220,72 @@ describe("the window of the forced end", () => {
       },
     ]);
   });
+
+  test("a refused end is shown beside the button", async () => {
+    const f = await openStep({ run: runDoc("stalled") });
+    f.state.answer = (call) =>
+      call.op === "end"
+        ? refusal(409, "end_not_allowed")
+        : ok({ accepted: true }, 202);
+    const fold = $(f.host, "marvel0-autonomy-end")!;
+    await click(button(fold, E["marvel0.autonomy.end.button"])!);
+    await tick(3, 10);
+    expect($(fold, "marvel0-autonomy-end-refused")).not.toBeNull();
+  });
 });
 
-describe("a window closes, and sends nothing, when the prompt changes under it", () => {
-  async function ticked(f: Awaited<ReturnType<typeof openStep>>, id: string) {
-    await pressKey(f.host, id);
-    for (const box of boxes(dialog()!)) await tickBox(box);
-    expect(confirmOf(id).disabled).toBe(false);
+describe("a key that the prompt no longer has is not there to press", () => {
+  async function ready(f: Awaited<ReturnType<typeof openStep>>, id: string) {
+    await waitOn(f.host, id);
+    expect(keyButton(f.host, id)).not.toBeNull();
   }
 
-  test("another state: the window is gone and nothing was sent", async () => {
-    const f = await openStep({ run: runDoc("await_phrase_variant") });
-    await ticked(f, "execute_variant");
+  test("another state: the key is gone and nothing was sent", async () => {
+    const f = await openStep({ run: runDoc("await_phrase") });
+    await ready(f, "execute");
     await serve(f, runDoc("services"));
-    expect(dialog()).toBeNull();
+    expect(keyButton(f.host, "execute")).toBeNull();
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 
-  test("the same prompt printed again (a new prompt id, even with the same counter): the window is gone", async () => {
-    const f = await openStep({ run: runDoc("await_phrase_variant") });
-    await ticked(f, "execute_variant");
+  test("the same prompt printed again (a new prompt id, even with the same counter): a press goes with the new id", async () => {
+    const f = await openStep({ run: runDoc("await_phrase") });
+    await ready(f, "execute");
     const again = structuredClone(f.state.run!);
     again.state.prompt.id = `${again.state.prompt.id}9`;
     f.state.run = again; // the counter is the same on purpose
     await tick(4, 30);
-    expect(dialog()).toBeNull();
-    expect(callsOf(f.state, "key")).toEqual([]);
+    await waitOn(f.host, "execute");
+    await click(keyButton(f.host, "execute"));
+    await tick(3, 10);
+    const sent = callsOf(f.state, "key");
+    expect(sent).toHaveLength(1);
+    expect((sent[0].seen as { prompt_id: string }).prompt_id).toBe(
+      again.state.prompt.id,
+    );
   });
 
-  test("the same counter and id but a prompt of another kind: the window is gone", async () => {
-    const f = await openStep({ run: runDoc("await_phrase_variant") });
-    await ticked(f, "execute_variant");
+  test("the same counter and id but a prompt of another kind: the key is gone", async () => {
+    const f = await openStep({ run: runDoc("await_phrase") });
+    await ready(f, "execute");
     const other = structuredClone(f.state.run!);
     other.state.prompt.kind = "inventory";
     f.state.run = other;
     await tick(4, 30);
-    expect(dialog()).toBeNull();
+    expect(keyButton(f.host, "execute")?.disabled ?? true).toBe(true);
+    await click(keyButton(f.host, "execute"));
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 
-  test("a key the document no longer offers: the window is gone", async () => {
-    const f = await openStep({ run: runDoc("await_phrase_variant") });
-    await ticked(f, "execute_variant");
+  test("a key the document no longer offers: it is gone", async () => {
+    const f = await openStep({ run: runDoc("await_phrase") });
+    await ready(f, "execute");
     const gone = structuredClone(f.state.run!);
     gone.keys = [];
     gone.state.seq += 1;
     f.state.run = gone;
     await tick(4, 30);
-    expect(dialog()).toBeNull();
+    expect(keyButton(f.host, "execute")).toBeNull();
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 });
@@ -420,7 +409,7 @@ describe("pressKey on its own", () => {
     expect(sent[1]).not.toHaveProperty("attest");
   });
 
-  test("the forced end is not sent without its three ticks", async () => {
+  test("the forced end is not sent without its two ticks", async () => {
     const { f, seen, element } = harness();
     await render(element);
     for (const attest of [
@@ -463,28 +452,31 @@ describe("pressKey on its own", () => {
   });
 });
 
-describe("the window of the Enter that asks to resume", () => {
+describe("the Enter that asks to resume", () => {
   // Both kinds of wait are level B now (which kind a wait is rests on an
   // inference, so the asking Enter has the delay, the gap and the presence
-  // check too); the window must not say "D resumes at once" for the one that
-  // asks a second time, and must not hide it for the one that does.
+  // check too); the line under the key must not say "D resumes at once" for
+  // the one that asks a second time, and must not hide it for the one that
+  // does.
   test("a wait that asks again: step 1 of 2, with the warning that a D that resumes at once would move the arm", async () => {
     const f = await openStep({ run: runDoc("await_resume") });
     const key = f.state.run!.keys.find(
       (k: { id: string }) => k.id === "resume_ask",
     );
     expect(key.level).toBe("B");
-    await pressKey(f.host, "resume_ask");
-    const d = text(dialog());
+    await waitOn(f.host, "resume_ask");
+    const d = text($(f.host, "marvel0-autonomy-press-resume_ask"));
     expect(d).toContain(E["marvel0.autonomy.hazard.resume_ask_confirm"]);
     expect(d).not.toContain(E["marvel0.autonomy.hazard.resume_ask"]);
-    expect(d).toContain(E["marvel0.autonomy.motion.may_move"]);
+    expect(
+      text(keyButton(f.host, "resume_ask")!.closest(".rg-akey")),
+    ).toContain(E["marvel0.autonomy.motion.may_move"]);
   });
 
   test("a wait D resumes on at once: said so", async () => {
     const f = await openStep({ run: runDoc("await_resume_direct") });
-    await pressKey(f.host, "resume_ask");
-    const d = text(dialog());
+    await waitOn(f.host, "resume_ask");
+    const d = text($(f.host, "marvel0-autonomy-press-resume_ask"));
     expect(d).toContain(E["marvel0.autonomy.hazard.resume_ask"]);
     expect(d).not.toContain(E["marvel0.autonomy.hazard.resume_ask_confirm"]);
   });

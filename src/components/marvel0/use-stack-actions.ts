@@ -3,10 +3,11 @@
 // the request id kept across a retry, "working" from the click until the page
 // has read the stack again, and a refusal shown in words from the backend's
 // code. The writes are the person's: nothing here starts by itself, and the
-// guided sequences are only started by a click on their own buttons. A confirm
-// window sends the action's fixed confirmation phrase (the spec's), never
-// text a person typed; only the override of a stop of C is typed. Gripper
-// open/close clicks acknowledge their inline notice and need no window.
+// guided sequences are only started by a click on their own buttons. A press
+// sends the action's fixed confirmation phrase and attest codes (the spec's);
+// nothing is typed and there is no window (owner decision 2026-11-11). The
+// override of a stop of C with a client connected is the "Force stop" button,
+// which passes the override phrase in `input.override`.
 import { useCallback, useRef, useState } from "react";
 import { RequestIds } from "@/components/live/live-service-logic";
 import en from "@/i18n/en.json";
@@ -69,7 +70,7 @@ export interface Outcome {
   code: string | null;
 }
 
-/** What a window adds to the checks it was ticked with. */
+/** What a press adds to the spec's own statements. */
 export interface ConfirmInput {
   override: string;
   pause: boolean;
@@ -94,9 +95,10 @@ export interface StackActions {
   /** What the backend said it did for that write (`done` of its answer), when
    * it said: `already_started` and `already_stopped` start or stop nothing. */
   answered: { key: string; done: string } | null;
-  /** Sends a confirmed window. `input.override` is the typed override phrase
-   * of a stop of C with a client connected, else empty; `input.pause` is the
-   * whole stack's start paused before B and before C. */
+  /** Sends one press. `input.override` is the override phrase of a Force stop
+   * of C with a client connected (sent by that button, never typed), else
+   * empty; `input.pause` is the whole stack's start paused before B and
+   * before C. */
   confirm: (
     want: DialogKind,
     spec: DialogSpec,

@@ -6,8 +6,8 @@
 // command and copying it stay the two separate presses they were, and nothing
 // here starts the client or the arm: voice cannot stop or pause the robot, and
 // the card says so next to the microphone at all times. The one exception is
-// the voice run (voice-run.ts), which the person switches on here through a
-// confirm window: then a clear sentence is used by itself after a short
+// the voice run (voice-run.ts), which the person switches on here with one
+// press (no window, no tick boxes; owner decision 2026-11-11): then a clear sentence is used by itself after a short
 // countdown with Cancel, and Use runs the sentence instead of filling it in.
 // Beside the matched and generated sentences the card always offers the
 // sentence as heard (tidied, `HeardChoice`): a Use press of its own, never the
@@ -34,9 +34,7 @@ import {
 import { useLocale } from "@/components/levi-locale";
 import { Note, Problem } from "@/components/pages-ui/feedback";
 import { FailureDetail, WordedText } from "./action-parts";
-import { ConfirmWindow } from "./confirm-window";
-import { wordOf } from "./ctl-text";
-import { CHANGE_ACKS } from "./run-panel";
+import { PRESS_STATES } from "./run-start";
 import type { VoiceRun, VoiceRunPhase } from "./use-voice-run";
 import {
   GATE_WAIT_MS,
@@ -569,13 +567,13 @@ const FLAG_WORDS: Record<Flag, { title: string; body: string }> = {
   },
 };
 
-/** The voice run's switch: off, a button that opens the confirm window with
- * the three ticks (the three statements one press of Start makes, run-start.tsx);
- * on, the warning that says what it does and
- * the button that turns it off. Below, what the last sentence did. */
+/** The voice run's switch: off, one button that switches it on (the press
+ * states the three things one press of Start states, run-start.tsx, and a
+ * line beside it says so and what the voice run does); on, the warning that
+ * says what it does and the button that turns it off. Below, what the last
+ * sentence did. */
 function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
   const { t } = useLocale();
-  const [open, setOpen] = useState(false);
   const seconds = VOICE_RUN_DELAY_MS / 1000;
   const status = voiceRun.status;
   return (
@@ -599,7 +597,7 @@ function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
             size="sm"
             icon={Play}
             data-testid="marvel0-speech-run-on"
-            onClick={() => setOpen(true)}
+            onClick={() => voiceRun.arm({ ...PRESS_STATES })}
           >
             {t("marvel0.speech.run.btn.on")}
           </Button>
@@ -618,12 +616,33 @@ function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
           </Note>
         </div>
       ) : (
-        <p className="rg-muted">
-          {sayText(
-            { key: "marvel0.speech.run.off_hint", params: { s: seconds } },
-            t,
-          )}
-        </p>
+        <>
+          <p className="rg-muted">
+            {sayText(
+              { key: "marvel0.speech.run.off_hint", params: { s: seconds } },
+              t,
+            )}
+          </p>
+          <div className="rg-presswarn" data-testid="marvel0-speech-run-press">
+            <p className="rg-warn">{t("marvel0.run.start.estop")}</p>
+            <p className="rg-warn">{t("marvel0.speech.run.dialog.route")}</p>
+            <p className="rg-warn">
+              {sayText(
+                {
+                  key: "marvel0.speech.run.dialog.enter",
+                  params: { gate: GATE_WAIT_S },
+                },
+                t,
+              )}
+            </p>
+            <p className="rg-warn" data-testid="marvel0-speech-run-states">
+              {t("marvel0.speech.run.means").replace(
+                "{button}",
+                t("marvel0.speech.run.btn.on"),
+              )}
+            </p>
+          </div>
+        </>
       )}
       <div role="status" data-testid="marvel0-speech-run-status">
         {status && (
@@ -650,45 +669,6 @@ function VoiceRunSwitch({ voiceRun }: { voiceRun: VoiceRun }) {
           </p>
         )}
       </div>
-      <ConfirmWindow
-        open={open}
-        testId="marvel0-speech-run-dialog"
-        title={t("marvel0.speech.run.dialog.title")}
-        intro={sayText(
-          { key: "marvel0.speech.run.dialog.intro", params: { s: seconds } },
-          t,
-        )}
-        estop={t("marvel0.run.start.estop")}
-        hazards={[
-          t("marvel0.speech.run.dialog.route"),
-          sayText(
-            {
-              key: "marvel0.speech.run.dialog.enter",
-              params: { gate: GATE_WAIT_S },
-            },
-            t,
-          ),
-        ]}
-        notes={[
-          t("marvel0.speech.run.dialog.ticks"),
-          t("marvel0.run.notice.gates_scope"),
-        ]}
-        attest={CHANGE_ACKS.map((name) => ({
-          code: name,
-          label: wordOf(t, "marvel0.run.ack.", name),
-        }))}
-        confirmLabel={t("marvel0.speech.run.dialog.go")}
-        confirmIcon={Play}
-        onCancel={() => setOpen(false)}
-        onConfirm={(ticked) => {
-          voiceRun.arm({
-            estop: ticked.estop === true,
-            scene_reset: ticked.scene_reset === true,
-            area_clear: ticked.area_clear === true,
-          });
-          setOpen(false);
-        }}
-      />
     </div>
   );
 }

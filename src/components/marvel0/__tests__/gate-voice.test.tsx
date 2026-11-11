@@ -1,7 +1,7 @@
 // The Run card's voice input at the client's start gate: a spoken instruction
 // fills the "Next episode instruction" field and does nothing else. The person
 // still presses "Change instruction and restart the client" and ticks the
-// confirm window; the voice never changes, starts or enters anything.
+// press; the voice never changes, starts or enters anything.
 import { render, setupDom } from "@/components/ds/__tests__/dom";
 import { act } from "react";
 import {
@@ -257,7 +257,7 @@ describe("voice input at the start gate", () => {
     expect(h.sent).toEqual([]);
     expect(h.changes).toEqual([]);
     expect(dialog(h)).toBeNull();
-    // The change button is there for the person; its window is not open.
+    // The change button is there for the person; nobody has pressed it.
     expect(
       q(h, "marvel0-episode-change-open") as HTMLButtonElement | null,
     ).not.toBeNull();
@@ -267,7 +267,7 @@ describe("voice input at the start gate", () => {
     expect(h.changes).toEqual([]);
   });
 
-  test("the sentence is the person's to confirm: the window opens only from the change button and shows it", async () => {
+  test("the sentence is the person's to press: only the change button sends it, once, with the three statements", async () => {
     const h = await open("at_gate");
     await speak(h);
     await advance(800);
@@ -275,19 +275,23 @@ describe("voice input at the start gate", () => {
       (q(h, "marvel0-speech-use") as HTMLButtonElement).click(),
     );
     await flushAll();
+    // Filled, not sent: the voice never presses the change button.
+    expect(field(h)!.value).toBe(KNOWN[2]);
+    expect(h.changes).toEqual([]);
+    expect(h.sent).toEqual([]);
     await act(async () =>
       (q(h, "marvel0-episode-change-open") as HTMLButtonElement).click(),
     );
     await flushAll();
-    expect(dialog(h)).not.toBeNull();
-    expect(
-      h.host.ownerDocument.querySelector(
-        "[data-testid=marvel0-episode-change-to]",
-      )?.textContent,
-    ).toBe(KNOWN[2]);
-    // opening it sent nothing yet
+    // One press: no window; the sentence goes with the three statements.
+    expect(dialog(h)).toBeNull();
+    expect(h.changes).toEqual([
+      {
+        prompt: KNOWN[2],
+        attest: { estop: true, scene_reset: true, area_clear: true },
+      },
+    ]);
     expect(h.sent).toEqual([]);
-    expect(h.changes).toEqual([]);
   });
 
   test.each([

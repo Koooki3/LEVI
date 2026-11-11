@@ -119,12 +119,12 @@ export interface Seen {
   prompt_id: string;
 }
 
-/** `attest` is the codes of the ticks the person set in the key's window, the
- * very codes of that key's required ticks (`requiredAttest`); sent for the keys
- * that have ticks (`execute`, `execute_variant`, `release_round`) and for the
- * forced end, and for no other key. The backend holds the same table and
- * refuses a request without them (review N6: until then the ticks were only
- * checked in the browser). */
+/** `attest` is the codes of the statements one press makes, the very codes of
+ * that key's required checks (`requiredAttest`); sent for the keys that have
+ * checks (`execute`, `execute_variant`, `release_round`) and for the forced
+ * end, and for no other key. The backend holds the same table and refuses a
+ * request without them (review N6: until then they were only checked in the
+ * browser). */
 export const keyBody = (
   requestId: string,
   action: KeyId,

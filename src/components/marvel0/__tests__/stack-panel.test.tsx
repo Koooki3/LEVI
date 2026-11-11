@@ -1,7 +1,6 @@
 import { act } from "react";
 import {
   click,
-  press,
   render,
   setupDom,
   waitFor,
@@ -23,8 +22,6 @@ import {
   refused as refusedAnswer,
   textFields,
   tick,
-  tickAll,
-  type,
 } from "./actions-helpers";
 import { STACK_ANSWERS, STACK_REFUSALS, stackDoc } from "./ctl-fixtures";
 import { quietMarvel0, quietSetup } from "./fixtures";
@@ -120,12 +117,6 @@ const comp = (host: HTMLElement, id: string) =>
 const text = (node: Element | null) => node?.textContent ?? "";
 const dialog = (host: HTMLElement) =>
   host.querySelector("[role=dialog]") as HTMLElement | null;
-const tickBox = async (d: HTMLElement, label: RegExp) => {
-  const box = Array.from(d.querySelectorAll("label")).find((l) =>
-    label.test(l.textContent ?? ""),
-  )!;
-  await click(box.querySelector("input")!);
-};
 
 describe("every button that is off says why, in the backend's words", () => {
   test("A before the monitor and the marker: Start is off, with the backend's blockers beside it", async () => {
@@ -865,36 +856,44 @@ describe("outside the product, or with the controls off or unread, nothing can b
 });
 
 describe("starting a terminal", () => {
-  test("the confirm window says what the action does, asks the ticks, has Cancel in focus and sends one request on a double click", async () => {
+  test("one press sends the start: the line beside it names the button and carries the hazards and the statements; no window, no tick boxes, one request on a double click", async () => {
     const { host, state } = await open(stackDoc("ready_to_start_a"));
-    await click(button(comp(host, "A"), "Start")!);
-    const d = dialog(host)!;
-    expect(text(d)).toContain("Start: Arm controller (A)");
-    // The fixed sentence, the hazard, what the gates are worth.
-    expect(text(d)).toContain(en["marvel0.ctl.estop"]);
-    expect(text(d)).toContain(en["marvel0.ctl.hazard.start_A"]);
-    expect(text(d)).toContain(en["marvel0.stack.gates_scope"]);
-    expect(text(d)).toContain(en["marvel0.ctl.unverified"]);
-    // No control in the window is called an emergency stop.
-    for (const b of d.querySelectorAll("button"))
-      expect(b.textContent).not.toMatch(/e-?stop|emergency/i);
-    // Nothing is typed and nothing asks for a phrase; Cancel has the focus, so
-    // a stray Enter cancels.
-    expect(textFields(d)).toHaveLength(0);
-    expect(text(d)).not.toMatch(/type exactly|confirmation phrase/i);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    const go = () => button(d, "Start")!;
-    expect(go().disabled).toBe(true);
-    await tickBox(d, /Desk is done/);
-    expect(go().disabled).toBe(true); // one check is still not ticked
-    await tickBox(d, /hand is on the physical e-stop/);
-    expect(go().disabled).toBe(false);
-    await doubleClick(go());
+    const a = comp(host, "A");
+    const note = a.querySelector("[data-testid=marvel0-press-start-A]")!;
+    // The fixed sentence and the hazard that the window used to carry.
+    expect(text(note)).toContain(en["marvel0.ctl.estop"]);
+    expect(text(note)).toContain(en["marvel0.ctl.hazard.start_A"]);
+    // It names the button and says what the press states.
+    const states = text(
+      a.querySelector("[data-testid=marvel0-press-start-A-states]"),
+    );
+    expect(states).toBe(
+      en["marvel0.ctl.press.states"]
+        .replace("{button}", "Start")
+        .replace(
+          "{checks}",
+          [
+            en["marvel0.ctl.attest.desk_done"],
+            en["marvel0.ctl.attest.estop_hand"],
+          ].join("; "),
+        ),
+    );
+    // No box to tick, nothing to type, and the button has no focus of its own.
+    expect(
+      a.querySelectorAll("input[type=checkbox]:not([role=switch])"),
+    ).toHaveLength(0);
+    expect(textFields(a)).toHaveLength(0);
+    const start = button(a, "Start")!;
+    expect(start.disabled).toBe(false);
+    expect(document.activeElement).not.toBe(start);
+    await doubleClick(start);
     await tick(3, 10);
+    expect(dialog(host)).toBeNull();
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0]).toMatchObject({ op: "start", comp: "A" });
-    // The page sent the fixed phrase of the catalogue itself, and the arm
-    // controller the window named (the backend starts A only as that one).
+    // The page sent the fixed phrase of the catalogue and every statement as
+    // true itself, and the arm controller the line named (the backend starts A
+    // only as that one).
     expect(state.calls[0].body).toEqual({
       request_id: expect.any(String),
       confirm: "start arm stack",
@@ -904,55 +903,35 @@ describe("starting a terminal", () => {
     expect(
       String(state.calls[0].body!.request_id).length,
     ).toBeGreaterThanOrEqual(8);
-    expect(dialog(host)).toBeNull();
   });
 
-  test("Cancel, Escape and the backdrop close the window and send nothing; a tick does not outlive its window", async () => {
-    const { host, state } = await open(stackDoc("ready_to_start_a"));
-    const a = comp(host, "A");
-    await click(button(a, "Start")!);
-    await tickAll(dialog(host)!);
-    expect(button(dialog(host)!, "Start")!.disabled).toBe(false);
-    await click(button(dialog(host)!, "Cancel")!);
-    expect(dialog(host)).toBeNull();
-    // Opened again, nothing is ticked.
-    await click(button(a, "Start")!);
-    expect(
-      Array.from(
-        dialog(host)!.querySelectorAll<HTMLInputElement>(
-          "input[type=checkbox]",
-        ),
-      ).map((box) => box.checked),
-    ).toEqual([false, false]);
-    expect(button(dialog(host)!, "Start")!.disabled).toBe(true);
-    await press(document.activeElement, "Escape");
-    expect(dialog(host)).toBeNull();
-    await click(button(a, "Start")!);
-    await click(host.ownerDocument.querySelector(".ds-scrim"));
-    expect(dialog(host)).toBeNull();
-    // A stray Enter on the focused Cancel cancels: Cancel is a button, and
-    // the click an Enter makes on it is the one that closed the window above.
-    expect(state.calls).toHaveLength(0);
+  test("the press line is in Chinese with the language switched", async () => {
+    const { host } = await open(stackDoc("ready_to_start_a"), true);
+    const states = text(
+      comp(host, "A").querySelector(
+        "[data-testid=marvel0-press-start-A-states]",
+      ),
+    );
+    expect(states).toContain(zh["marvel0.ctl.attest.desk_done"]);
+    expect(states).toContain(zh["marvel0.ctl.btn.start"]);
+    expect(states).not.toMatch(/Pressing/);
   });
 
-  test("working shows at once after the click, before any answer; the other buttons wait", async () => {
+  test("working shows at once after the press, before any answer; the button and the others wait", async () => {
     let release: (value: ApiResult) => void = () => {};
     const { host, state } = await open(stackDoc("ready_to_start_a"));
     state.answer = () =>
       new Promise<ApiResult>((resolve) => {
         release = resolve;
       });
-    await click(button(comp(host, "A"), "Start")!);
-    const d = dialog(host)!;
-    await tickAll(d);
-    await click(button(d, "Start")!);
+    const start = button(comp(host, "A"), "Start")!;
+    await click(start);
     expect(state.calls).toHaveLength(1);
     // The write is open: the card says it is working, and no other control acts.
     expect(host.querySelector("[data-testid=marvel0-working]")).not.toBeNull();
     expect(button(comp(host, "M"), "Start")!.disabled).toBe(true);
-    // The window cannot be left, nor the request sent twice, while it is on its way.
-    expect(button(d, "Cancel")!.disabled).toBe(true);
-    await click(button(d, "Start")!);
+    expect(button(comp(host, "A"), "Start")!.disabled).toBe(true);
+    await click(button(comp(host, "A"), "Start")!);
     expect(state.calls).toHaveLength(1);
     await act(async () =>
       release({ ok: true, status: 202, data: { done: "started" } }),
@@ -971,9 +950,6 @@ describe("starting a terminal", () => {
       await click(
         button(comp(host, "A"), lang ? zh["marvel0.ctl.btn.start"] : "Start")!,
       );
-      const d = dialog(host)!;
-      await tickAll(d);
-      await click(button(d, lang ? zh["marvel0.ctl.btn.start"] : "Start")!);
       await tick(3, 10);
       const refusedEl = host.querySelector("[data-testid=marvel0-refused]")!;
       // The same boxed block as "Start is off:", with a danger edge, an alert
@@ -999,9 +975,6 @@ describe("starting a terminal", () => {
         detail: { code: "brand_new_code", message: "Server only" },
       });
     await click(button(comp(host, "A"), "Start")!);
-    const d = dialog(host)!;
-    await tickAll(d);
-    await click(button(d, "Start")!);
     await tick(3, 10);
     expect(text(host.querySelector("[data-testid=marvel0-refused]"))).toContain(
       "Server only",
@@ -1019,15 +992,11 @@ describe("starting a terminal", () => {
         },
       });
     await click(button(comp(host, "A"), "Start")!);
-    await tickAll(dialog(host)!);
-    await click(button(dialog(host)!, "Start")!);
     await tick(3, 10);
-    // The window stays so that the error is read; it has no field to type in.
-    const d = dialog(host)!;
-    expect(textFields(d)).toHaveLength(0);
-    const refused = d.querySelector(
-      "[data-testid=marvel0-ctl-dialog-refused]",
-    )!;
+    // Shown beside the button; there is nothing to type in.
+    expect(dialog(host)).toBeNull();
+    expect(textFields(comp(host, "A"))).toHaveLength(0);
+    const refused = host.querySelector("[data-testid=marvel0-refused]")!;
     expect(refused.getAttribute("data-code")).toBe("confirm_required");
     expect(refused.getAttribute("data-internal")).toBe("true");
     expect(text(refused)).toContain(en["marvel0.ctl.confirm.internal"]);
@@ -1041,11 +1010,7 @@ describe("starting a terminal", () => {
     const { host, state } = await open(stackDoc("ready_to_start_a"));
     state.answer = () => errorOf(0, {}) as ApiResult;
     const send = async () => {
-      // (the window stays open after a send without an answer, or is opened)
-      if (!dialog(host)) await click(button(comp(host, "A"), "Start")!);
-      const d = dialog(host)!;
-      await tickAll(d);
-      await click(button(d, "Start")!);
+      await click(button(comp(host, "A"), "Start")!);
       await tick(3, 10);
     };
     await send();
@@ -1060,25 +1025,26 @@ describe("starting a terminal", () => {
 });
 
 describe("the other writes", () => {
-  test("stopping C with a client on it keeps the one typed override; the base phrase is the page's", async () => {
+  test("stopping C with a client on it: the plain Stop is off, a separate Force stop sends the override phrase itself, and nothing is typed", async () => {
     const { host, state } = await open(stackDoc("c_ready_with_client"));
-    const stop = button(comp(host, "C"), en["marvel0.ctl.btn.stop_C"])!;
-    expect(stop.disabled).toBe(false);
-    await click(stop);
-    const d = dialog(host)!;
-    expect(text(d)).toContain(en["marvel0.ctl.hazard.stop_C"]);
-    expect(text(d)).toContain(en["marvel0.ctl.dialog.client_on_server"]);
-    const confirm = () => button(d, "Stop")!;
-    // The override is the only field, and Cancel has the focus.
-    expect(textFields(d)).toHaveLength(1);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    expect(confirm().disabled).toBe(true);
-    await type(textFields(d)[0], "stop robot server");
-    expect(confirm().disabled).toBe(true); // the base phrase is not the override
-    await type(textFields(d)[0], "stop robot server with client connected");
-    expect(confirm().disabled).toBe(false);
-    await doubleClick(confirm());
+    const c = comp(host, "C");
+    expect(button(c, en["marvel0.ctl.btn.stop_C"])!.disabled).toBe(true);
+    const force = button(c, en["marvel0.ctl.btn.force_stop"])!;
+    expect(force.disabled).toBe(false);
+    expect(force.className).toContain("rg-btn--danger-outline");
+    expect(force.className).not.toContain("ds-btn--danger ");
+    expect(document.activeElement).not.toBe(force);
+    // The line beside it names the button and says what it does.
+    expect(
+      text(c.querySelector("[data-testid=marvel0-force-note-C]")),
+    ).toContain("Force stop");
+    expect(
+      text(c.querySelector("[data-testid=marvel0-press-stop-C]")),
+    ).toContain(en["marvel0.ctl.hazard.stop_C"]);
+    expect(textFields(c)).toHaveLength(0);
+    await doubleClick(force);
     await tick(3, 10);
+    expect(dialog(host)).toBeNull();
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0]).toMatchObject({ op: "stop", comp: "C" });
     expect(state.calls[0].body).toEqual({
@@ -1088,14 +1054,37 @@ describe("the other writes", () => {
     });
   });
 
-  test("stopping C without a client has nothing to type: the override stays out of the window", async () => {
+  test("Force stop is off while a write is on its way", async () => {
+    let release: (value: ApiResult) => void = () => {};
+    const { host, state } = await open(stackDoc("c_ready_with_client"));
+    state.answer = () =>
+      new Promise<ApiResult>((resolve) => {
+        release = resolve;
+      });
+    await click(button(comp(host, "C"), en["marvel0.ctl.btn.force_stop"])!);
+    expect(state.calls).toHaveLength(1);
+    expect(
+      button(comp(host, "C"), en["marvel0.ctl.btn.force_stop"])!.disabled,
+    ).toBe(true);
+    await click(button(comp(host, "C"), en["marvel0.ctl.btn.force_stop"])!);
+    expect(state.calls).toHaveLength(1);
+    await act(async () =>
+      release({ ok: true, status: 202, data: { done: "stopping" } }),
+    );
+  });
+
+  test("stopping C without a client is one press with no override and no Force stop button", async () => {
     const { host, state } = await open(stackDoc("c_ready"));
-    await click(button(comp(host, "C"), en["marvel0.ctl.btn.stop_C"])!);
-    const d = dialog(host)!;
-    expect(text(d)).toContain(en["marvel0.ctl.hazard.stop_C"]);
-    expect(textFields(d)).toHaveLength(0);
-    await click(button(d, "Stop")!);
+    const c = comp(host, "C");
+    expect(button(c, en["marvel0.ctl.btn.force_stop"])).toBeUndefined();
+    expect(c.querySelector("[data-testid=marvel0-force-note-C]")).toBeNull();
+    expect(
+      text(c.querySelector("[data-testid=marvel0-press-stop-C]")),
+    ).toContain(en["marvel0.ctl.hazard.stop_C"]);
+    expect(textFields(c)).toHaveLength(0);
+    await click(button(c, en["marvel0.ctl.btn.stop_C"])!);
     await tick(3, 10);
+    expect(dialog(host)).toBeNull();
     expect(state.calls[0].body).toEqual({
       request_id: expect.any(String),
       confirm: "stop robot server",
@@ -1103,7 +1092,7 @@ describe("the other writes", () => {
     });
   });
 
-  test("a client that appears after the window opened: the refusal asks for the override, which is then typed", async () => {
+  test("a client that appears after the page last read: the refusal is shown beside the button and the next read offers Force stop", async () => {
     const { host, state } = await open(stackDoc("c_ready"));
     state.answer = (call) =>
       (call.body as { client_override: string }).client_override
@@ -1116,16 +1105,24 @@ describe("the other writes", () => {
             },
           });
     await click(button(comp(host, "C"), en["marvel0.ctl.btn.stop_C"])!);
-    await click(button(dialog(host)!, "Stop")!);
     await tick(3, 10);
-    const d = dialog(host)!;
-    expect(textFields(d)).toHaveLength(1);
-    expect(button(d, "Stop")!.disabled).toBe(true);
-    await type(textFields(d)[0], "stop robot server with client connected");
-    await click(button(d, "Stop")!);
+    expect(
+      host
+        .querySelector("[data-testid=marvel0-refused]")
+        ?.getAttribute("data-code"),
+    ).toBe("client_connected");
+    expect(dialog(host)).toBeNull();
+    state.doc = stackDoc("c_ready_with_client");
+    await waitFor(
+      () => button(comp(host, "C"), en["marvel0.ctl.btn.force_stop"]),
+      { label: "Force stop to be offered" },
+    );
+    await click(button(comp(host, "C"), en["marvel0.ctl.btn.force_stop"])!);
     await tick(3, 10);
     expect(state.calls).toHaveLength(2);
-    expect(dialog(host)).toBeNull();
+    expect(state.calls[1].body).toMatchObject({
+      client_override: "stop robot server with client connected",
+    });
   });
 
   for (const action of ["open", "close"] as const)
@@ -1236,7 +1233,7 @@ describe("the other writes", () => {
     expect(c.state.calls[0]).toMatchObject({ op: "preflight", comp: "C" });
   });
 
-  test("the marker: the countdown, adopt, set, release; each one click and a window, nothing typed", async () => {
+  test("the marker: the countdown, adopt, set, release; each one press with its own line, nothing typed", async () => {
     const young = stackDoc("idle", (doc) => {
       doc.act.marker = {
         state: "present",
@@ -1269,12 +1266,14 @@ describe("the other writes", () => {
         };
       }),
     );
+    expect(
+      text(
+        foreign.host.querySelector("[data-testid=marvel0-press-marker-adopt]"),
+      ),
+    ).toContain(en["marvel0.ctl.dialog.marker_adopt_intro"]);
     await click(button(foreign.host, "Adopt marker")!);
-    const d = dialog(foreign.host)!;
-    expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    await click(button(d, "Adopt marker")!);
     await tick(3, 10);
+    expect(dialog(foreign.host)).toBeNull();
     expect(foreign.state.calls[0]).toMatchObject({ op: "marker" });
     expect(foreign.state.calls[0].body).toMatchObject({
       op: "adopt",
@@ -1282,7 +1281,6 @@ describe("the other writes", () => {
     });
     const none = await open(stackDoc("idle"));
     await click(button(none.host, "Set marker")!);
-    await click(button(dialog(none.host)!, "Set marker")!);
     await tick(3, 10);
     expect(none.state.calls[0].body).toMatchObject({
       op: "touch",
@@ -1290,17 +1288,17 @@ describe("the other writes", () => {
     });
   });
 
-  test("releasing the marker is a window with a danger Confirm, and no phrase to type", async () => {
+  test("releasing the marker is one press, outlined and not solid, and nothing is typed", async () => {
     // (offered when A is gone and the arm shows no control connection)
     const { host, state } = await open(stackDoc("ready_to_start_a"));
-    await click(button(host, "Release marker")!);
-    const d = dialog(host)!;
-    expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    const go = button(d, "Release marker")!;
-    expect(go.className).toContain("ds-btn--danger");
+    expect(
+      text(host.querySelector("[data-testid=marvel0-press-marker-release]")),
+    ).toContain(en["marvel0.ctl.dialog.marker_release_intro"]);
+    const go = button(host, "Release marker")!;
+    expect(go.className).not.toContain("ds-btn--danger ");
     await doubleClick(go);
     await tick(3, 10);
+    expect(dialog(host)).toBeNull();
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0].body).toMatchObject({
       op: "release",
@@ -1308,10 +1306,9 @@ describe("the other writes", () => {
     });
   });
 
-  test("the whole stack's start is one window: every hazard line and every check of A, B and C, the pause switch off, the page's phrase, nothing to type", async () => {
+  test("the whole stack's start is one press: every hazard line and every statement of A, B and C beside it, the pause switch off, the page's phrase, nothing to type or tick", async () => {
     const { host, state } = await open(stackDoc("idle"));
-    await click(button(host, "Start whole stack")!);
-    const d = dialog(host)!;
+    const note = host.querySelector("[data-testid=marvel0-press-sequence]")!;
     // The sentences of the three single starts, all of them, and the e-stop.
     for (const key of [
       "marvel0.ctl.hazard.sequence_through",
@@ -1320,36 +1317,31 @@ describe("the other writes", () => {
       "marvel0.ctl.hazard.start_C_sag",
       "marvel0.ctl.hazard.start_C_port",
     ])
-      expect(text(d)).toContain(en[key as keyof typeof en]);
-    expect(text(d)).toContain(en["marvel0.ctl.estop"]);
-    expect(text(d)).toContain(en["marvel0.stack.gates_scope"]);
-    expect(text(d)).toContain(en["marvel0.ctl.unverified"]);
-    // Four checks, the pause is a switch and not one of them.
-    const boxes = Array.from(
-      d.querySelectorAll<HTMLInputElement>(
-        "input[type=checkbox]:not([role=switch])",
-      ),
+      expect(text(note)).toContain(en[key as keyof typeof en]);
+    expect(text(note)).toContain(en["marvel0.ctl.estop"]);
+    // The four statements, named by the button; the pause is a switch.
+    const states = text(
+      host.querySelector("[data-testid=marvel0-press-sequence-states]"),
     );
-    expect(boxes).toHaveLength(4);
+    expect(states).toContain("Pressing “Start whole stack” states:");
     for (const label of ["desk_done", "estop_hand", "hands_clear", "no_client"])
-      expect(text(d)).toContain(
+      expect(states).toContain(
         en[`marvel0.ctl.attest.${label}` as keyof typeof en],
       );
-    const pause = d.querySelector<HTMLInputElement>("input[role=switch]")!;
+    const block = host.querySelector("[data-testid=marvel0-sequence]")!;
+    expect(
+      block.querySelectorAll("input[type=checkbox]:not([role=switch])"),
+    ).toHaveLength(0);
+    const pause = block.querySelector<HTMLInputElement>("input[role=switch]")!;
     expect(pause.checked).toBe(false);
-    expect(text(d)).toContain(en["marvel0.ctl.dialog.sequence_pause"]);
-    expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    // No Confirm until every check is ticked; the switch does not count.
-    expect(button(d, "Start whole stack")!.disabled).toBe(true);
-    await click(pause);
-    expect(button(d, "Start whole stack")!.disabled).toBe(true);
-    await click(pause);
-    await tickAll(d);
-    expect(pause.checked).toBe(false);
-    expect(button(d, "Start whole stack")!.disabled).toBe(false);
-    await doubleClick(button(d, "Start whole stack")!);
+    expect(text(block)).toContain(en["marvel0.ctl.dialog.sequence_pause"]);
+    expect(textFields(block)).toHaveLength(0);
+    const start = button(host, "Start whole stack")!;
+    expect(start.disabled).toBe(false);
+    expect(document.activeElement).not.toBe(start);
+    await doubleClick(start);
     await tick(3, 10);
+    expect(dialog(host)).toBeNull();
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0]).toMatchObject({ op: "sequence" });
     expect(state.calls[0].body).toEqual({
@@ -1368,13 +1360,13 @@ describe("the other writes", () => {
     });
   });
 
-  test("with the pause switched on it is sent, and the switch is off again at the next opening", async () => {
+  test("with the pause switched on it is sent, and the switch is off again after the press", async () => {
     const { host, state } = await open(stackDoc("idle"));
+    await click(host.querySelector("input[role=switch]")!);
+    expect(
+      host.querySelector<HTMLInputElement>("input[role=switch]")!.checked,
+    ).toBe(true);
     await click(button(host, "Start whole stack")!);
-    let d = dialog(host)!;
-    await tickAll(d);
-    await click(d.querySelector("input[role=switch]")!);
-    await click(button(d, "Start whole stack")!);
     await tick(3, 10);
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0].body).toMatchObject({
@@ -1382,28 +1374,12 @@ describe("the other writes", () => {
       pause_before_b: true,
       pause_before_c: true,
     });
-    // A cancelled window keeps nothing: ticks and the switch are fresh.
-    state.calls.length = 0;
-    await click(button(host, "Start whole stack")!);
-    d = dialog(host)!;
-    await click(d.querySelector("input[role=switch]")!);
-    await click(button(d, "Cancel")!);
-    await click(button(host, "Start whole stack")!);
-    d = dialog(host)!;
     expect(
-      d.querySelector<HTMLInputElement>("input[role=switch]")!.checked,
+      host.querySelector<HTMLInputElement>("input[role=switch]")!.checked,
     ).toBe(false);
-    expect(
-      Array.from(
-        d.querySelectorAll<HTMLInputElement>(
-          "input[type=checkbox]:not([role=switch])",
-        ),
-      ).every((box) => !box.checked),
-    ).toBe(true);
-    expect(state.calls).toHaveLength(0);
   });
 
-  test("a start that waits for B and C (the pause was on) leaves their Start to the person, with its own window; Cancel ends it", async () => {
+  test("a start that waits for B and C (the pause was on) leaves their Start to the person, one press each; Cancel ends it", async () => {
     const waiting = await open(stackDoc("sequence_waiting_b"));
     expect(
       text(waiting.host.querySelector("[data-testid=marvel0-sequence-wait]")),
@@ -1411,113 +1387,127 @@ describe("the other writes", () => {
     expect(comp(waiting.host, "B").getAttribute("data-next")).toBe("true");
     expect(comp(waiting.host, "C").getAttribute("data-next")).toBeNull();
     // The guided start never starts B or C by itself: its Start is the person's,
-    // and it has its own window.
+    // one press with its own line.
     expect(button(comp(waiting.host, "B"), "Start")!.disabled).toBe(false);
-    await click(button(comp(waiting.host, "B"), "Start")!);
-    expect(dialog(waiting.host)).not.toBeNull();
-    expect(textFields(dialog(waiting.host)!)).toHaveLength(0);
-    await click(button(dialog(waiting.host)!, "Cancel")!);
+    expect(
+      comp(waiting.host, "B").querySelector(
+        "[data-testid=marvel0-press-start-B]",
+      ),
+    ).not.toBeNull();
     await click(button(waiting.host, "Cancel guided start")!);
     await tick(3, 10);
     expect(waiting.state.calls[0]).toMatchObject({ op: "sequenceCancel" });
   });
 });
 
-describe("no window of the arm stack asks for a typed phrase", () => {
-  // Every remaining start, stop and marker window, with the stack in the state
-  // in which its button is on: ticks and a click, nothing to type. The one
-  // field that exists is the override of a stop of C with a client on it.
+describe("every start and stop of the arm stack is one press", () => {
+  // Every start, stop and marker button, with the stack in the state in which
+  // it is on: one press sends one request with the page's phrase; there is no
+  // window, no tick box and no field. (A stop of C with a client on it is the
+  // Force stop button, tested above.)
   const cases: Array<{
     name: string;
     view: string;
-    open: (host: HTMLElement) => Promise<void> | void;
-    fields: number;
+    op: string;
+    confirm: string;
+    find: (host: HTMLElement) => HTMLButtonElement;
     change?: (doc: Record<string, any>) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
   }> = [
     {
       name: "start M",
       view: "idle",
-      fields: 0,
-      open: (h) => click(button(comp(h, "M"), "Start")!),
+      op: "start",
+      confirm: "start health monitor",
+      find: (h) => button(comp(h, "M"), "Start")!,
     },
     {
       name: "start A",
       view: "ready_to_start_a",
-      fields: 0,
-      open: (h) => click(button(comp(h, "A"), "Start")!),
+      op: "start",
+      confirm: "start arm stack",
+      find: (h) => button(comp(h, "A"), "Start")!,
     },
     {
       name: "start B",
       view: "a_ready",
-      fields: 0,
-      open: (h) => click(button(comp(h, "B"), "Start")!),
+      op: "start",
+      confirm: "start gripper stack",
+      find: (h) => button(comp(h, "B"), "Start")!,
     },
     {
       name: "start C",
       view: "c_stopped_arm_held",
-      fields: 0,
-      open: (h) => click(button(comp(h, "C"), "Start")!),
+      op: "start",
+      confirm: "start robot server",
+      find: (h) => button(comp(h, "C"), "Start")!,
     },
     {
       name: "stop M",
       view: "monitor_ready",
-      fields: 0,
-      open: (h) => click(button(comp(h, "M"), "Stop")!),
+      op: "stop",
+      confirm: "stop health monitor",
+      find: (h) => button(comp(h, "M"), "Stop")!,
     },
     {
       name: "stop A",
       view: "a_ready",
-      fields: 0,
-      open: (h) => click(button(comp(h, "A"), en["marvel0.ctl.btn.stop_A"])!),
+      op: "stop",
+      confirm: "stop arm stack",
+      find: (h) => button(comp(h, "A"), en["marvel0.ctl.btn.stop_A"])!,
     },
     {
       name: "stop B",
       view: "b_ready",
-      fields: 0,
-      open: (h) => click(button(comp(h, "B"), "Stop")!),
+      op: "stop",
+      confirm: "stop gripper stack",
+      find: (h) => button(comp(h, "B"), "Stop")!,
     },
     {
       name: "stop C",
       view: "c_ready",
-      fields: 0,
-      open: (h) => click(button(comp(h, "C"), en["marvel0.ctl.btn.stop_C"])!),
-    },
-    {
-      name: "stop C with a client (the override)",
-      view: "c_ready_with_client",
-      fields: 1,
-      open: (h) => click(button(comp(h, "C"), en["marvel0.ctl.btn.stop_C"])!),
+      op: "stop",
+      confirm: "stop robot server",
+      find: (h) => button(comp(h, "C"), en["marvel0.ctl.btn.stop_C"])!,
     },
     {
       name: "set marker",
       view: "idle",
-      fields: 0,
-      open: (h) => click(button(h, "Set marker")!),
+      op: "marker",
+      confirm: "set marker",
+      find: (h) => button(h, "Set marker")!,
     },
     {
       name: "whole stack",
       view: "idle",
-      fields: 0,
-      open: (h) => click(button(h, "Start whole stack")!),
+      op: "sequence",
+      confirm: "start arm stack",
+      find: (h) => button(h, "Start whole stack")!,
     },
     {
       name: "stop whole stack",
       view: "stop_all_ready",
-      fields: 0,
-      open: (h) => click(button(h, "Stop whole stack")!),
+      op: "sequenceStop",
+      confirm: "stop whole stack",
+      find: (h) => button(h, "Stop whole stack")!,
     },
   ];
   for (const c of cases)
     test(c.name, async () => {
       const { host, state } = await open(stackDoc(c.view, c.change));
-      await c.open(host);
-      const d = dialog(host)!;
-      expect(d).not.toBeNull();
-      expect(textFields(d)).toHaveLength(c.fields);
-      expect(document.activeElement).toBe(button(d, "Cancel")!);
-      expect(state.calls).toHaveLength(0);
-      // Nothing in the window reads as a prompt to type.
-      expect(text(d)).not.toMatch(/Confirmation phrase|Type the phrase/);
+      const go = c.find(host);
+      expect(go.disabled).toBe(false);
+      expect(document.activeElement).not.toBe(go);
+      await click(go);
+      await tick(3, 10);
+      expect(dialog(host)).toBeNull();
+      expect(state.calls).toHaveLength(1);
+      expect(state.calls[0].op).toBe(c.op);
+      expect(state.calls[0].body).toMatchObject({ confirm: c.confirm });
+      // No tick box, no field, nothing that reads as a prompt to type.
+      expect(
+        host.querySelectorAll("input[type=checkbox]:not([role=switch])"),
+      ).toHaveLength(0);
+      expect(text(host)).not.toMatch(/Confirmation phrase|Type the phrase/);
     });
 });
 
@@ -1559,65 +1549,50 @@ describe("Stop whole stack", () => {
     expect(client).toContain("no override phrase");
   });
 
-  test("the window lists what it stops in order, says plainly what the arm does, and asks nothing to type or tick", async () => {
+  test("the line beside it lists what it stops in order, says plainly what the arm does, and asks nothing to type or tick", async () => {
     const { host, state } = await open(stackDoc("stop_all_ready"));
-    await click(stopAll(host));
-    const d = dialog(host)!;
-    expect(text(d)).toContain("Stop the whole stack");
-    expect(text(d)).toContain(en["marvel0.ctl.dialog.stop_all_intro"]);
-    // C, then A, then B; M stays.
-    const order = text(
-      d.querySelector("[data-testid=marvel0-ctl-dialog-hazards]"),
+    const note = host.querySelector(
+      "[data-testid=marvel0-press-sequence_stop]",
+    )!;
+    // It names the button; no window.
+    expect(text(note)).toContain(
+      en["marvel0.ctl.press.sends"].replace("{button}", "Stop whole stack"),
     );
-    expect(order).toContain(en["marvel0.ctl.hazard.stop_all_order"]);
+    expect(text(note)).toContain(en["marvel0.ctl.dialog.stop_all_intro"]);
+    // C, then A, then B; M stays.
+    expect(text(note)).toContain(en["marvel0.ctl.hazard.stop_all_order"]);
     expect(en["marvel0.ctl.hazard.stop_all_order"]).toMatch(
       /C .*then A .*then B/,
     );
-    expect(text(d)).toContain(
-      en["marvel0.ctl.dialog.stop_all_intro"].split(".")[2],
-    );
     // The arm: held until A stops, then held by nothing.
-    expect(text(d)).toContain(en["marvel0.ctl.hazard.stop_all_arm"]);
+    expect(text(note)).toContain(en["marvel0.ctl.hazard.stop_all_arm"]);
     expect(en["marvel0.ctl.hazard.stop_all_arm"]).toContain(
       "impedance control",
     );
     expect(en["marvel0.ctl.hazard.stop_all_arm"]).toContain(
       "nothing holds the arm any more",
     );
-    expect(text(d)).toContain(en["marvel0.ctl.hazard.stop_all_client"]);
-    // Honest: the e-stop sentence, what the gates are worth, not verified.
-    expect(text(d)).toContain(en["marvel0.ctl.estop"]);
-    expect(text(d)).toContain(en["marvel0.stack.gates_scope"]);
-    expect(text(d)).toContain(en["marvel0.ctl.unverified"]);
-    for (const b of d.querySelectorAll("button"))
-      expect(b.textContent).not.toMatch(/e-?stop|emergency/i);
-    expect(textFields(d)).toHaveLength(0);
-    expect(d.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    // The Confirm button is the danger one.
-    const go = button(d, "Stop whole stack")!;
-    expect(go.className).toContain("ds-btn--danger");
-    expect(go.disabled).toBe(false);
+    expect(text(note)).toContain(en["marvel0.ctl.hazard.stop_all_client"]);
+    // Honest: the e-stop sentence; the page's foot line says what is not verified.
+    expect(text(note)).toContain(en["marvel0.ctl.estop"]);
+    expect(dialog(host)).toBeNull();
+    expect(note.querySelectorAll("input")).toHaveLength(0);
+    // Stopping ends programs: outlined, never solid; nothing is sent yet.
+    expect(stopAll(host).className).not.toContain("ds-btn--danger ");
+    expect(document.activeElement).not.toBe(stopAll(host));
     expect(state.calls).toHaveLength(0);
   });
 
-  test("Confirm sends one request with the page's phrase, whatever the clicks; Cancel and Escape send nothing", async () => {
+  test("one press sends one request with the page's phrase, however many clicks", async () => {
     const { host, state } = await open(stackDoc("stop_all_ready"));
-    await click(stopAll(host));
-    await click(button(dialog(host)!, "Cancel")!);
-    expect(dialog(host)).toBeNull();
-    await click(stopAll(host));
-    await press(document.activeElement, "Escape");
-    expect(dialog(host)).toBeNull();
-    expect(state.calls).toHaveLength(0);
     state.answer = () => ({
       ok: true,
       status: 202,
       data: STACK_ANSWERS.sequence_stop,
     });
-    await click(stopAll(host));
-    await doubleClick(button(dialog(host)!, "Stop whole stack")!);
+    await doubleClick(stopAll(host));
     await tick(3, 10);
+    expect(dialog(host)).toBeNull();
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0]).toMatchObject({ op: "sequenceStop" });
     expect(state.calls[0].body).toEqual({
@@ -1625,23 +1600,30 @@ describe("Stop whole stack", () => {
       confirm: "stop whole stack",
       attest: {},
     });
-    expect(dialog(host)).toBeNull();
   });
 
-  test("the window stays shut for a stack that cannot be read, and closes when the backend stops offering the stop", async () => {
+  test("the button is off for a stack that cannot be read, and goes off when the backend stops offering the stop", async () => {
     const { host, state } = await open(stackDoc("stop_all_ready"));
-    await click(stopAll(host));
-    expect(dialog(host)).not.toBeNull();
-    // Someone else's stop began meanwhile: the window is gone, and so is the offer.
+    expect(stopAll(host).disabled).toBe(false);
+    // Someone else's stop began meanwhile: the offer is gone.
     state.doc = stackDoc("stop_all_started");
-    await waitFor(() => dialog(host) === null, {
-      label: "the window to close",
+    await waitFor(() => stopAll(host).disabled, {
+      label: "the button to go off",
     });
+    expect(state.calls).toHaveLength(0);
+    state.doc = null;
+    await waitFor(
+      () =>
+        host.querySelector("[data-testid=marvel0-stack-unreadable]") ||
+        host.querySelector("[data-testid=marvel0-stack-stale]"),
+      { label: "the unreadable note" },
+    );
     expect(stopAll(host).disabled).toBe(true);
+    await click(stopAll(host));
     expect(state.calls).toHaveLength(0);
   });
 
-  test("while another write is on its way the button waits, and it shows working on its own click", async () => {
+  test("while another write is on its way the button waits, and it shows working on its own press", async () => {
     let release: (value: ApiResult) => void = () => {};
     const { host, state } = await open(stackDoc("stop_all_ready"));
     state.answer = () =>
@@ -1649,7 +1631,6 @@ describe("Stop whole stack", () => {
         release = resolve;
       });
     await click(stopAll(host));
-    await click(button(dialog(host)!, "Stop whole stack")!);
     expect(state.calls).toHaveLength(1);
     expect(stopAll(host).getAttribute("aria-busy")).toBe("true");
     expect(stopAll(host).disabled).toBe(true);
@@ -1657,6 +1638,8 @@ describe("Stop whole stack", () => {
     expect(
       button(comp(host, "C"), en["marvel0.ctl.btn.stop_C"])!.disabled,
     ).toBe(true);
+    await click(stopAll(host));
+    expect(state.calls).toHaveLength(1);
     await act(async () =>
       release({ ok: true, status: 202, data: STACK_ANSWERS.sequence_stop }),
     );
@@ -1768,7 +1751,7 @@ describe("Stop whole stack", () => {
     expect(stopAll(cancelled.host).disabled).toBe(false);
   });
 
-  test("a refusal of the request is told in words from its code, under the buttons once the window is gone", async () => {
+  test("a refusal of the request is told in words from its code, under the buttons", async () => {
     for (const [name, expected] of [
       [
         "sequence_stop_with_client",
@@ -1783,7 +1766,6 @@ describe("Stop whole stack", () => {
       const refusal = STACK_REFUSALS[name];
       state.answer = () => errorOf(refusal.status, { detail: refusal.detail });
       await click(stopAll(host));
-      await click(button(dialog(host)!, "Stop whole stack")!);
       await tick(3, 10);
       expect(dialog(host)).toBeNull();
       const shown = host.querySelector(
@@ -1800,15 +1782,13 @@ describe("Stop whole stack", () => {
     const refusal = STACK_REFUSALS.sequence_stop_wrong_phrase;
     state.answer = () => errorOf(refusal.status, { detail: refusal.detail });
     await click(stopAll(host));
-    await click(button(dialog(host)!, "Stop whole stack")!);
     await tick(3, 10);
-    const d = dialog(host)!;
-    const shown = d.querySelector("[data-testid=marvel0-ctl-dialog-refused]")!;
+    const shown = host.querySelector("[data-testid=marvel0-toolbar-refused]")!;
     expect(shown.getAttribute("data-internal")).toBe("true");
     expect(text(shown)).toContain(en["marvel0.ctl.confirm.internal"]);
     expect(text(shown)).toContain("The server expects: stop whole stack");
     expect(text(shown)).not.toContain("Type the confirmation phrase");
-    expect(textFields(d)).toHaveLength(0);
+    expect(textFields(host)).toHaveLength(0);
   });
 
   test("a stop needs no control file, but a worktree or temporary instance only shows", async () => {
@@ -1842,7 +1822,7 @@ describe("Stop whole stack", () => {
     expect(button(host, "Start whole stack")).toBeDefined();
   });
 
-  test("in Chinese the button, the window and the progress are worded", async () => {
+  test("in Chinese the button, its line and the progress are worded", async () => {
     const { host } = await open(stackDoc("stop_all_running"), true);
     expect(stopAll(host).textContent).toBe(zh["marvel0.ctl.seq.stop_button"]);
     expect(
@@ -1853,12 +1833,12 @@ describe("Stop whole stack", () => {
       zh["marvel0.ctl.seq.step_state.done"],
     );
     const ready = await open(stackDoc("stop_all_ready"), true);
-    await click(stopAll(ready.host));
-    const d = dialog(ready.host)!;
-    expect(text(d)).toContain(zh["marvel0.ctl.dialog.stop_all_title"]);
-    expect(text(d)).toContain(zh["marvel0.ctl.hazard.stop_all_arm"]);
-    expect(text(d)).not.toContain("Stop the whole stack");
-    expect(button(d, zh["marvel0.ctl.btn.cancel"])).toBeDefined();
+    const note = text(
+      ready.host.querySelector("[data-testid=marvel0-press-sequence_stop]"),
+    );
+    expect(note).toContain(zh["marvel0.ctl.dialog.stop_all_intro"]);
+    expect(note).toContain(zh["marvel0.ctl.hazard.stop_all_arm"]);
+    expect(note).not.toContain("Stop the whole stack");
   });
 });
 
@@ -2104,16 +2084,13 @@ describe("Start whole stack, all the way through C", () => {
     expect(
       text(host.querySelector("[data-testid=marvel0-sequence] .ds-badge")),
     ).toBe("Failed");
-    // Pressing again is possible (A is up; B failed, C idle): the window is the
-    // same whole-stack window, and it sends the same request.
+    // Pressing again is possible (A is up; B failed, C idle): the same press
+    // sends the same request.
     const start = host.querySelector<HTMLButtonElement>(
       "[data-testid=marvel0-start-all]",
     )!;
     expect(start.disabled).toBe(false);
     await click(start);
-    const d = dialog(host)!;
-    await tickAll(d);
-    await click(button(d, "Start whole stack")!);
     await tick(3, 10);
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0]).toMatchObject({
@@ -2122,7 +2099,7 @@ describe("Start whole stack, all the way through C", () => {
     });
   });
 
-  test("a pause waits for the person's own Start of B, then of C, each with its own window; the chain list does not call the rest 'not reached'", async () => {
+  test("a pause waits for the person's own Start of B, then of C, each one press; the chain list does not call the rest 'not reached'", async () => {
     const b = await open(stackDoc("chain_paused_b"));
     expect(states(b.host)).toEqual([
       "done",
@@ -2144,12 +2121,19 @@ describe("Start whole stack, all the way through C", () => {
     ).toBe("Waiting for you");
     expect(comp(b.host, "B").getAttribute("data-next")).toBe("true");
     expect(button(comp(b.host, "B"), "Start")!.disabled).toBe(false);
-    await click(button(comp(b.host, "B"), "Start")!);
-    expect(textFields(dialog(b.host)!)).toHaveLength(0);
+    // Its own Start is one press with its own line (one statement for B).
     expect(
-      dialog(b.host)!.querySelectorAll("input[type=checkbox]"),
-    ).toHaveLength(1);
-    await click(button(dialog(b.host)!, "Cancel")!);
+      text(
+        comp(b.host, "B").querySelector(
+          "[data-testid=marvel0-press-start-B-states]",
+        ),
+      ),
+    ).toContain(en["marvel0.ctl.attest.hands_clear"]);
+    await click(button(comp(b.host, "B"), "Start")!);
+    await tick(3, 10);
+    expect(dialog(b.host)).toBeNull();
+    expect(b.state.calls).toHaveLength(1);
+    expect(b.state.calls[0]).toMatchObject({ op: "start", comp: "B" });
     const c = await open(stackDoc("chain_paused_c"));
     expect(
       text(c.host.querySelector("[data-testid=marvel0-sequence-wait]")),
@@ -2203,8 +2187,6 @@ describe("Start whole stack, all the way through C", () => {
     await click(
       host.querySelector("[data-testid=marvel0-start-all]") as HTMLElement,
     );
-    await tickAll(dialog(host)!);
-    await click(button(dialog(host)!, "Start whole stack")!);
     await tick(3, 10);
     expect(dialog(host)).toBeNull();
     expect(
@@ -2212,20 +2194,17 @@ describe("Start whole stack, all the way through C", () => {
     ).toBe(en["marvel0.ctl.seq.already_started"]);
   });
 
-  test("a refusal for a missing tick is told in words (the window sends every tick, so this is the page's own mistake only if it ever shows)", async () => {
+  test("a refusal for a missing statement is told in words (the press sends every statement, so this is the page's own mistake only if it ever shows)", async () => {
     const { host, state } = await open(stackDoc("idle"));
     const refusal = STACK_REFUSALS.sequence_start_chain_without_attest;
     state.answer = () => errorOf(refusal.status, { detail: refusal.detail });
     await click(
       host.querySelector("[data-testid=marvel0-start-all]") as HTMLElement,
     );
-    await tickAll(dialog(host)!);
-    await click(button(dialog(host)!, "Start whole stack")!);
     await tick(3, 10);
-    const d = dialog(host)!;
-    expect(d).not.toBeNull();
+    expect(dialog(host)).toBeNull();
     expect(
-      text(d.querySelector("[data-testid=marvel0-ctl-dialog-refused]")),
+      text(host.querySelector("[data-testid=marvel0-toolbar-refused]")),
     ).toContain("hands_clear, no_client");
   });
 
@@ -2456,27 +2435,27 @@ describe("what the page says about itself", () => {
   });
 });
 
-describe("a dialog confirms the state it was opened on", () => {
-  test("when the stack can no longer be read, the window closes and what was ticked is gone", async () => {
+describe("a press acts only on what the page can still see", () => {
+  test("when the stack can no longer be read, the buttons go off and a click sends nothing", async () => {
     const { host, state } = await open(stackDoc("ready_to_start_a"));
-    await click(button(comp(host, "A"), "Start")!);
-    await tickAll(dialog(host)!);
+    expect(button(comp(host, "A"), "Start")!.disabled).toBe(false);
     state.doc = null;
-    await waitFor(() => dialog(host) === null, {
-      label: "the dialog to close",
+    await waitFor(() => button(comp(host, "A"), "Start")!.disabled, {
+      label: "the button to go off",
     });
+    await click(button(comp(host, "A"), "Start")!);
     expect(state.calls).toHaveLength(0);
   });
 
-  test("when the backend stops offering the action, the dialog closes", async () => {
+  test("when the backend stops offering the action, the button goes off", async () => {
     const { host, state } = await open(stackDoc("ready_to_start_a"));
-    await click(button(comp(host, "A"), "Start")!);
-    expect(dialog(host)).not.toBeNull();
     // Something else started A meanwhile.
     state.doc = stackDoc("a_starting");
-    await waitFor(() => dialog(host) === null, {
-      label: "the dialog to close",
+    await waitFor(() => button(comp(host, "A"), "Start")!.disabled, {
+      label: "the button to go off",
     });
+    await click(button(comp(host, "A"), "Start")!);
+    expect(state.calls).toHaveLength(0);
   });
 });
 

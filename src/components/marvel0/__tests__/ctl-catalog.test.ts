@@ -385,7 +385,7 @@ describe("the wording rules of the Chinese text", () => {
         /(\.title|_title|\.summary)$/.test(key) ||
         key === "marvel0.ctl.seq.title",
     );
-    expect(headlines.length).toBeGreaterThan(8);
+    expect(headlines.length).toBeGreaterThan(4);
     for (const key of headlines)
       expect([key, Z[key].replace(/\{\w+\}/g, "").match(/[A-Za-z]/g)]).toEqual([
         key,

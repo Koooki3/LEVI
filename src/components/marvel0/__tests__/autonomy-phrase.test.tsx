@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { click, setupDom, waitFor } from "@/components/ds/__tests__/dom";
-import { tick, tickAll, textFields } from "./actions-helpers";
-import { dialog, keyButton, openStep } from "./autonomy-helpers";
+import { tick, textFields } from "./actions-helpers";
+import { $, dialog, keyButton, openStep } from "./autonomy-helpers";
 import { callsOf, keyOf, runDoc } from "./autonomy-fixtures";
 
 // L2-STEP5-SIMPLIFY-1117, item 4: the confirm phrase `execute <run>` is never
-// typed. The page fills it from the backend's document when the person confirms
-// the start of the run (the one click on Confirm), and no window of the start has a
-// text field.
+// typed. The page fills it from the backend's document when the person presses
+// the start of the run (one press, also for the long variant), and nothing of the
+// start has a text field.
 
 setupDom();
 afterEach(() => {
@@ -22,19 +22,12 @@ async function confirmExecute(id: "execute" | "execute_variant", name: string) {
   const f = await openStep({ run: runDoc(name) });
   await waitFor(() => !keyButton(f.host, id)!.disabled, { label: "the key" });
   await click(keyButton(f.host, id));
-  if (id === "execute_variant") {
-    // the long variant keeps its window, with its ticks
-    const d = dialog()!;
-    expect(textFields(d)).toHaveLength(0);
-    await tickAll(d);
-    const confirm = Array.from(d.querySelectorAll("button")).find(
-      (b) => !b.disabled && b.className.includes("ds-btn--primary"),
-    )!;
-    await click(confirm);
-  } else {
-    // the plain start is one click and has no window
-    expect(dialog()).toBeNull();
-  }
+  // Both the plain start and the long variant are one press: no window, no
+  // field.
+  expect(dialog()).toBeNull();
+  expect(
+    textFields($(f.host, "marvel0-autonomy-keys") as HTMLElement),
+  ).toHaveLength(0);
   await tick(3, 10);
   return f;
 }

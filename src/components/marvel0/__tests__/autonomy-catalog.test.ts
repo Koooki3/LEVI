@@ -190,7 +190,7 @@ describe("what the backend names by code is worded", () => {
     );
   });
 
-  test("the notes of the switch turned off in the control file while D runs, and of the release tick, the screen quote and the page's own refusals", () => {
+  test("the notes of the switch turned off in the control file while D runs, and of the release statement, the screen quote and the page's own refusals", () => {
     for (const key of [
       "disabled.live",
       "local.switched_off",

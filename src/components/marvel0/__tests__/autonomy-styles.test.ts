@@ -113,7 +113,7 @@ describe("the one solid danger button", () => {
       "autonomy-summary.tsx",
     ])
       expect([file, solid(file)]).toEqual([file, 0]);
-    // The confirm window of a stop that cuts something is red through `danger`.
-    expect(source("autonomy-run-card.tsx")).toContain("danger\n");
+    // The forced end is the outlined danger button, never a solid one.
+    expect(source("autonomy-run-card.tsx")).toContain("rg-btn--danger-outline");
   });
 });

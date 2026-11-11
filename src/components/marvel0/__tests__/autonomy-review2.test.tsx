@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { click, setupDom, waitFor } from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import zh from "@/i18n/zh.json";
-import { button, doubleClick, tick, tickAll } from "./actions-helpers";
+import { button, doubleClick, tick } from "./actions-helpers";
 import {
   $,
   dialog,
@@ -383,7 +383,7 @@ describe("the release of a round is one click that carries D's own ask (SAFETY N
   });
 });
 
-describe("the window of the long start quotes what D printed above it (SAFETY N5)", () => {
+describe("the keys of the phrase show what D printed above it (SAFETY N5)", () => {
   const SUMMARY = [
     "============================================================",
     "Run aeri-20261021-ext-r01: reviewed summary",
@@ -399,35 +399,28 @@ describe("the window of the long start quotes what D printed above it (SAFETY N5
     runDoc(name, (doc) => {
       doc.screen.tail = [...lines, doc.state.prompt.line];
     });
-  async function open(f: Awaited<ReturnType<typeof openStep>>, id: string) {
-    await waitFor(() => !keyButton(f.host, id)!.disabled, {
-      label: `${id} to be on`,
-    });
-    await click(keyButton(f.host, id));
-  }
+  const keys = (host: ParentNode) => $(host, "marvel0-autonomy-keys")!;
 
-  test("execute_variant: the summary D printed is in the window, verbatim, with the prompt line apart under it", async () => {
+  test("execute_variant: the summary D printed is above the keys, verbatim, with the prompt line apart on the card", async () => {
     const f = await openStep({
       run: withTail("await_phrase_variant", SUMMARY),
     });
-    await open(f, "execute_variant");
-    const context = $(dialog()!, "marvel0-autonomy-key-context")!;
+    const context = $(keys(f.host), "marvel0-autonomy-key-context")!;
     expect(context.tagName).toBe("PRE");
     expect(context.textContent).toBe(SUMMARY.join("\n"));
-    expect(text($(dialog()!, "marvel0-autonomy-key-prompt"))).toBe(
+    expect(text($(f.host, "marvel0-autonomy-prompt"))).toBe(
       f.state.run!.state.prompt.line,
     );
-    expect(text(dialog())).toContain(E[`${P}confirm.screen`]);
+    expect(text(keys(f.host))).toContain(E[`${P}confirm.screen`]);
     // The prompt's own line is not quoted twice.
     expect(context.textContent).not.toContain(f.state.run!.state.prompt.line);
   });
 
-  test("execute_variant: the logs of the earlier switches that did not end cleanly are in the window", async () => {
+  test("execute_variant: the logs of the earlier switches that did not end cleanly are shown", async () => {
     const f = await openStep({
       run: withTail("await_phrase_variant", [...SUMMARY, ...UNCLEAN]),
     });
-    await open(f, "execute_variant");
-    const context = $(dialog()!, "marvel0-autonomy-key-context")!;
+    const context = $(keys(f.host), "marvel0-autonomy-key-context")!;
     for (const path of UNCLEAN.slice(1))
       expect(context.textContent).toContain(path);
     expect(context.textContent).toContain("reviewed summary");
@@ -436,40 +429,33 @@ describe("the window of the long start quotes what D printed above it (SAFETY N5
   test("a long screen is cut to its last 30 lines", async () => {
     const lines = Array.from({ length: 80 }, (_, i) => `earlier line ${i}`);
     const f = await openStep({ run: withTail("await_phrase_variant", lines) });
-    await open(f, "execute_variant");
-    const shown = $(dialog()!, "marvel0-autonomy-key-context")!.textContent!;
+    const shown = $(keys(f.host), "marvel0-autonomy-key-context")!.textContent!;
     expect(shown.split("\n")).toHaveLength(30);
     expect(shown.endsWith("earlier line 79")).toBe(true);
   });
 
-  test("with nothing above the prompt there is no quote, only the prompt's line", async () => {
+  test("with nothing above the prompt there is no quote, only the prompt's line on the card", async () => {
     const bare = await openStep({ run: runDoc("await_phrase_variant") });
-    await open(bare, "execute_variant");
-    expect($(dialog()!, "marvel0-autonomy-key-context") === null).toBe(true);
-    expect($(dialog()!, "marvel0-autonomy-key-prompt") === null).toBe(false);
+    expect($(bare.host, "marvel0-autonomy-key-context") === null).toBe(true);
+    expect($(bare.host, "marvel0-autonomy-prompt") === null).toBe(false);
   });
 
-  test("the other windows do not carry the quote (a verdict asks for a label, not for a log)", async () => {
+  test("the other keys do not carry the quote (a verdict asks for a label, not for a log)", async () => {
     const f = await openStep({
       run: runDoc("forward_running", (doc) => {
         doc.screen.tail = ["some line", doc.state.prompt.line];
       }),
     });
-    await waitFor(() => !keyButton(f.host, "verdict_success")!.disabled, {
-      label: "the verdict key",
-    });
-    await click(keyButton(f.host, "verdict_success"));
-    expect($(dialog()!, "marvel0-autonomy-key-context") === null).toBe(true);
+    expect($(f.host, "marvel0-autonomy-key-context") === null).toBe(true);
   });
 
-  test("the window follows a prompt that moves on: it is gone and nothing was sent", async () => {
+  test("when the prompt moves on the keys follow it and nothing is sent", async () => {
     const f = await openStep({
       run: withTail("await_phrase_variant", SUMMARY),
     });
-    await open(f, "execute_variant");
-    await tickAll(dialog()!);
     await serve(f, runDoc("services"));
-    expect(dialog()).toBeNull();
+    expect($(f.host, "marvel0-autonomy-key-context")).toBeNull();
+    expect(keyButton(f.host, "execute_variant")).toBeNull();
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 });

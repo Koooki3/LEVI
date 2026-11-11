@@ -1,6 +1,5 @@
 import {
   click,
-  press,
   render,
   setupDom,
   waitFor,
@@ -188,13 +187,11 @@ describe("deploying", () => {
     expect(field(c, "VLASH overlap steps")).toBeNull();
     await choose(field(c, "Inference mode")!, "vlash");
     const overlap = field<HTMLInputElement>(c, "VLASH overlap steps");
-    expect(overlap!.value).toBe("2");
+    expect(overlap.value).toBe("2");
     await type(overlap, "0");
     expect(button(c, "Deploy")!.disabled).toBe(true);
     await type(overlap, "3");
     await click(button(c, "Deploy")!);
-    expect(text(dialog(host))).toContain("VLASH");
-    await click(button(dialog(host)!, "Deploy")!);
     await tick();
     expect(calls.startDeploy[0]).toMatchObject({
       inference_mode: "vlash",
@@ -203,26 +200,27 @@ describe("deploying", () => {
     });
   });
 
-  test("Deploy opens a confirm window (nothing to type), Cancel in focus; Confirm sends one request with exactly the choices and the page's phrase", async () => {
+  test("Deploy is one press: no window, no tick box, nothing to type; one request with exactly the choices and the page's phrase", async () => {
     const { host, calls } = await open({
       startDeploy: ok(deployed(), 202),
     });
-    await click(button(card(host), "Deploy")!);
-    const d = dialog(host)!;
-    expect(d).not.toBeNull();
-    expect(text(d)).toContain(`Deploy ${SFT}`);
-    // It says what it starts, and where the rest is started from.
-    expect(text(d)).toContain("It starts nothing else");
-    expect(text(d)).toContain("started from their own cards");
-    expect(text(d)).toContain("Nothing on this page is an emergency stop");
+    const deploy = button(card(host), "Deploy")!;
+    // The line beside the buttons says what it starts and where the rest is
+    // started from; the button is described by it.
+    const line = host.querySelector("[data-testid=marvel0-deploy-press]")!;
+    expect(text(line)).toContain("It starts nothing else");
+    expect(text(line)).toContain("started from their own cards");
+    expect(text(line)).toContain("Nothing on this page is an emergency stop");
+    expect(deploy.getAttribute("aria-describedby")).toBe(line.id);
     // Nothing is typed: the page sends the phrase of the action itself.
-    expect(textFields(d)).toHaveLength(0);
-    expect(text(d)).not.toMatch(/Confirmation phrase|Type exactly/);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    expect(button(d, "Deploy")!.disabled).toBe(false);
+    expect(text(line)).not.toMatch(/Confirmation phrase|Type exactly/);
+    expect(document.activeElement).not.toBe(deploy);
+    expect(deploy.disabled).toBe(false);
     expect(calls.startDeploy).toHaveLength(0);
-    await doubleClick(button(d, "Deploy")!);
+    await doubleClick(deploy);
     await tick();
+    expect(dialog(host)).toBeNull();
+    expect(card(host).querySelector("input[type=checkbox]")).toBeNull();
     expect(calls.startDeploy).toHaveLength(1);
     const body = calls.startDeploy[0];
     expect(body.request_id).toMatch(/^[A-Za-z0-9._:-]{8,80}$/);
@@ -236,8 +234,7 @@ describe("deploying", () => {
       accept_unverified: false,
       confirm: `deploy ${SFT}`,
     });
-    // The dialog is gone and the answer is in words.
-    expect(dialog(host)).toBeNull();
+    // The answer is in words.
     expect(
       text(host.querySelector("[data-testid=marvel0-deploy-result]")),
     ).toContain(
@@ -245,13 +242,11 @@ describe("deploying", () => {
     );
   });
 
-  // A server that python has started by hand but that is still loading is not
-  // yet in the socket table: no check of the page can see it, so the dialog
-  // asks the person not to start one at the same time.
-  test("the dialog tells the person not to start a server by hand at the same time", async () => {
+  test("the line beside Deploy tells the person not to start a server by hand at the same time", async () => {
     const { host } = await open({ startDeploy: ok(deployed(), 202) });
-    await click(button(card(host), "Deploy")!);
-    expect(text(dialog(host)!)).toContain(
+    expect(
+      text(host.querySelector("[data-testid=marvel0-deploy-press]")),
+    ).toContain(
       "Do not press Deploy while a server is being started by hand in a terminal; the page can only see it once it listens.",
     );
   });
@@ -265,8 +260,9 @@ describe("deploying", () => {
     await waitFor(() => text(card(host)).includes(zh["marvel0.deploy.title"]), {
       label: "Chinese",
     });
-    await click(button(card(host), zh["marvel0.deploy.btn.deploy"])!);
-    expect(text(dialog(host)!)).toContain(
+    expect(
+      text(host.querySelector("[data-testid=marvel0-deploy-press]")),
+    ).toContain(
       "不要在终端里手动启动策略服务的同时点“部署”；页面要等它开始监听才看得到它。",
     );
   });
@@ -275,7 +271,6 @@ describe("deploying", () => {
     const { host, calls } = await open({ startDeploy: ok(deployed(), 202) });
     const before = calls.deploy;
     await click(button(card(host), "Deploy")!);
-    await click(button(dialog(host)!, "Deploy")!);
     await tick();
     expect(calls.deploy).toBeGreaterThan(before);
   });
@@ -286,47 +281,47 @@ describe("deploying", () => {
     await choose(field(c, "Inference mode")!, "plain");
     await choose(field<HTMLSelectElement>(c, "VRAM fraction"), "0.3");
     await click(button(c, "Deploy")!);
-    expect(text(dialog(host))).toContain("Plain inference");
-    expect(text(dialog(host))).toContain("0.30");
-    await click(button(dialog(host)!, "Deploy")!);
     await tick();
     expect(calls.startDeploy[0]).toMatchObject({ rtc: false, fraction: 0.3 });
   });
 
-  test("a model without a recorded real-GPU check needs the person to accept that", async () => {
+  test("a model without a recorded real-GPU check has a button that says so; pressing it is the acceptance, for this press only", async () => {
     const { host, calls } = await open({ startDeploy: ok(deployed(), 202) });
     const c = card(host);
     await choose(field<HTMLSelectElement>(c, "Model"), CFG);
     await type(field(c, "Guidance scale"), "1.2");
-    await click(button(c, "Deploy")!);
-    const d = dialog(host)!;
-    expect(button(d, "Deploy")!.disabled).toBe(true);
-    await click(
-      field(d, "I accept deploying a model without a recorded real-GPU check")!,
+    // No tick box: the button names the case and the line says what it does.
+    expect(button(c, "Deploy")).toBeUndefined();
+    const go = button(c, en["marvel0.deploy.btn.deploy_unverified"])!;
+    expect(c.querySelector("input[type=checkbox]")).toBeNull();
+    const line = text(
+      host.querySelector("[data-testid=marvel0-deploy-unverified]"),
     );
-    expect(button(d, "Deploy")!.disabled).toBe(false);
-    await click(button(d, "Deploy")!);
+    expect(line).toContain(en["marvel0.deploy.model.unverified_hint"]);
+    expect(line).toContain(en["marvel0.deploy.btn.deploy_unverified"]);
+    await click(go);
     await tick();
+    expect(dialog(host)).toBeNull();
     expect(calls.startDeploy[0]).toMatchObject({
       model_id: CFG,
       cfg_guidance_scale: 1.2,
       accept_unverified: true,
       confirm: `deploy ${CFG}`,
     });
+    // Back to the verified model: the plain button, and nothing accepted.
+    await choose(field<HTMLSelectElement>(c, "Model"), SFT);
+    await click(button(c, "Deploy")!);
+    await tick();
+    expect(calls.startDeploy[1]).toMatchObject({
+      model_id: SFT,
+      accept_unverified: false,
+    });
   });
 
-  test("Cancel, Escape and the backdrop close the window and send nothing", async () => {
+  test("nothing is sent until Deploy is pressed: no window opens and the button has no focus of its own", async () => {
     const { host, calls } = await open();
-    await click(button(card(host), "Deploy")!);
-    await click(button(dialog(host)!, "Cancel")!);
     expect(dialog(host)).toBeNull();
-    await click(button(card(host), "Deploy")!);
-    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel")!);
-    await press(document.activeElement, "Escape");
-    expect(dialog(host)).toBeNull();
-    await click(button(card(host), "Deploy")!);
-    await click(document.querySelector(".ds-scrim"));
-    expect(dialog(host)).toBeNull();
+    expect(document.activeElement).not.toBe(button(card(host), "Deploy"));
     expect(calls.startDeploy).toHaveLength(0);
   });
 
@@ -368,7 +363,6 @@ describe("deploying", () => {
       }),
     });
     await click(button(card(host), "Deploy")!);
-    await click(button(dialog(host)!, "Deploy")!);
     await tick();
     const problem = host.querySelector("[data-testid=marvel0-deploy-problem]")!;
     expect(text(problem)).toContain("Something already listens on port 8000");
@@ -377,7 +371,6 @@ describe("deploying", () => {
     expect(button(card(host), "Deploy")!.disabled).toBe(false);
     // A refusal is final for its request id: the next press is a new request.
     await click(button(card(host), "Deploy")!);
-    await click(button(dialog(host)!, "Deploy")!);
     await tick();
     expect(calls.startDeploy).toHaveLength(2);
     expect(calls.startDeploy[1].request_id).not.toBe(
@@ -392,7 +385,6 @@ describe("deploying", () => {
     const { host, calls } = await open({ startDeploy: () => answer });
     const press = async () => {
       await click(button(card(host), "Deploy")!);
-      await click(button(dialog(host)!, "Deploy")!);
       await tick();
     };
     await press();
@@ -416,8 +408,7 @@ describe("deploying", () => {
     });
     const { host, calls } = await open({ startDeploy: () => pending });
     await click(button(card(host), "Deploy")!);
-    await click(button(dialog(host)!, "Deploy")!);
-    await click(button(dialog(host)!, "Deploy")!);
+    await click(button(card(host), "Deploy")!);
     expect(calls.startDeploy).toHaveLength(1);
     expect(button(card(host), "Deploy")!.disabled).toBe(true);
     await act(async () => release(ok(deployed(), 202)));
@@ -427,8 +418,7 @@ describe("deploying", () => {
 
   test("two presses in the same instant send one request", async () => {
     const { host, calls } = await open({ startDeploy: ok(deployed(), 202) });
-    await click(button(card(host), "Deploy")!);
-    const confirm = button(dialog(host)!, "Deploy")!;
+    const confirm = button(card(host), "Deploy")!;
     await act(async () => {
       confirm.click();
       confirm.click();
@@ -441,7 +431,6 @@ describe("deploying", () => {
     const { host } = await open({ startDeploy: ok(deployed(), 202) });
     const press = async () => {
       await click(button(card(host), "Deploy")!);
-      await click(button(dialog(host)!, "Deploy")!);
       await tick();
     };
     await press();
@@ -459,7 +448,6 @@ describe("deploying", () => {
       startDeploy: ok(deployed({ replayed: true }), 202),
     });
     await click(button(card(host), "Deploy")!);
-    await click(button(dialog(host)!, "Deploy")!);
     await tick();
     expect(
       text(host.querySelector("[data-testid=marvel0-deploy-result]")),
@@ -673,7 +661,7 @@ describe("a server that runs", () => {
     ).toContain(`systemctl --user stop ${UNIT}`);
   });
 
-  test("with a client connected the press opens the window and sends nothing; the line says to stop the client first", async () => {
+  test("with a client connected the plain Stop is off and nothing is sent; the line says to stop the client first, or press Force stop", async () => {
     const { host, calls } = await open({
       deploy: ok(connected()),
       stopDeploy: ok(stopped({ client_override_used: true })),
@@ -682,39 +670,34 @@ describe("a server that runs", () => {
     expect(line.getAttribute("data-route")).toBe("window");
     expect(text(line)).toBe(en["marvel0.deploy.stop_line.client"]);
     expect(text(line)).toContain("Stop the client first");
+    expect(text(line)).toContain("Force stop");
+    expect(button(card(host), STOP)!.disabled).toBe(true);
     await click(button(card(host), STOP)!);
-    expect(dialog(host)).not.toBeNull();
     await tick();
+    expect(dialog(host)).toBeNull();
     expect(calls.stopDeploy).toHaveLength(0);
   });
 
-  test("with a client connected the stop keeps the one typed phrase, the override, and says what happens to the client", async () => {
+  test("with a client connected a separate Force stop button sends the extra phrase itself: one press, nothing typed", async () => {
     const { host, calls } = await open({
       deploy: ok(connected()),
       stopDeploy: ok(stopped({ client_override_used: true })),
     });
-    await click(button(card(host), STOP)!);
-    const d = dialog(host)!;
-    expect(text(d)).toContain("Stop the policy server");
-    expect(text(d)).toContain("A client is connected");
-    expect(text(d)).toContain("Keep a hand on the physical e-stop");
-    // The override is the only field; the base phrase is not typed.
-    expect(textFields(d)).toHaveLength(1);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    expect(button(d, STOP)!.disabled).toBe(true);
-    await type(
-      field(d, "Extra phrase for a connected client"),
-      "stop with client",
-    );
-    expect(button(d, STOP)!.disabled).toBe(true); // not exactly the phrase
-    await type(
-      field(d, "Extra phrase for a connected client"),
-      "stop with client connected",
-    );
-    expect(button(d, STOP)!.disabled).toBe(false);
-    expect(button(d, STOP)!.className).toContain("ds-btn--danger");
-    await doubleClick(button(d, STOP)!);
+    const force = button(card(host), en["marvel0.deploy.btn.force_stop"])!;
+    expect(force.className).toContain("rg-btn--danger-outline");
+    expect(force.className).not.toContain("ds-btn--danger ");
+    expect(document.activeElement).not.toBe(force);
+    // The line says what happens to the client; nothing is typed or ticked.
+    expect(
+      text(host.querySelector("[data-testid=marvel0-deploy-stop-line]")),
+    ).toContain("the client will not return the arm to its start pose");
+    expect(
+      textFields(card(host)).map((f) => f.getAttribute("aria-label")),
+    ).not.toContain("Extra phrase for a connected client");
+    expect(card(host).querySelector("input[type=checkbox]")).toBeNull();
+    await doubleClick(force);
     await tick();
+    expect(dialog(host)).toBeNull();
     expect(calls.stopDeploy).toHaveLength(1);
     expect(calls.stopDeploy[0]).toMatchObject({
       confirm: "stop policy server",
@@ -725,7 +708,26 @@ describe("a server that runs", () => {
     ).toContain("lost its server");
   });
 
-  test("the card goes back to one press when the client leaves, and to the window when one connects", async () => {
+  test("Force stop is off while the stop is on its way and with a state that is not current", async () => {
+    let release: (value: ReturnType<typeof ok>) => void = () => {};
+    const pending = new Promise<ReturnType<typeof ok>>((resolve) => {
+      release = resolve;
+    });
+    const { host, calls } = await open({
+      deploy: ok(connected()),
+      stopDeploy: () => pending,
+    });
+    await click(button(card(host), en["marvel0.deploy.btn.force_stop"])!);
+    expect(
+      button(card(host), en["marvel0.deploy.btn.force_stop"])!.disabled,
+    ).toBe(true);
+    await click(button(card(host), en["marvel0.deploy.btn.force_stop"])!);
+    expect(calls.stopDeploy).toHaveLength(1);
+    await act(async () => release(ok(stopped({ client_override_used: true }))));
+    await tick();
+  });
+
+  test("the card goes back to one press when the client leaves, and to Force stop when one connects", async () => {
     let now: Record<string, unknown> = connected();
     const { host } = await open({ deploy: () => ok(now) }, 20);
     const route = () =>
@@ -733,23 +735,24 @@ describe("a server that runs", () => {
         .querySelector("[data-testid=marvel0-deploy-stop-line]")
         ?.getAttribute("data-route");
     expect(route()).toBe("window");
+    expect(
+      host.querySelector("[data-testid=marvel0-deploy-force-stop]"),
+    ).not.toBeNull();
     now = ready();
     await waitFor(() => route() === "direct", { label: "one press again" });
+    expect(
+      host.querySelector("[data-testid=marvel0-deploy-force-stop]"),
+    ).toBeNull();
+    expect(button(card(host), STOP)!.disabled).toBe(false);
     now = connected();
-    await waitFor(() => route() === "window", { label: "the window again" });
+    await waitFor(() => route() === "window", { label: "Force stop again" });
   });
 
-  test("a phrase typed while a client was connected is not sent once the client has left", async () => {
+  test("the extra phrase is sent only by Force stop: a plain Stop after the client left carries none", async () => {
     let now: Record<string, unknown> = connected();
     const { host, calls } = await open(
       { deploy: () => ok(now), stopDeploy: ok(stopped()) },
       20,
-    );
-    await click(button(card(host), STOP)!);
-    const d = dialog(host)!;
-    await type(
-      field(d, "Extra phrase for a connected client"),
-      "stop with client connected",
     );
     now = ready();
     const route = () =>
@@ -757,53 +760,49 @@ describe("a server that runs", () => {
         .querySelector("[data-testid=marvel0-deploy-stop-line]")
         ?.getAttribute("data-route");
     await waitFor(() => route() === "direct", { label: "the client left" });
-    const open_ = dialog(host);
-    const go = open_ ? button(open_, STOP) : button(card(host), STOP);
-    if (go && !go.disabled) await click(go);
+    await click(button(card(host), STOP)!);
     await tick();
-    for (const body of calls.stopDeploy)
-      expect(body).toMatchObject({ client_override: "" });
+    expect(calls.stopDeploy).toHaveLength(1);
+    expect(calls.stopDeploy[0]).toMatchObject({ client_override: "" });
   });
 
-  test("a client that connects after the page last read: the server refuses the press, the window opens and asks for the extra phrase", async () => {
+  test("a client that connects after the page last read: the server refuses the press, the refusal is on the card, and the next read offers Force stop", async () => {
+    let now: Record<string, unknown> = ready();
     let asked = 0;
-    const { host, calls } = await open({
-      deploy: ok(ready()),
-      stopDeploy: () => {
-        asked += 1;
-        return asked === 1
-          ? refused(409, "client_connected", { established: 1 })
-          : ok(stopped({ client_override_used: true }));
+    const { host, calls } = await open(
+      {
+        deploy: () => ok(now),
+        stopDeploy: () => {
+          asked += 1;
+          return asked === 1
+            ? refused(409, "client_connected", { established: 1 })
+            : ok(stopped({ client_override_used: true }));
+        },
       },
-    });
+      20,
+    );
     await click(button(card(host), STOP)!);
     await tick();
     expect(calls.stopDeploy).toHaveLength(1);
     expect(calls.stopDeploy[0].client_override).toBe("");
-    const d = dialog(host)!;
-    expect(d).not.toBeNull();
-    expect(text(d)).toContain("type the extra phrase to stop anyway");
-    expect(textFields(d)).toHaveLength(1);
-    expect(button(d, STOP)!.disabled).toBe(true);
-    // The refusal is in the window, not also on the card.
-    expect(
-      host.querySelector("[data-testid=marvel0-deploy-problem]"),
-    ).toBeNull();
-    await type(
-      field(d, "Extra phrase for a connected client"),
-      "stop with client connected",
+    expect(dialog(host)).toBeNull();
+    const problem = host.querySelector("[data-testid=marvel0-deploy-problem]")!;
+    expect(text(problem)).toContain("press Force stop to stop anyway");
+    now = connected();
+    await waitFor(
+      () => host.querySelector("[data-testid=marvel0-deploy-force-stop]"),
+      { label: "Force stop to be offered" },
     );
-    await click(button(d, STOP)!);
+    await click(button(card(host), en["marvel0.deploy.btn.force_stop"])!);
     await tick();
     expect(calls.stopDeploy).toHaveLength(2);
     expect(calls.stopDeploy[1]).toMatchObject({
       confirm: "stop policy server",
       client_override: "stop with client connected",
     });
-    expect(dialog(host)).toBeNull();
   });
 
-  test("after that window was cancelled the refusal does not bind the next press: the read of the port does, and the server checks again", async () => {
+  test("a refusal left on the card does not bind the next press: the read of the port does, and the server checks again", async () => {
     let asked = 0;
     const { host, calls } = await open({
       deploy: ok(ready()),
@@ -816,8 +815,6 @@ describe("a server that runs", () => {
     });
     await click(button(card(host), STOP)!);
     await tick();
-    await click(button(dialog(host)!, "Cancel")!);
-    expect(dialog(host)).toBeNull();
     expect(calls.stopDeploy).toHaveLength(1);
     await click(button(card(host), STOP)!);
     await tick();
@@ -858,64 +855,69 @@ describe("a server that runs", () => {
   });
 });
 
-describe("a dialog that is open when the state changes", () => {
-  test("a deploy is no longer confirmable once a server is starting", async () => {
+describe("a press acts only on the state the card can see", () => {
+  test("Deploy goes off once a server is starting", async () => {
     let now: Record<string, unknown> = idle();
-    const { host } = await open({ deploy: () => ok(now) }, 20);
-    await click(button(card(host), "Deploy")!);
-    expect(button(dialog(host)!, "Deploy")!.disabled).toBe(false);
+    const { host, calls } = await open({ deploy: () => ok(now) }, 20);
+    expect(button(card(host), "Deploy")!.disabled).toBe(false);
     now = starting();
     await waitFor(() => card(host).getAttribute("data-state") === "starting", {
       label: "the new state",
     });
-    expect(button(dialog(host)!, "Deploy")!.disabled).toBe(true);
+    expect(button(card(host), "Deploy")?.disabled ?? true).toBe(true);
+    await click(button(card(host), "Deploy")!);
+    expect(calls.startDeploy).toHaveLength(0);
   });
 
-  test("a stop is no longer confirmable once there is nothing to stop", async () => {
+  test("Force stop goes when there is nothing to stop", async () => {
     let now: Record<string, unknown> = connected();
     const { host } = await open({ deploy: () => ok(now) }, 20);
-    await click(button(card(host), STOP)!);
-    await type(
-      field(dialog(host)!, "Extra phrase for a connected client"),
-      "stop with client connected",
-    );
-    expect(button(dialog(host)!, STOP)!.disabled).toBe(false);
+    expect(
+      host.querySelector("[data-testid=marvel0-deploy-force-stop]"),
+    ).not.toBeNull();
     now = idle();
     await waitFor(() => card(host).getAttribute("data-state") === "idle", {
       label: "the new state",
     });
-    expect(button(dialog(host)!, STOP)!.disabled).toBe(true);
+    expect(
+      host.querySelector("[data-testid=marvel0-deploy-force-stop]"),
+    ).toBeNull();
   });
 
-  test("the deploy window is for the model it was opened for: another model closes it and nothing is sent for either", async () => {
-    const { host, calls } = await open();
+  test("changing the model changes what a press sends: the button always acts on the model it shows", async () => {
+    const { host, calls } = await open({ startDeploy: ok(deployed(), 202) });
     const c = card(host);
-    await click(button(c, "Deploy")!);
-    expect(text(dialog(host)!)).toContain(SFT);
-    // The selection moves under the open window (the card's list, or the
-    // command card's choice, which is the same shared selection).
     await choose(field<HTMLSelectElement>(c, "Model"), CFG);
     await tick(3, 10);
-    expect(dialog(host)).toBeNull();
-    expect(calls.startDeploy).toEqual([]);
-    // Opened again, it names the new model and sends that one.
-    await click(button(card(host), "Deploy")!);
-    expect(text(dialog(host)!)).toContain(CFG);
-    expect(text(dialog(host)!)).not.toContain(SFT);
+    expect(button(c, "Deploy")).toBeUndefined();
+    await click(button(c, en["marvel0.deploy.btn.deploy_unverified"])!);
+    await tick();
+    expect(calls.startDeploy).toHaveLength(1);
+    expect(calls.startDeploy[0]).toMatchObject({ model_id: CFG });
   });
 
-  test("a state that could not be read again closes the dialog, so its button cannot be pressed", async () => {
+  test("a state that could not be read again switches the buttons off, so nothing can be pressed", async () => {
     let fail = false;
-    const { host } = await open(
+    const { host, calls } = await open(
       { deploy: () => (fail ? nothing() : ok(connected())) },
       20,
     );
-    await click(button(card(host), STOP)!);
+    expect(
+      host.querySelector("[data-testid=marvel0-deploy-force-stop]"),
+    ).not.toBeNull();
     fail = true;
-    await waitFor(() => dialog(host) === null, {
-      label: "the dialog to close",
+    const force = () =>
+      host.querySelector<HTMLButtonElement>(
+        "[data-testid=marvel0-deploy-force-stop]",
+      );
+    await waitFor(() => (force()?.disabled ?? true) === true, {
+      label: "Force stop to go off with the state",
     });
+    const stale = force();
+    if (stale) await click(stale);
+    await tick();
     expect(button(card(host), STOP)?.disabled ?? true).toBe(true);
+    expect(calls.stopDeploy).toHaveLength(0);
   });
 });
 
@@ -1458,7 +1460,6 @@ describe("in Chinese", () => {
       expect(body).not.toContain(english);
     // Only the log, the identifiers and the units are English.
     await click(button(c, zh["marvel0.deploy.btn.deploy"])!);
-    await click(button(dialog(host)!, zh["marvel0.deploy.btn.deploy"])!);
     await tick();
     const problem = text(
       host.querySelector("[data-testid=marvel0-deploy-problem]"),
@@ -1480,7 +1481,6 @@ describe("in Chinese", () => {
       label: "Chinese",
     });
     await click(button(card(host), zh["marvel0.deploy.btn.deploy"])!);
-    await click(button(dialog(host)!, zh["marvel0.deploy.btn.deploy"])!);
     await tick();
     const problem = host.querySelector("[data-testid=marvel0-deploy-problem]")!;
     expect(problem.querySelector("[lang=en]")?.textContent).toBe(
@@ -1493,10 +1493,12 @@ describe("the labels and what a lost state takes with it", () => {
   test("the stop buttons name the policy server, in both languages", async () => {
     expect(STOP).toBe("Stop policy server");
     expect(zh["marvel0.deploy.btn.stop"]).toBe("停止策略服务器");
+    expect(zh["marvel0.deploy.btn.force_stop"]).toBe("强制停止");
     const { host } = await open({ deploy: ok(connected()) });
     expect(button(card(host), STOP)).toBeDefined();
-    await click(button(card(host), STOP)!);
-    expect(button(dialog(host)!, STOP)).toBeDefined();
+    expect(
+      button(card(host), en["marvel0.deploy.btn.force_stop"]),
+    ).toBeDefined();
     for (const node of host.querySelectorAll("button"))
       expect(node.textContent).not.toMatch(/e-?stop|emergency/i);
   });
@@ -1535,49 +1537,17 @@ describe("the labels and what a lost state takes with it", () => {
     expect(button(card(other.host), STOP)).toBeUndefined();
   });
 
-  test("a window does not come back after the state was lost, and what was ticked in it is gone", async () => {
-    let lost = false;
-    const { host } = await open(
-      { deploy: () => (lost ? nothing() : ok(idle())) },
-      20,
-    );
+  test("the acceptance of an unverified model is made by one press and is not kept for the next deploy", async () => {
+    const { host, calls } = await open({ startDeploy: ok(deployed(), 202) });
     const c = card(host);
     await choose(field<HTMLSelectElement>(c, "Model"), CFG);
-    const label =
-      "I accept deploying a model without a recorded real-GPU check";
+    await click(button(c, en["marvel0.deploy.btn.deploy_unverified"])!);
+    await tick();
+    expect(calls.startDeploy[0]).toMatchObject({ accept_unverified: true });
+    await choose(field<HTMLSelectElement>(c, "Model"), SFT);
     await click(button(c, "Deploy")!);
-    await click(field(dialog(host)!, label)!);
-    expect(button(dialog(host)!, "Deploy")!.disabled).toBe(false);
-    lost = true;
-    await waitFor(() => dialog(host) === null, {
-      label: "the dialog to close with the state",
-    });
-    lost = false;
-    await waitFor(
-      () => card(host).getAttribute("data-state") === "idle" && !!card(host),
-      { label: "the state to be read again" },
-    );
-    await tick(3, 40);
-    expect(dialog(host)).toBeNull();
-    await click(button(card(host), "Deploy")!);
-    expect(field(dialog(host)!, label)!.checked).toBe(false);
-    expect(button(dialog(host)!, "Deploy")!.disabled).toBe(true);
-    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel")!);
-  });
-
-  test("the acceptance of an unverified model is not kept for the next deploy", async () => {
-    const { host } = await open();
-    const c = card(host);
-    await choose(field<HTMLSelectElement>(c, "Model"), CFG);
-    const label =
-      "I accept deploying a model without a recorded real-GPU check";
-    const box = () => field(dialog(host)!, label)!;
-    await click(button(c, "Deploy")!);
-    await click(box());
-    expect(box().checked).toBe(true);
-    await click(button(dialog(host)!, "Cancel")!);
-    await click(button(c, "Deploy")!);
-    expect(box().checked).toBe(false);
+    await tick();
+    expect(calls.startDeploy[1]).toMatchObject({ accept_unverified: false });
   });
 
   test("an unreadable state is said once, then the cause", async () => {
@@ -1601,7 +1571,6 @@ describe("the labels and what a lost state takes with it", () => {
       startDeploy: ok({ schema: "levi.marvel0.deploy_result.v9" }, 202),
     });
     await click(button(card(host), "Deploy")!);
-    await click(button(dialog(host)!, "Deploy")!);
     await tick();
     const shown = text(
       host.querySelector("[data-testid=marvel0-deploy-result]"),

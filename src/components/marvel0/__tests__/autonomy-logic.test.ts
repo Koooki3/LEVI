@@ -12,7 +12,6 @@ import {
   PREPARE_PHRASE,
   armKey,
   attestComplete,
-  attestOf,
   blockingRows,
   exitKind,
   groupBySlot,
@@ -1157,20 +1156,9 @@ describe("the checks in front of a level C key", () => {
     ]);
     expect(requiredAttest("release_round")).toEqual(["scene_ready"]);
     expect(requiredAttest("quit")).toEqual([]);
-    const all = Object.fromEntries(
-      requiredAttest("execute_variant").map((code) => [code, true]),
-    );
-    expect(attestOf("execute_variant", all)).toEqual(
-      requiredAttest("execute_variant"),
-    );
-    // One short, or an untouched box: no list at all, never a partial one.
-    expect(
-      attestOf("execute_variant", { ...all, switch_gpu: false }),
-    ).toBeNull();
-    expect(attestOf("execute", { scene: true })).toBeNull();
-    expect(attestOf("release_round", {})).toBeNull();
-    // A key with no ticks has an empty list (the body then leaves it out).
-    expect(attestOf("quit", {})).toEqual([]);
+    // The whole list of a key is what one press sends; a key with no checks
+    // has an empty list (the body then leaves it out).
+    expect(requiredAttest("execute_variant")).toHaveLength(11);
     expect(attestComplete("release_round", ["scene_ready"])).toBe(true);
     expect(attestComplete("release_round", [])).toBe(false);
     expect(attestComplete("release_round", undefined)).toBe(false);

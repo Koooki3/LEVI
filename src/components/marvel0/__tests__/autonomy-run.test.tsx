@@ -2,7 +2,7 @@ import { act } from "react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { click, press, setupDom, waitFor } from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
-import { button, doubleClick, textFields, tick } from "./actions-helpers";
+import { doubleClick, textFields, tick } from "./actions-helpers";
 import { stateHintKey } from "../autonomy-logic";
 import type { StopPhase } from "../autonomy-doc";
 import {
@@ -343,38 +343,29 @@ describe("the backend's own answers and refusals", () => {
     });
 });
 
-describe("a level B key stands behind a window", () => {
-  // The verdict keys are the level B keys that still have a window (they move
-  // the arm and carry no tick of D's own); the release of a round and the
-  // inventory are one click each (below).
+describe("a level B key is one press after its delay", () => {
+  // The verdict keys are the level B keys that carry a line of their own under
+  // the button (the release of a round and the inventory are worded beside
+  // theirs, one click each: see autonomy-review2).
   const verdict = () => runDoc("forward_running");
-  const confirmOf = () =>
-    Array.from(dialog()!.querySelectorAll("button")).find((b) =>
-      text(b).startsWith(E["marvel0.autonomy.key.verdict_success"]),
-    )!;
 
-  test("the click opens the window, Cancel has the focus, nothing is sent, and the window can be cancelled and opened again", async () => {
+  test("the key is on after the delay, the line under it says what the press does, and nothing is sent until it is pressed: no window, no tick box", async () => {
     const f = await openStep({ run: verdict() });
     await wait(200);
-    await click(keyButton(f.host, "verdict_success"));
-    const d = dialog()!;
-    expect(d).not.toBeNull();
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    expect(text(d)).toContain(E["marvel0.autonomy.hazard.verdict"]);
-    expect(text(d)).not.toMatch(/e-stop/i); // the standing line is the step's
-    expect(text(d)).toContain(E["marvel0.autonomy.gates_scope"]);
-    expect(textFields(d)).toHaveLength(0);
-    expect(callsOf(f.state, "key")).toEqual([]);
-    await click(button(d, "Cancel"));
+    const line = $(f.host, "marvel0-autonomy-press-verdict_success")!;
+    expect(text(line)).toContain(E["marvel0.autonomy.hazard.verdict"]);
     expect(dialog()).toBeNull();
-    await click(keyButton(f.host, "verdict_success"));
-    expect(document.activeElement).toBe(button(dialog()!, "Cancel")!);
-    await press(document.activeElement, "Escape");
-    expect(dialog()).toBeNull();
+    expect(f.host.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
+    expect(
+      textFields($(f.host, "marvel0-autonomy-keys") as HTMLElement),
+    ).toHaveLength(0);
+    expect(document.activeElement).not.toBe(
+      keyButton(f.host, "verdict_success"),
+    );
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 
-  test("the key is off with the time left under it until the delay after it appeared has passed; then a click opens the window, and two clicks on Confirm send one key", async () => {
+  test("the key is off with the time left under it until the delay after it appeared has passed; then one press sends it, and two clicks send one key", async () => {
     const f = await openStep({
       run: verdict(),
       limits: { armDelayMs: 400 },
@@ -385,14 +376,12 @@ describe("a level B key stands behind a window", () => {
     expect(note()).toMatch(/Available in 0\.\d s/);
     // A click on a key that is not on does nothing at all.
     await click(keyButton(f.host, "verdict_success"));
-    expect(dialog()).toBeNull();
+    expect(callsOf(f.state, "key")).toEqual([]);
     await waitFor(() => !keyButton(f.host, "verdict_success")!.disabled, {
       label: "the delay to pass",
     });
     expect(note()).not.toMatch(/Available in/);
-    await click(keyButton(f.host, "verdict_success"));
-    expect(confirmOf().disabled).toBe(false);
-    await doubleClick(confirmOf());
+    await doubleClick(keyButton(f.host, "verdict_success")!);
     await tick(3, 10);
     const sent = callsOf(f.state, "key");
     expect(sent).toHaveLength(1);
@@ -453,11 +442,9 @@ describe("a level B key stands behind a window", () => {
     });
   });
 
-  test("a window whose prompt moved on while it was open closes by itself and sends nothing", async () => {
+  test("a prompt that moved on takes the key with it: nothing is sent for the old one", async () => {
     const f = await openStep({ run: verdict() });
     await wait(200);
-    await click(keyButton(f.host, "verdict_success"));
-    expect(dialog()).not.toBeNull();
     await serve(
       f,
       runDoc("forward_running", (doc) => {
@@ -465,14 +452,23 @@ describe("a level B key stands behind a window", () => {
         doc.state.prompt.id = "round:99999";
       }),
     );
-    expect(dialog()).toBeNull();
     expect(callsOf(f.state, "key")).toEqual([]);
+    // The press after the move goes with the new prompt, never the old one.
+    await waitFor(() => !keyButton(f.host, "verdict_success")!.disabled, {
+      label: "the key of the new prompt",
+    });
+    await click(keyButton(f.host, "verdict_success"));
+    await tick(3, 10);
+    const sent = callsOf(f.state, "key");
+    expect(sent).toHaveLength(1);
+    expect((sent[0].seen as { prompt_id: string }).prompt_id).toBe(
+      "round:99999",
+    );
   });
 
-  test("a window whose key is gone from the document closes by itself too", async () => {
+  test("a key that is gone from the document is not there to press", async () => {
     const f = await openStep({ run: verdict() });
     await wait(200);
-    await click(keyButton(f.host, "verdict_success"));
     await serve(
       f,
       runDoc(
@@ -483,41 +479,42 @@ describe("a level B key stands behind a window", () => {
           )),
       ),
     );
-    expect(dialog()).toBeNull();
+    expect(keyButton(f.host, "verdict_success")).toBeNull();
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 
-  test("a key whose window is open cannot be sent after the read went stale", async () => {
+  test("a key cannot be sent after the read went stale", async () => {
     const f = await openStep({
       run: verdict(),
       limits: { docStaleMs: 300 },
     });
-    await wait(200);
-    await click(keyButton(f.host, "verdict_success"));
-    expect(confirmOf().disabled).toBe(false);
+    await waitFor(() => !keyButton(f.host, "verdict_success")!.disabled, {
+      label: "the key to be on",
+    });
     f.state.run = null; // the reads fail from now on
     await wait(600);
-    expect(dialog()).toBeNull();
+    // The card no longer offers keys it cannot vouch for: gone or off.
+    const stale = keyButton(f.host, "verdict_success");
+    expect(stale === null || stale.disabled).toBe(true);
+    if (stale) await click(stale);
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 
-  test("a refusal inside the window is shown in words", async () => {
+  test("a refusal is shown beside the keys in words", async () => {
     const f = await openStep({ run: verdict() });
     f.state.answer = (call) =>
       call.op === "key"
         ? refusal(429, "key_too_soon")
         : { ok: true, status: 202, data: {} };
     // The clock refreshes asynchronously; elapsed wall time alone does not
-    // prove that React has enabled the key and rendered the confirmation.
+    // prove that React has enabled the key.
     await waitFor(() => !keyButton(f.host, "verdict_success")!.disabled, {
       label: "the verdict key to be armed",
     });
     await click(keyButton(f.host, "verdict_success"));
-    const window = await waitFor(dialog, { label: "the key confirmation" });
-    await click(confirmOf());
     await waitFor(
       () =>
-        text($(window, "marvel0-autonomy-key-refused")).includes(
+        text($(f.host, "marvel0-autonomy-refused")).includes(
           E["marvel0.autonomy.err.key_too_soon"],
         ),
       { label: "the key refusal in words" },
@@ -535,8 +532,9 @@ describe("a level B key stands behind a window", () => {
       E["marvel0.autonomy.motion.arm_moves"],
     );
     await wait(200);
-    await click(keyButton(f.host, "verdict_discard"));
-    expect(text(dialog()!)).toContain(E["marvel0.autonomy.hazard.discard"]);
+    expect(text($(f.host, "marvel0-autonomy-press-verdict_discard"))).toContain(
+      E["marvel0.autonomy.hazard.discard"],
+    );
   });
 
   test("after a verdict the three keys are off with the backend's reason", async () => {

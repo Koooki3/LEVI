@@ -3,13 +3,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { click, setupDom, waitFor } from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import zh from "@/i18n/zh.json";
-import {
-  button,
-  doubleClick,
-  textFields,
-  tick,
-  tickAll,
-} from "./actions-helpers";
+import { button, doubleClick, tick } from "./actions-helpers";
+import { requiredAttest } from "../autonomy-logic";
 import {
   $,
   dialog,
@@ -41,12 +36,6 @@ const E = en as Record<string, string>;
 const Z = zh as Record<string, string>;
 const stop = (host: ParentNode) =>
   $(host, "marvel0-autonomy-stop") as HTMLButtonElement | null;
-const label = (id: string) => E[`marvel0.autonomy.key.${id}`];
-/** The Confirm button of the open key window (it carries the key's label). */
-const confirmOf = (id: string) =>
-  Array.from(dialog()!.querySelectorAll("button")).find((b) =>
-    text(b).startsWith(label(id)),
-  ) as HTMLButtonElement;
 async function pressKey(host: ParentNode, id: string) {
   await waitFor(() => !keyButton(host, id)!.disabled, {
     label: `key ${id} to be on`,
@@ -282,41 +271,46 @@ describe("the windows of the other keys", () => {
     expect(sent[0]).toMatchObject({
       action: "execute",
       confirm: "execute aeri-20261021-ext-r01",
+      attest: requiredAttest("execute"),
     });
     expect(sent[0].attest).toHaveLength(7);
   });
 
-  test("the long start confirmation after an unfinished policy switch: the plain one is off with the backend's reason; the other has its own ticks", async () => {
+  test("the long start confirmation after an unfinished policy switch: the plain one is off with the backend's reason; the other has its own statements", async () => {
     const f = await openStep({ run: runDoc("await_phrase_variant") });
     expect(keyButton(f.host, "execute")!.disabled).toBe(true);
     expect(text(keyButton(f.host, "execute")!.closest(".rg-akey"))).toContain(
       E["marvel0.autonomy.err.swap_unclean"],
     );
-    await pressKey(f.host, "execute_variant");
-    const d = dialog()!;
+    await waitFor(() => !keyButton(f.host, "execute_variant")!.disabled, {
+      label: "key execute_variant to be on",
+    });
     // The four items of the policy switch check, the five of the start, the two.
-    expect(d.querySelectorAll("input[type=checkbox]")).toHaveLength(11);
+    const states = text(
+      $(f.host, "marvel0-autonomy-press-execute_variant-states"),
+    );
+    expect(states.split("; ")).toHaveLength(11);
     for (const code of [
       "switch_units",
       "switch_ports",
       "switch_gpu",
       "switch_home",
     ])
-      expect(text(d)).toContain(E[`marvel0.autonomy.dcheck.${code}`]);
-    await tickAll(d);
-    await click(confirmOf("execute_variant"));
+      expect(states).toContain(E[`marvel0.autonomy.dcheck.${code}`]);
+    await click(keyButton(f.host, "execute_variant"));
     await tick(3, 10);
     expect(callsOf(f.state, "key")[0]).toMatchObject({
       action: "execute_variant",
       confirm: "execute aeri-20261021-ext-r01 after policy switch check",
+      attest: requiredAttest("execute_variant"),
     });
   });
 
-  test("a key of level B sends no phrase", async () => {
+  test("a key of level B sends no phrase and no statement", async () => {
     const f = await openStep({ run: runDoc("forward_running") });
     await pressKey(f.host, "verdict_success");
-    await click(confirmOf("verdict_success"));
     await tick(3, 10);
+    expect(dialog()).toBeNull();
     expect(callsOf(f.state, "key")[0]).not.toHaveProperty("confirm");
   });
 
@@ -750,29 +744,25 @@ describe("the dead and the stuck", () => {
     );
   });
 
-  test("stalled: the wrap-up is stuck, the forced end is a visible button (no fold); its window is a danger button, asks no phrase and sends the page's once", async () => {
+  test("stalled: the wrap-up is stuck, the forced end is a visible button (no fold); one press, asks no phrase and sends the page's once", async () => {
     const f = await openStep({ run: runDoc("stalled") });
     const fold = $(f.host, "marvel0-autonomy-end")!;
     expect(fold.closest("details")).toBeNull();
     expect(fold.tagName).not.toBe("DETAILS");
     const go = button(fold, E["marvel0.autonomy.end.button"])!;
     expect(go.disabled).toBe(false);
-    await click(go);
-    const d = dialog()!;
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    expect(text(d)).toContain(E["marvel0.autonomy.end.kills"]);
-    expect(textFields(d)).toHaveLength(0);
-    const confirm = Array.from(d.querySelectorAll("button")).find(
-      (b) => text(b) === E["marvel0.autonomy.end.button"],
-    )!;
-    expect(confirm.className).toContain("ds-btn--danger");
-    // The two checks of the stack's windows; Confirm waits for all of them.
-    expect(d.querySelectorAll("input[type=checkbox]")).toHaveLength(2);
-    expect(confirm.disabled).toBe(true);
-    await tickAll(d);
-    expect(confirm.disabled).toBe(false);
-    await doubleClick(confirm);
+    expect(go.className).not.toContain("ds-btn--danger ");
+    // The line beside it: what is killed, and the two statements of the press.
+    expect(text($(fold, "marvel0-autonomy-end-press"))).toContain(
+      E["marvel0.autonomy.end.kills"],
+    );
+    const states = text($(fold, "marvel0-autonomy-end-states"));
+    expect(states).toContain(E["marvel0.autonomy.end.button"]);
+    expect(states.split("; ")).toHaveLength(2);
+    expect(fold.querySelectorAll("input")).toHaveLength(0);
+    await doubleClick(go);
     await tick(3, 10);
+    expect(dialog()).toBeNull();
     expect(callsOf(f.state, "end")).toEqual([
       {
         request_id: expect.any(String),

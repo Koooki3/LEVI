@@ -6,10 +6,11 @@
 // far it is; a step the sequence never reached after a failure reads "not
 // reached". A failure says at which step and why, and that pressing the same
 // button again skips what is already done. Every button that is off says why in
-// the backend's words. The buttons only ask the caller to open a confirm
-// window; nothing here talks to the backend.
+// the backend's words. A button is one press (the caller sends the action; no
+// window, no tick boxes) with a line beside it that names it and says what the
+// press does; nothing here talks to the backend.
 import { Power, Rocket, X } from "lucide-react";
-import { Badge, Button } from "@/components/ds";
+import { Badge, Button, Switch } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { WordedText } from "./action-parts";
 import { wordOf } from "./ctl-text";
@@ -31,6 +32,7 @@ import {
   stopSummary,
 } from "./stack-sequence-logic";
 import { Reasons } from "./stack-controls";
+import { PressNote } from "./stack-press";
 import type { DialogKind } from "./stack-dialog-logic";
 import type { StackActions } from "./use-stack-actions";
 
@@ -75,11 +77,17 @@ function holdSay(code: string, wait: SequenceWait): Say {
 export function SequenceBlock({
   act,
   actions,
-  ask,
+  press,
+  pause,
+  onPause,
 }: {
   act: ActView;
   actions: StackActions;
-  ask: (want: DialogKind) => void;
+  press: (want: DialogKind) => void;
+  /** The whole stack's start pauses before B and before C (a choice, off by
+   * default; it is not a confirmation). */
+  pause: boolean;
+  onPause: (pause: boolean) => void;
 }) {
   const { t } = useLocale();
   const seq = act.sequence;
@@ -142,7 +150,7 @@ export function SequenceBlock({
           data-testid="marvel0-start-all"
           loading={actions.working === "sequence"}
           disabled={!canStartSequence(act) || idle}
-          onClick={() => ask({ kind: "sequence" })}
+          onClick={() => press({ kind: "sequence" })}
         >
           {t("marvel0.ctl.seq.button")}
         </Button>
@@ -153,7 +161,7 @@ export function SequenceBlock({
           data-testid="marvel0-stop-all"
           loading={actions.working === "sequence_stop"}
           disabled={!canStopAll || idle}
-          onClick={() => ask({ kind: "sequence_stop" })}
+          onClick={() => press({ kind: "sequence_stop" })}
         >
           {t("marvel0.ctl.seq.stop_button")}
         </Button>
@@ -170,6 +178,25 @@ export function SequenceBlock({
           </Button>
         )}
       </div>
+      <Switch
+        checked={pause}
+        onChange={(event) => onPause(event.target.checked)}
+        label={t("marvel0.ctl.dialog.sequence_pause")}
+        description={t("marvel0.ctl.dialog.sequence_pause_hint")}
+        data-testid="marvel0-sequence-pause"
+      />
+      <PressNote
+        want={{ kind: "sequence" }}
+        act={act}
+        label={t("marvel0.ctl.seq.button")}
+        testId="marvel0-press-sequence"
+      />
+      <PressNote
+        want={{ kind: "sequence_stop" }}
+        act={act}
+        label={t("marvel0.ctl.seq.stop_button")}
+        testId="marvel0-press-sequence_stop"
+      />
       {live && (
         <p className="rg-muted" data-testid="marvel0-sequence-cancel-note">
           {t(

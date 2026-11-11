@@ -145,7 +145,7 @@ describe("the chain's run node knows terminal D", () => {
       key: "marvel0.autonomy.chain.live",
     });
     expect(E["marvel0.autonomy.chain.live"]).toMatch(/holds the arm/);
-    expect(E["marvel0.autonomy.chain.live"]).toMatch(/stop and start windows/);
+    expect(E["marvel0.autonomy.chain.live"]).toMatch(/stop and start buttons/);
     const stuck = chainView(input({ aeri: fact("stalled") }));
     expect(stuck.focus).toMatchObject({ id: "run", kind: "problem" });
     expect(stuck.focus?.reason?.say).toEqual({

@@ -392,8 +392,8 @@ export function useAutonomyActions(
           "confirm_required",
           key.phrase ? { phrase: key.phrase } : {},
         );
-      // A key that has ticks goes with exactly the codes of its ticks, all of
-      // them: a window sends them from what the person ticked, and a request
+      // A key that has checks goes with exactly the codes of its checks, all of
+      // them: a press sends them all, and a request
       // built with fewer is a mistake of the page, never sent.
       if (!attestComplete(key.id, attest)) return refuse("attest_incomplete");
       const record: SentKey = {
@@ -508,7 +508,7 @@ export function useAutonomyActions(
 
   const end = useCallback(
     (phrase: string, attest?: readonly string[]) => {
-      // The forced end has its three ticks; a request without all of them is
+      // The forced end has its three statements; a request without all of them is
       // the page's own mistake and is not sent.
       if (!attestComplete("end", attest)) {
         fail("end", {

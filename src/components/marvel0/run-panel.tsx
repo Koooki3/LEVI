@@ -6,10 +6,13 @@
 // in a place that never moves, with the one e-stop line beside it; the one key
 // the state is waiting for (Start next episode, Success, Failure, Discard),
 // all of equal weight and headed "moves the arm home"; a folded "Exit and go
-// home (blind)" that opens its own confirm window; and, apart from HOLD at the
-// foot of the card, how the run ends: End at the gate, or End run (a danger
-// outline, confirm window) for a client that is starting, frozen or lost. No
-// phrase is typed anywhere on the card: the page sends the fixed one.
+// home (blind)"; and, apart from HOLD at the foot of the card, how the run
+// ends: End at the gate, or End run (a danger outline) for a client that is
+// starting, frozen or lost. Exit and go home, End run and the instruction
+// change are one press each (owner decision 2026-11-11): no window, no tick
+// boxes and no phrase typed; the page sends the fixed phrase (and, for the
+// change, the three statements) with the press, a line beside the button says
+// what the press does, and the backend still checks all of it.
 //
 // There is no `s` and no `p` anywhere here: at the client's start gate they
 // run another task. A key is an action of run-logic.ts; the card never sends
@@ -17,8 +20,8 @@
 //
 // At the start gate the next episode's instruction can also be spoken: a voice
 // card (GateVoice) joins the field and does one thing, fill it. It never presses
-// the change button, ticks the confirm window, or starts or enters anything.
-import { useEffect, useState } from "react";
+// the change button or starts or enters anything.
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   CircleStop,
@@ -37,7 +40,7 @@ import { Badge, Button, Card, Field, Input, Progress } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { Notice } from "./notice";
 import { RefusedBlock, WordedText } from "./action-parts";
-import { ConfirmRefusal, ConfirmWindow } from "./confirm-window";
+import { ConfirmRefusal } from "./confirm-refusal";
 import { wordOf } from "./ctl-text";
 import { COMMAND_ANCHOR, nodeAnchor } from "./chain-logic";
 import { goTo } from "./chain-strip";
@@ -61,7 +64,8 @@ import {
 } from "./run-logic";
 import type { RunPoll } from "./use-run-poll";
 import { RUN_FRESH_MS } from "./use-run-poll";
-import type { RunActions } from "./use-run-actions";
+import type { Ack, RunActions } from "./use-run-actions";
+import { PRESS_STATES } from "./run-start";
 import { commandFormFromRun } from "./command-logic";
 import { speechApi, type SpeechApi } from "./speech-api";
 import { SpeechPanel } from "./speech-panel";
@@ -76,7 +80,7 @@ export type EpisodeChangeStatus =
 /** The three things only a person can check before a client starts; the
  * statements one press of Start makes (run-start.tsx), ticked here. */
 export const CHANGE_ACKS = ["estop", "scene_reset", "area_clear"] as const;
-export type ChangeAttest = Record<(typeof CHANGE_ACKS)[number], boolean>;
+export type ChangeAttest = Ack;
 /** While the old client is being ended or the new one started, Enter stays
  * off; after a refusal or an unknown end it is the person's again. */
 const CHANGE_IN_FLIGHT = new Set(["ending", "waiting", "restarting"]);
@@ -249,132 +253,46 @@ function ArmedActions({
   );
 }
 
-/** The two checks of the blind exit: it moves the arm with no limit check, so
- * the person ticks that a hand is on the physical e-stop and the area is clear.
- * Ticks are not typing; they only switch Confirm on (the run's key request
- * carries the fixed phrase and no tick). */
-const EXIT_ACKS = ["estop", "area_clear"] as const;
-
 function ExitHome({ view, actions }: { view: RunView; actions: RunActions }) {
   const { t } = useLocale();
-  const [asking, setAsking] = useState(false);
   const phrase = runPhrase(view, "exit_home");
   const action = view.actions.exit_home;
   const refused = actions.refused?.key === "exit_home" ? actions.refused : null;
-  // The window never waits for the next "running" to pop up unasked.
-  useEffect(() => {
-    if (view.state !== "running" && asking) setAsking(false);
-  }, [view.state, asking]);
   if (view.state !== "running") return null;
   return (
-    <>
-      <details
-        className="rg-details rg-run__exit"
-        data-testid="marvel0-run-exit"
+    <details className="rg-details rg-run__exit" data-testid="marvel0-run-exit">
+      <summary>{t("marvel0.run.exit_home.summary")}</summary>
+      <p className="rg-muted">{t("marvel0.run.exit_home.hint")}</p>
+      <Button
+        variant="secondary"
+        className="rg-btn--danger-outline"
+        icon={Home}
+        loading={actions.working === "exit_home"}
+        disabled={!action.allowed || actions.working !== null}
+        onClick={() => {
+          actions.clear();
+          void actions.press("exit_home", phrase);
+        }}
       >
-        <summary>{t("marvel0.run.exit_home.summary")}</summary>
-        <p className="rg-muted">{t("marvel0.run.exit_home.hint")}</p>
-        <Button
-          variant="secondary"
-          className="rg-btn--danger-outline"
-          icon={Home}
-          loading={actions.working === "exit_home"}
-          disabled={!action.allowed || actions.working !== null}
-          onClick={() => {
-            actions.clear();
-            setAsking(true);
-          }}
+        {t(ACTION_KEY.exit_home)}
+      </Button>
+      <p className="rg-warn" data-testid="marvel0-run-exit-means">
+        {t("marvel0.run.exit_home.means")} {t("marvel0.run.blind_home")}
+      </p>
+      {!action.allowed && action.whyNot && (
+        <p className="rg-block">
+          <WordedText worded={action.whyNot} />
+        </p>
+      )}
+      {refused && (
+        <ConfirmRefusal
+          failure={refused.failure}
+          testId="marvel0-run-exit-refused"
         >
-          {t(ACTION_KEY.exit_home)}
-        </Button>
-        {!action.allowed && action.whyNot && (
-          <p className="rg-block">
-            <WordedText worded={action.whyNot} />
-          </p>
-        )}
-      </details>
-      <ConfirmWindow
-        open={asking}
-        testId="marvel0-run-exit-dialog"
-        title={t("marvel0.run.exit_home.summary")}
-        intro={t("marvel0.run.exit_home.hint")}
-        estop={t("marvel0.run.start.estop")}
-        hazards={[t("marvel0.run.blind_home")]}
-        notes={[t("marvel0.stack.gates_scope")]}
-        attest={EXIT_ACKS.map((name) => ({
-          code: name,
-          label: wordOf(t, "marvel0.run.ack.", name),
-        }))}
-        confirmLabel={t(ACTION_KEY.exit_home)}
-        confirmIcon={Home}
-        danger
-        ready={action.allowed && actions.working === null}
-        working={actions.working === "exit_home"}
-        refused={
-          refused ? (
-            <ConfirmRefusal
-              failure={refused.failure}
-              testId="marvel0-run-exit-refused"
-            >
-              <WordedText worded={refused.worded} />
-            </ConfirmRefusal>
-          ) : null
-        }
-        onCancel={() => setAsking(false)}
-        onConfirm={() =>
-          actions.press("exit_home", phrase).then((ok) => {
-            if (ok) setAsking(false);
-          })
-        }
-      />
-    </>
-  );
-}
-
-function EndDialog({
-  open,
-  view,
-  actions,
-  onClose,
-}: {
-  open: boolean;
-  view: RunView;
-  actions: RunActions;
-  onClose: () => void;
-}) {
-  const { t } = useLocale();
-  const phrase = runPhrase(view, "end");
-  const refused = actions.refused?.key === "end" ? actions.refused : null;
-  return (
-    <ConfirmWindow
-      open={open}
-      testId="marvel0-run-end-dialog"
-      title={t("marvel0.run.end.title")}
-      intro={t("marvel0.run.end.intro")}
-      hazards={[t("marvel0.run.end.kills")]}
-      notes={[t("marvel0.stack.gates_scope")]}
-      confirmLabel={t(ACTION_KEY.end)}
-      confirmIcon={CircleStop}
-      danger
-      ready={actions.working === null && view.actions.end.allowed}
-      working={actions.working === "end"}
-      refused={
-        refused ? (
-          <ConfirmRefusal
-            failure={refused.failure}
-            testId="marvel0-run-end-refused"
-          >
-            <WordedText worded={refused.worded} />
-          </ConfirmRefusal>
-        ) : null
-      }
-      onCancel={onClose}
-      onConfirm={() =>
-        actions.end(phrase).then((ok) => {
-          if (ok) onClose();
-        })
-      }
-    />
+          <WordedText worded={refused.worded} />
+        </ConfirmRefusal>
+      )}
+    </details>
   );
 }
 
@@ -441,12 +359,13 @@ export function RunPanel({
   speech?: GateSpeech;
 }) {
   const { t } = useLocale();
-  // The End window is bound to the run it was opened for: End (SIGKILL)
-  // carries no run id, so a window left open across a run that ended and one
-  // that started must never confirm against the new one.
-  const [ending, setEnding] = useState<string | null | false>(false);
-  const [changeOpen, setChangeOpen] = useState(false);
   const [nextPrompt, setNextPrompt] = useState("");
+  const changePressed = useRef(false);
+  // A new instruction (typed, or filled by the voice card) makes the press
+  // available again.
+  useEffect(() => {
+    if (nextPrompt !== "") changePressed.current = false;
+  }, [nextPrompt]);
   const view = poll.value;
   const state = view?.state ?? null;
   // The field belongs to one run: a new client starts with it empty.
@@ -457,18 +376,7 @@ export function RunPanel({
   if (runId !== null && promptRun !== runId) {
     setPromptRun(runId);
     setNextPrompt("");
-    setChangeOpen(false);
   }
-  const endAllowed = view?.actions.end.allowed === true;
-  // The window closes, and does not come back by itself, when the run it was
-  // opened for is gone or End is no longer offered.
-  useEffect(() => {
-    if (
-      ending !== false &&
-      (!endAllowed || (view?.run?.runId ?? null) !== ending)
-    )
-      setEnding(false);
-  }, [ending, endAllowed, view?.run?.runId]);
   const currentPrompt =
     typeof view?.run?.form?.prompt === "string" ? view.run.form.prompt : null;
   // The instruction a sentence is checked against belongs to the running
@@ -489,18 +397,19 @@ export function RunPanel({
     view.actions.end_at_gate.allowed &&
     actions.working === null &&
     episodeChange.state === "idle";
-  // The instruction-change window follows the state it was opened in: it does
-  // not wait for the next "at_gate" to open again unasked.
-  useEffect(() => {
-    if (changeOpen && !canChange) setChangeOpen(false);
-  }, [changeOpen, canChange]);
   // HOLD goes by the last state seen, however old: a client that was running
   // when the answers stop is the case in which it matters most.
   const holdOn = holdEnabled(poll.lastSeen);
   const frozen = state === "held";
   const bar = view ? stepBar(view.episode) : null;
+  // End and Exit and go home show their refusal beside their own button.
   const refusedHere =
-    actions.refused && actions.refused.key !== "end" ? actions.refused : null;
+    actions.refused &&
+    actions.refused.key !== "end" &&
+    actions.refused.key !== "exit_home"
+      ? actions.refused
+      : null;
+  const endRefused = actions.refused?.key === "end" ? actions.refused : null;
   const notices = (view?.notices ?? []).filter(
     (code) => !SAID_ELSEWHERE.has(code),
   );
@@ -511,13 +420,27 @@ export function RunPanel({
         variant="secondary"
         className="rg-btn--danger-outline"
         icon={CircleStop}
-        onClick={() => setEnding(view?.run?.runId ?? null)}
+        loading={actions.working === "end"}
+        disabled={actions.working !== null}
+        onClick={() => {
+          actions.clear();
+          if (view) void actions.end(runPhrase(view, "end"));
+        }}
       >
         {t(ACTION_KEY.end)}
       </Button>
-      <span className="rg-muted">
-        {t(frozen ? "marvel0.run.end_hint" : "marvel0.run.end_hint_live")}
+      <span className="rg-muted" data-testid="marvel0-run-end-means">
+        {t(frozen ? "marvel0.run.end_hint" : "marvel0.run.end_hint_live")}{" "}
+        {t("marvel0.run.end.kills")}
       </span>
+      {endRefused && (
+        <ConfirmRefusal
+          failure={endRefused.failure}
+          testId="marvel0-run-end-refused"
+        >
+          <WordedText worded={endRefused.worded} />
+        </ConfirmRefusal>
+      )}
     </>
   );
   const endRun = (
@@ -763,7 +686,15 @@ export function RunPanel({
                     variant="primary"
                     icon={RefreshCw}
                     disabled={!canChange}
-                    onClick={() => setChangeOpen(true)}
+                    onClick={() => {
+                      // A second press before the card has moved on sends
+                      // nothing: the press is spent until the field is typed in.
+                      if (changePressed.current) return;
+                      changePressed.current = true;
+                      const attest: ChangeAttest = { ...PRESS_STATES };
+                      setNextPrompt("");
+                      onChangeInstruction(wanted, attest);
+                    }}
                     data-testid="marvel0-episode-change-open"
                   >
                     {t("marvel0.episodeChange.restart")}
@@ -773,64 +704,23 @@ export function RunPanel({
                   </Button>
                 </div>
               )}
+              {changing && (
+                <p
+                  className="rg-warn"
+                  data-testid="marvel0-episode-change-means"
+                >
+                  {t("marvel0.episodeChange.means")}{" "}
+                  {t("marvel0.episodeChange.explanation")}{" "}
+                  {t("marvel0.run.start.estop")}{" "}
+                  {t("marvel0.run.start.first_enter")}
+                </p>
+              )}
               {changing &&
                 (!view.run?.runId || !commandFormFromRun(view.run.form)) && (
                   <p className="rg-warn" role="status">
                     {t("marvel0.episodeChange.formUnavailable")}
                   </p>
                 )}
-              <ConfirmWindow
-                open={changeOpen && canChange}
-                testId="marvel0-episode-change-dialog"
-                title={t("marvel0.episodeChange.restart")}
-                intro={t("marvel0.episodeChange.explanation")}
-                facts={
-                  <dl className="rg-facts">
-                    <div className="rg-fact">
-                      <dt>{t("marvel0.deploy.fact.model")}</dt>
-                      <dd>
-                        <code>{String(view.run?.form?.model_id ?? "")}</code>
-                      </dd>
-                    </div>
-                    <div className="rg-fact">
-                      <dt>{t("marvel0.cmd.field.group")}</dt>
-                      <dd>
-                        <code>
-                          {String(view.run?.form?.rollout_group ?? "")}
-                        </code>
-                      </dd>
-                    </div>
-                    <div className="rg-fact">
-                      <dt>{t("marvel0.episodeChange.from")}</dt>
-                      <dd>{currentPrompt ?? ""}</dd>
-                    </div>
-                    <div className="rg-fact">
-                      <dt>{t("marvel0.episodeChange.to")}</dt>
-                      <dd data-testid="marvel0-episode-change-to">{wanted}</dd>
-                    </div>
-                  </dl>
-                }
-                estop={t("marvel0.run.start.estop")}
-                hazards={[t("marvel0.run.start.first_enter")]}
-                notes={[t("marvel0.stack.gates_scope")]}
-                attest={CHANGE_ACKS.map((name) => ({
-                  code: name,
-                  label: wordOf(t, "marvel0.run.ack.", name),
-                }))}
-                confirmLabel={t("marvel0.episodeChange.go")}
-                confirmIcon={RefreshCw}
-                ready={canChange}
-                onCancel={() => setChangeOpen(false)}
-                onConfirm={(ticked) => {
-                  setChangeOpen(false);
-                  setNextPrompt("");
-                  onChangeInstruction(wanted, {
-                    estop: ticked.estop === true,
-                    scene_reset: ticked.scene_reset === true,
-                    area_clear: ticked.area_clear === true,
-                  });
-                }}
-              />
             </>
           ) : (
             <p
@@ -894,18 +784,6 @@ export function RunPanel({
             ))}
           </ul>
         </details>
-      )}
-      {view && (
-        <EndDialog
-          open={
-            ending !== false &&
-            endAllowed &&
-            (view.run?.runId ?? null) === ending
-          }
-          view={view}
-          actions={actions}
-          onClose={() => setEnding(false)}
-        />
       )}
     </Card>
   );

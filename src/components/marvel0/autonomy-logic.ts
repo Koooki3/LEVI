@@ -356,7 +356,7 @@ export function groupBySlot(keys: KeyView[]): {
 
 /** The prompt each key answers (the kinds of `state.prompt.kind`; design
  * section 4.1). The backend offers a key only for its own prompt; the page
- * checks it again at the moment of the click, so that a window opened for one
+ * checks it again at the moment of the click, so that a press made on one
  * prompt can never send its key to another one. */
 export const KEY_PROMPTS: Record<KeyId, readonly string[]> = {
   execute: ["phrase"],
@@ -403,19 +403,19 @@ export function keyFitsPrompt(run: RunView, id: KeyId): boolean {
   return prompt !== null && KEY_PROMPTS[id].includes(prompt.kind);
 }
 
-/** The checks that stand in front of a level C key, as separate ticks. */
+/** The checks one press of a level C key states, one statement each. */
 export interface KeyCheck {
-  /** The tick's code (only the page's own; none of them is sent). */
+  /** The check's code (only the page's own; none of them is sent). */
   code: string;
   /** Where the sentence comes from: the terminal's own prompt text, or one of
-   * the checks every window of the arm stack asks. */
+   * the checks of the arm stack. */
   from: "terminal" | "window";
   /** The catalogue key of the sentence. */
   label: string;
 }
 
 /** What terminal D itself asks a person to check before it takes the phrase,
- * one tick per thing it names (the profile's `console_text`; a test reads the
+ * one statement per thing it names (the profile's `console_text`; a test reads the
  * words of the profile and fails when one of these is no longer in them).
  *
  * `run_confirm_warning` (printed before every start): "Confirm the reviewed
@@ -430,9 +430,9 @@ export const TERMINAL_CHECKS = {
   switch: ["switch_units", "switch_ports", "switch_gpu", "switch_home"],
   /** `sub_release` (printed at every release prompt): "Round {n}/{total}: when
    * the scene is ready press Enter to release this round's forward subtask
-   * loop". D asks for one thing, the scene, so there is one tick; its words
+   * loop". D asks for one thing, the scene, so there is one statement; its words
    * also name the area and the e-stop because that is what a ready scene is
-   * (review N5: the release window had a delay and no check at all). */
+   * (review N5: the release key had a delay and no check at all). */
   release: ["scene_ready"],
 } as const;
 
@@ -453,7 +453,7 @@ const windowCheck = (code: string): KeyCheck => ({
   label: `marvel0.ctl.attest.${code}`,
 });
 
-/** The ticks of the window of a key: none for the keys below level C (they have
+/** The checks a key's press states: none for the keys below level C (they have
  * their own sentences and the delay) except the release of a round, which has
  * the one thing D itself asks there (the scene is ready); and for each level C
  * key everything the terminal asks, in the order it asks it, then the two
@@ -472,21 +472,10 @@ export function keyChecks(id: KeyId | "end"): KeyCheck[] {
   return [...terminal.map(terminalCheck), ...WINDOW_CHECKS.map(windowCheck)];
 }
 
-/** The codes of the ticks a key's window requires, in order: what the backend
- * is sent as `attest` (empty for a key with no ticks). */
+/** The codes of the checks a key's press states, in order: what the backend
+ * is sent as `attest` (empty for a key with no checks). */
 export const requiredAttest = (id: KeyId | "end"): string[] =>
   keyChecks(id).map((check) => check.code);
-
-/** The `attest` of a key or end request from the ticks a window had set: all of
- * the key's required codes, in order, or null when one is missing. Never a
- * partial list. */
-export function attestOf(
-  id: KeyId | "end",
-  ticked: Record<string, boolean>,
-): string[] | null {
-  const required = requiredAttest(id);
-  return required.every((code) => ticked[code] === true) ? required : null;
-}
 
 /** Whether `given` is exactly the key's required codes (the second layer of
  * `pressKey` and `end`: a request is never built with fewer). */
@@ -504,8 +493,8 @@ export const attestComplete = (
 /** The lines D printed above the prompt it waits on, verbatim: its screen's
  * last lines, trailing blanks dropped. The document has no field for the
  * reviewed summary or for the logs of an earlier policy switch that did not end
- * cleanly (D prints both just above the phrase prompt), so a window that asks
- * for the phrase quotes the screen itself instead of picking lines out of it
+ * cleanly (D prints both just above the phrase prompt), so the card quotes the screen itself above the keys that ask
+ * for the phrase instead of picking lines out of it
  * (review N5). */
 export const CONTEXT_LINES = 30;
 export function promptContext(run: RunView, max = CONTEXT_LINES): string[] {
@@ -643,8 +632,8 @@ export function keyVM(run: RunView, key: KeyView, ctx: KeyCtx): KeyVM {
   // End are not keys; a key that moves nothing is left to the backend.
   if (!run.enabled && key.motion !== "none") return off(local("switched_off"));
   // The backend offers a key for its own prompt only; a document that offers
-  // one for another prompt than the one D shows is not trusted (a window open
-  // for one prompt must never send its key to the next).
+  // one for another prompt than the one D shows is not trusted (a press made
+  // on one prompt must never send its key to the next).
   if (!keyFitsPrompt(run, key.id)) return off(local("prompt_mismatch"));
   // The takeover's keys: only a code version that has the takeover, and the
   // hand-back only on a holding fact (the backend refuses it otherwise; this is

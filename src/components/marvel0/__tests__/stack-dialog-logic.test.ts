@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import en from "@/i18n/en.json";
 import { actView } from "../stack-act-logic";
-import {
-  attestBody,
-  dialogReady,
-  dialogSpec,
-  overrideReady,
-} from "../stack-dialog-logic";
+import { attestBody, dialogSpec } from "../stack-dialog-logic";
 import { stackView } from "../stack-status-logic";
 import { stackDoc } from "./ctl-fixtures";
 
@@ -14,7 +9,7 @@ const KNOWN = new Set(Object.keys(en));
 const act = (name: string) =>
   actView(stackDoc(name), KNOWN, stackView(stackDoc(name), KNOWN));
 
-describe("what each confirmation asks", () => {
+describe("what each press says and sends", () => {
   test("starting A: the e-stop sentence, the hazard, the two checks of the person, the phrase the page sends", () => {
     const spec = dialogSpec(
       { kind: "start", comp: "A" },
@@ -31,8 +26,7 @@ describe("what each confirmation asks", () => {
     ]);
     expect(spec.attest.map((a) => a.code)).toEqual(["desk_done", "estop_hand"]);
     expect(spec.phrase).toBe("start arm stack");
-    expect(spec.danger).toBe(false);
-    // Nothing is typed: the only text a person types is an override.
+    // Nothing is typed: the override is the Force stop button's.
     expect(spec).not.toHaveProperty("typed");
     expect(spec.override).toBeNull();
   });
@@ -104,7 +98,6 @@ describe("what each confirmation asks", () => {
   test("stopping C says the arm stays under impedance control; with a client it asks for the override phrase at once", () => {
     const plain = dialogSpec({ kind: "stop", comp: "C" }, act("c_ready"));
     expect(plain.hazards).toEqual([{ key: "marvel0.ctl.hazard.stop_C" }]);
-    expect(plain.danger).toBe(true);
     expect(plain.override).toEqual({
       phrase: "stop robot server with client connected",
       now: false,
@@ -122,7 +115,7 @@ describe("what each confirmation asks", () => {
     ).toBeNull();
   });
 
-  test("the gripper test is a tick and a click: the phrase is sent by the page, not typed", () => {
+  test("the gripper test is one press: the phrase and the statement are sent by the page, not typed", () => {
     const spec = dialogSpec(
       { kind: "gripper", action: "open" },
       act("b_ready"),
@@ -135,19 +128,19 @@ describe("what each confirmation asks", () => {
     ).toBe("gripper close");
   });
 
-  test("the marker: a click to set, adopt or release it; releasing is the danger button", () => {
+  test("the marker: one press to set, adopt or release it, each with its own phrase", () => {
     expect(
       dialogSpec({ kind: "marker", op: "touch" }, act("idle")),
-    ).toMatchObject({ phrase: "set marker", danger: false });
+    ).toMatchObject({ phrase: "set marker" });
     expect(
       dialogSpec({ kind: "marker", op: "adopt" }, act("idle")),
-    ).toMatchObject({ phrase: "adopt marker", danger: false });
+    ).toMatchObject({ phrase: "adopt marker" });
     expect(
       dialogSpec({ kind: "marker", op: "release" }, act("idle")),
-    ).toMatchObject({ phrase: "clear marker", danger: true });
+    ).toMatchObject({ phrase: "clear marker" });
   });
 
-  test("the whole stack's start carries every hazard line and every check of the single starts of A, B and C, once, and offers the pause", () => {
+  test("the whole stack's start carries every hazard line and every check of the single starts of A, B and C, once, and sends every statement", () => {
     const idle = act("idle");
     const spec = dialogSpec({ kind: "sequence" }, idle);
     const single = (["A", "B", "C"] as const).map((comp) =>
@@ -182,34 +175,13 @@ describe("what each confirmation asks", () => {
     );
     expect(spec.estop).toBe(true);
     expect(spec.phrase).toBe("start arm stack");
-    expect(spec.danger).toBe(false);
-    // The pause is a choice of this window alone.
-    expect(spec.pauseOption).toBe(true);
-    for (const other of [
-      ...single,
-      dialogSpec({ kind: "sequence_stop" }, idle),
-      dialogSpec({ kind: "marker", op: "touch" }, idle),
-      dialogSpec({ kind: "gripper", action: "open" }, idle),
-    ])
-      expect(other.pauseOption).toBe(false);
-    // Every check is needed before Confirm is on; the pause is not one.
-    expect(dialogReady(spec, {}, "", false)).toBe(false);
-    expect(
-      dialogReady(
-        spec,
-        { desk_done: true, estop_hand: true, hands_clear: true },
-        "",
-        false,
-      ),
-    ).toBe(false);
-    const all = attestBody(spec);
-    expect(all).toEqual({
+    // The one press states every check, all true; the pause is not one.
+    expect(attestBody(spec)).toEqual({
       desk_done: true,
       estop_hand: true,
       hands_clear: true,
       no_client: true,
     });
-    expect(dialogReady(spec, all, "", false)).toBe(true);
   });
 
   test("the stop of the whole stack: C, then A, then B; the arm stays held until A stops; no ticks, no override", () => {
@@ -220,10 +192,8 @@ describe("what each confirmation asks", () => {
       "marvel0.ctl.hazard.stop_all_client",
     ]);
     expect(spec.estop).toBe(true);
-    expect(spec.danger).toBe(true);
     expect(spec.attest).toEqual([]);
     expect(spec.override).toBeNull();
-    expect(spec.confirmKey).toBe("marvel0.ctl.btn.stop_all");
     // The page's phrase is the backend's when it names one, else a constant.
     expect(spec.phrase).toBe("stop whole stack");
     const named = actView(
@@ -238,55 +208,23 @@ describe("what each confirmation asks", () => {
   });
 });
 
-describe("when the confirm button is on", () => {
+describe("what a press sends", () => {
   const spec = dialogSpec(
     { kind: "start", comp: "A" },
     act("ready_to_start_a"),
   );
-  const ticked = { desk_done: true, estop_hand: true };
 
-  test("only with every check ticked; there is no phrase to type", () => {
-    expect(dialogReady(spec, ticked, "", false)).toBe(true);
-    expect(dialogReady(spec, { desk_done: true }, "", false)).toBe(false);
-    expect(
-      dialogReady(spec, { desk_done: true, estop_hand: false }, "", false),
-    ).toBe(false);
-    expect(dialogReady(spec, {}, "", false)).toBe(false);
-  });
-
-  test("a window without checks is on at once", () => {
-    const m = dialogSpec({ kind: "start", comp: "M" }, act("idle"));
-    expect(dialogReady(m, {}, "", false)).toBe(true);
-    const stopAll = dialogSpec({ kind: "sequence_stop" }, act("c_ready"));
-    expect(dialogReady(stopAll, {}, "", false)).toBe(true);
-  });
-
-  test("the gripper test needs only its tick", () => {
-    const grip = dialogSpec(
-      { kind: "gripper", action: "open" },
-      act("b_ready"),
-    );
-    expect(dialogReady(grip, {}, "", false)).toBe(false);
-    expect(dialogReady(grip, { hands_clear: true }, "", false)).toBe(true);
-  });
-
-  test("with a client on C the override phrase is the one text typed, exactly (spaces at the ends do not count)", () => {
+  test("the Force stop of C sends the override phrase the backend names, only while it is offered", () => {
     const stop = dialogSpec(
       { kind: "stop", comp: "C" },
       act("c_ready_with_client"),
     );
-    const phrase = "stop robot server with client connected";
-    expect(dialogReady(stop, {}, "", true)).toBe(false);
-    expect(dialogReady(stop, {}, phrase, true)).toBe(true);
-    expect(dialogReady(stop, {}, ` ${phrase} `, true)).toBe(true);
-    expect(dialogReady(stop, {}, `${phrase}!`, true)).toBe(false);
-    expect(dialogReady(stop, {}, phrase.toUpperCase(), true)).toBe(false);
-    expect(overrideReady(stop, "", true)).toBe(false);
-    // Not asked (no client, nothing refused): nothing to type.
+    expect(stop.override).toEqual({
+      phrase: "stop robot server with client connected",
+      now: true,
+    });
     const plain = dialogSpec({ kind: "stop", comp: "C" }, act("c_ready"));
-    expect(overrideReady(plain, "", false)).toBe(true);
-    // Asked after the backend refused for a client.
-    expect(overrideReady(plain, "", true)).toBe(false);
+    expect(plain.override?.now).toBe(false);
   });
 
   test("the request carries every check of the spec as true, and nothing else", () => {

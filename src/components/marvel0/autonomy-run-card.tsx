@@ -15,18 +15,18 @@
 // that sentence above both cards, always shown). The labels s, f and d are the
 // person's: the page never labels, and the way to the run's own page (which
 // shows the vision model's judgements) is given only after the run ended.
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { CircleStop, ExternalLink, RefreshCw, Square } from "lucide-react";
 import { Badge, Button, Card } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { ago } from "@/components/pool/pool-progress";
 import { RefusedBlock, WordedText } from "./action-parts";
-import { ConfirmRefusal, ConfirmWindow } from "./confirm-window";
+import { ConfirmRefusal } from "./confirm-refusal";
 import { wordOf } from "./ctl-text";
 import { LiveAge } from "./live-age";
 import { Notice } from "./notice";
 import { sayText } from "./marvel0-say";
-import { KeyConfirm, KeysBlock, useKeyPress } from "./autonomy-keys";
+import { KeysBlock, useKeyPress } from "./autonomy-keys";
 import { KEY_IDS, type KeyId, type RunView } from "./autonomy-doc";
 import { AutonomyOverview } from "./autonomy-overview";
 import { MacroStatus, useMacro } from "./use-macro";
@@ -34,7 +34,6 @@ import {
   LIMITS,
   RUN_FRESH_MS,
   STATE_TONE,
-  attestOf,
   exitKind,
   hasRun,
   isLive,
@@ -43,6 +42,7 @@ import {
   mayMove,
   modeKey,
   promptLine,
+  requiredAttest,
   runPageHref,
   stateHintKey,
   stateKey,
@@ -299,84 +299,63 @@ function EndForced({
   actions: AutonomyActions;
 }) {
   const { t } = useLocale();
-  const [asking, setAsking] = useState(false);
   const refused = actions.refused?.key === "end" ? actions.refused : null;
   if (!run.d.alive) return null;
+  const checks = keyChecks("end").map((check) => t(check.label));
   return (
-    <>
-      <section
-        className="rg-aend"
-        data-testid="marvel0-autonomy-end"
-        aria-labelledby="marvel0-autonomy-end-title"
+    <section
+      className="rg-aend"
+      data-testid="marvel0-autonomy-end"
+      aria-labelledby="marvel0-autonomy-end-title"
+    >
+      <h4 id="marvel0-autonomy-end-title" className="rg-marker__title">
+        {t("marvel0.autonomy.end.summary")}
+      </h4>
+      <p className="rg-muted">{t("marvel0.autonomy.end.hint")}</p>
+      <Button
+        variant="secondary"
+        className="rg-btn--danger-outline"
+        icon={CircleStop}
+        loading={actions.working === "end"}
+        disabled={!run.end.allowed || actions.working !== null}
+        onClick={() => {
+          actions.clear();
+          void actions.end(run.end.phrase, requiredAttest("end"));
+        }}
+        data-testid="marvel0-autonomy-end-button"
       >
-        <h4 id="marvel0-autonomy-end-title" className="rg-marker__title">
-          {t("marvel0.autonomy.end.summary")}
-        </h4>
-        <p className="rg-muted">{t("marvel0.autonomy.end.hint")}</p>
-        <Button
-          variant="secondary"
-          className="rg-btn--danger-outline"
-          icon={CircleStop}
-          disabled={!run.end.allowed || actions.working !== null}
-          onClick={() => {
-            actions.clear();
-            setAsking(true);
-          }}
-          data-testid="marvel0-autonomy-end-button"
-        >
-          {t("marvel0.autonomy.end.button")}
-        </Button>
-        {!run.end.allowed && (
-          // A disabled button always says why: the backend's reason, else the
-          // page's own sentence (never an empty "disabled").
-          <p className="rg-block" data-testid="marvel0-autonomy-end-why">
-            {run.end.whyNot ? (
-              <WordedText worded={run.end.whyNot} />
-            ) : (
-              t("marvel0.autonomy.end.not_yet")
-            )}
+        {t("marvel0.autonomy.end.button")}
+      </Button>
+      <div className="rg-presswarn" data-testid="marvel0-autonomy-end-press">
+        <p className="rg-warn">{t("marvel0.autonomy.end.kills")}</p>
+        {checks.length > 0 && (
+          <p className="rg-warn" data-testid="marvel0-autonomy-end-states">
+            {t("marvel0.ctl.press.states")
+              .replace("{button}", t("marvel0.autonomy.end.button"))
+              .replace("{checks}", checks.join("; "))}
           </p>
         )}
-      </section>
-      <ConfirmWindow
-        open={asking}
-        testId="marvel0-autonomy-end-dialog"
-        title={t("marvel0.autonomy.end.title")}
-        intro={t("marvel0.autonomy.end.intro")}
-        hazards={[t("marvel0.autonomy.end.kills")]}
-        notes={[
-          t("marvel0.autonomy.gates_scope"),
-          t("marvel0.autonomy.confirm.checks_window"),
-        ]}
-        attest={keyChecks("end").map((check) => ({
-          code: check.code,
-          label: t(check.label),
-        }))}
-        confirmLabel={t("marvel0.autonomy.end.button")}
-        confirmIcon={CircleStop}
-        danger
-        ready={run.end.allowed && actions.working === null}
-        working={actions.working === "end"}
-        refused={
-          refused ? (
-            <ConfirmRefusal
-              failure={refused.failure}
-              testId="marvel0-autonomy-end-refused"
-            >
-              <WordedText worded={refused.worded} />
-            </ConfirmRefusal>
-          ) : null
-        }
-        onCancel={() => setAsking(false)}
-        onConfirm={(ticked) =>
-          actions
-            .end(run.end.phrase, attestOf("end", ticked) ?? undefined)
-            .then((ok) => {
-              if (ok) setAsking(false);
-            })
-        }
-      />
-    </>
+      </div>
+      {!run.end.allowed && (
+        // A disabled button always says why: the backend's reason, else the
+        // page's own sentence (never an empty "disabled").
+        <p className="rg-block" data-testid="marvel0-autonomy-end-why">
+          {run.end.whyNot ? (
+            <WordedText worded={run.end.whyNot} />
+          ) : (
+            t("marvel0.autonomy.end.not_yet")
+          )}
+        </p>
+      )}
+      {refused && (
+        <ConfirmRefusal
+          failure={refused.failure}
+          testId="marvel0-autonomy-end-refused"
+        >
+          <WordedText worded={refused.worded} />
+        </ConfirmRefusal>
+      )}
+    </section>
   );
 }
 
@@ -750,16 +729,7 @@ export function AutonomyRunCard({
     };
     return visibleKeys(run).map((key) => keyVM(run, key, ctx));
   }, [run, now, docAt, fresh, arming, lastKeyAt, sent, working, limits]);
-  const macro = useMacro({
-    run,
-    vms,
-    actions,
-    limits,
-    asking: press.asking !== null,
-  });
-  const asked = press.asking
-    ? (vms.find((vm) => vm.key.id === press.asking!.id) ?? null)
-    : null;
+  const macro = useMacro({ run, vms, actions, limits });
   const refusedKey =
     actions.refused &&
     ![
@@ -769,8 +739,7 @@ export function AutonomyRunCard({
       "prepare",
       "live_stop",
       "leftovers_stop",
-    ].includes(actions.refused.key) &&
-    !press.asking
+    ].includes(actions.refused.key)
       ? actions.refused
       : null;
   const showReason =
@@ -907,20 +876,13 @@ export function AutonomyRunCard({
             macro={macro}
           />
           {refusedKey && (
-            <RefusedBlock
+            <ConfirmRefusal
+              failure={refusedKey.failure}
               testId="marvel0-autonomy-refused"
-              code={refusedKey.failure.code}
             >
               <WordedText worded={refusedKey.worded} />
-            </RefusedBlock>
+            </ConfirmRefusal>
           )}
-          <KeyConfirm
-            asking={press.asking}
-            run={run}
-            vm={asked}
-            actions={actions}
-            onClose={press.close}
-          />
           {foldProgress ? (
             <details className="rg-details">
               <summary>{t("marvel0.autonomy.overview.title")}</summary>

@@ -14,7 +14,7 @@ import { ArrowDown, Lock, Play } from "lucide-react";
 import { Button } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { WordedText } from "./action-parts";
-import { ConfirmRefusal } from "./confirm-window";
+import { ConfirmRefusal } from "./confirm-refusal";
 import { wordOf } from "./ctl-text";
 import { sayText } from "./marvel0-say";
 import type { ReadyView, RunView } from "./autonomy-doc";

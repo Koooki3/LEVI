@@ -257,7 +257,7 @@ export function sayFailure(
 }
 
 /** The refusal of a stop. A client that is connected is worded for the stop
- * dialog, which has the override phrase; the rest is as for any call. */
+ * buttons, which have the Force stop button; the rest is as for any call. */
 export function sayStopRefusal(
   f: ApiFailure,
   ctx: FailureContext = {},

@@ -261,9 +261,11 @@ describe("sayFailure", () => {
 });
 
 describe("the stop's own refusals", () => {
-  test("a refused stop with a client connected points at the override phrase", () => {
+  test("a refused stop with a client connected points at the Force stop button, not at a phrase to type", () => {
     const say = sayStopRefusal(fail("client_connected", { established: 1 }));
-    expect(sayText(say.say!, catalogue("en"))).toContain("type");
+    const words = sayText(say.say!, catalogue("en"));
+    expect(words).toContain("Force stop");
+    expect(words).not.toMatch(/\btype\b/i);
   });
 });
 

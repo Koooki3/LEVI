@@ -390,7 +390,7 @@ describe("nothing of the control page reaches a robot-side port", () => {
   test("no source of the arm stack's or the client's controls names a robot or policy port or a loopback address", () => {
     const dir = join(import.meta.dir, "..");
     const files = readdirSync(dir).filter((f) =>
-      /^(stack-(api|act-logic|controls|dialog|dialog-logic|panel|evidence)|run-(api|logic|panel|start)|use-(stack|run|polled)|confirm-window|ctl-|chain-|selection|live-age|notice)/.test(
+      /^(stack-(api|act-logic|controls|press|dialog-logic|panel|evidence)|run-(api|logic|panel|start)|use-(stack|run|polled)|confirm-refusal|ctl-|chain-|selection|live-age|notice)/.test(
         f,
       ),
     );

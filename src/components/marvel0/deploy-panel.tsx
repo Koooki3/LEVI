@@ -1,7 +1,7 @@
 "use client";
 // The Policy server card of the marvel0: pick a model, RTC and a VRAM
-// fraction, deploy the policy server in one confirmed press, see its state and
-// log, and stop it. It starts and stops the one `systemd --user` unit this page
+// fraction, deploy the policy server in one press, see its state and log, and
+// stop it. It starts and stops the one `systemd --user` unit this page
 // created (LEVI's backend, levi/marvel0/deploy.py) and nothing else: not the arm
 // stack, the gripper stack, the robot server or the demo client, and not a
 // server started by hand. Nothing on it is an emergency stop.
@@ -9,12 +9,14 @@
 // What the card shows is decided in deploy-logic.ts; what the server refuses is
 // worded in marvel0-failure.ts. Both writes go through the same-origin proxy that
 // adds the person's token (nothing here reads one) and carry a request id kept
-// across a retry. Deploy is confirmed in a window (title, what the action does,
-// Cancel with the initial focus, Confirm). Stop is one press when no client is
-// connected to the policy server: the page sends the fixed confirmation phrase
-// itself and the server still checks it. With a client connected the press opens
-// the confirm window instead, and the one phrase a person types is the extra one
-// that stops the server under that client (stopRoute in deploy-logic.ts).
+// across a retry. Every press is one press (owner decision 2026-11-11): no
+// window, no tick box, nothing typed. Deploy sends the fixed confirmation
+// phrase the page holds (for a model with no recorded real-GPU check the
+// button says so and the press accepts it). Stop sends its phrase when no
+// client is connected to the policy server; with a client connected the plain
+// Stop is off and a separate "Force stop" button sends the extra override
+// phrase itself (stopRoute in deploy-logic.ts). The server still checks every
+// phrase and still refuses a stop under a client without the override.
 import { nodeAnchor } from "./chain-logic";
 import {
   inferenceMode,
@@ -22,7 +24,7 @@ import {
   validOverlap,
   type InferenceMode,
 } from "./inference-mode";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   CircleCheck,
   CircleDashed,
@@ -32,20 +34,11 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import {
-  Badge,
-  Button,
-  Card,
-  Checkbox,
-  Field,
-  Input,
-  Select,
-} from "@/components/ds";
+import { Badge, Button, Card, Field, Input, Select } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { Note } from "@/components/pages-ui/feedback";
 import { RequestIds } from "@/components/live/live-service-logic";
 import { ReadNote, Refusal, WordedText } from "./action-parts";
-import { ConfirmRefusal, ConfirmWindow } from "./confirm-window";
 import { ChecksBlock, LogBlock, ModelFacts, StatusBlock } from "./deploy-parts";
 import {
   modelOptionText,
@@ -145,17 +138,13 @@ export function DeployPanel({
     [catalog.models, site],
   );
   const [edits, setEdits] = useState<Partial<DeployForm>>({});
-  const [dialog, setDialog] = useState<"deploy" | "stop" | null>(null);
-  // The model the deploy window was opened for. The window confirms that
-  // model and no other: when the selection moves under it, it closes.
-  const [pinned, setPinned] = useState<string | null>(null);
-  const [override, setOverride] = useState("");
   const [pending, setPending] = useState<Pending>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const busy = useRef(false);
   const ids = useRef(new RequestIds(newRequestId)).current;
   const stopLineId = useId();
+  const deployLineId = useId();
 
   // The model, RTC and guidance strength are the page's one selection: this
   // card chooses them, the command and the run follow. While the policy
@@ -229,46 +218,8 @@ export function DeployPanel({
   const rows = status ? presetRows(status) : [];
   const scale = form && model ? parseScale(form.scale, model, site) : null;
 
-  const close = () => {
-    setDialog(null);
-    setPinned(null);
-    setOverride("");
-    // The acceptance of an unverified model is for this deploy only.
-    setEdits((now) =>
-      now.acceptUnverified ? { ...now, acceptUnverified: false } : now,
-    );
-  };
-  // A dialog confirms the state it was opened on. When that state is lost (a
-  // read failed, or the answer is too old to show), the dialog and what was
-  // typed in it go too: a state read later needs a fresh confirmation.
-  useEffect(() => {
-    if (!current) {
-      setDialog(null);
-      setPinned(null);
-      setOverride("");
-      setEdits((now) =>
-        now.acceptUnverified ? { ...now, acceptUnverified: false } : now,
-      );
-    }
-  }, [current]);
-  // The deploy window is for the model it was opened for: another model
-  // (picked by the card, the command card or a server that now holds the
-  // selection) closes it, and what was ticked in it goes with it.
-  const movedOff = dialog === "deploy" && pinned !== modelId;
-  useEffect(() => {
-    if (movedOff) {
-      setDialog(null);
-      setPinned(null);
-      setEdits((now) =>
-        now.acceptUnverified ? { ...now, acceptUnverified: false } : now,
-      );
-    }
-  }, [movedOff]);
-
-  async function send(action: "deploy" | "stop") {
+  async function send(action: "deploy" | "stop", force = false) {
     if (busy.current || !form || !status) return;
-    // Never another model than the one the window was opened for.
-    if (action === "deploy" && pinned !== modelId) return;
     busy.current = true;
     setPending(action);
     setProblem(null);
@@ -279,15 +230,23 @@ export function DeployPanel({
       answer =
         action === "deploy"
           ? await api.startDeploy(
-              deployBody(id, form, model!, deployPhrase(status, modelId), site),
+              deployBody(
+                id,
+                // The button of a model with no recorded real-GPU check says
+                // so; pressing it is the acceptance, for this press only.
+                { ...form, acceptUnverified: !model!.verified },
+                model!,
+                deployPhrase(status, modelId),
+                site,
+              ),
             )
           : await api.stopDeploy(
               stopBody(
                 id,
                 stopPhrase(status),
-                // A phrase typed while a client was connected is never sent
-                // once the field is hidden (the client left): review minor 1.
-                clientsNow ? override : "",
+                // The override is sent only by the Force stop button, which
+                // is there only while a client is connected.
+                force ? overridePhrase(status) : "",
                 overridePhrase(status),
               ),
             );
@@ -309,48 +268,26 @@ export function DeployPanel({
           lines: [{ key: "marvel0.deploy.accepted_unread" }],
         },
       );
-      close();
     } else {
       // A refusal is final for its request id. With no answer at all it is not
       // known whether the request arrived: the id is kept, so a press again
       // repeats that request, which is never carried out twice.
       if (answer.status !== 0) ids.release();
       setProblem({ action, failure: answer });
-      // A stop that met a client needs the extra phrase: the window stays
-      // open, or opens when the press was a direct one (the client connected
-      // after the page last read the port).
-      if (action === "stop" && answer.code === "client_connected")
-        setDialog("stop");
-      else close();
     }
     poll.refresh();
   }
 
-  // A client is connected (the last read), or the server just refused the stop
-  // of the open window for one. A refusal left from a closed window does not
-  // count: the next press goes by what is read then, and the server checks
-  // again either way.
-  const route = stopRoute(
-    control,
-    dialog === "stop" &&
-      problem?.action === "stop" &&
-      problem.failure.code === "client_connected",
-  );
+  // A client is connected (the last read of the port): the plain Stop is off
+  // and Force stop is offered. A client that connects after the last read is
+  // refused by the server (`client_connected`, shown on the card); the next read
+  // of the port then offers Force stop.
+  const route = stopRoute(control, false);
   const clientsNow = route === "window";
-  // The dialogs confirm only what the card would still offer: a state that
-  // went stale, or changed under an open dialog, switches the button off.
-  const deployReady =
-    !deployOff &&
-    pinned === modelId &&
-    !!model &&
-    !!status &&
-    (model.verified || !!form?.acceptUnverified);
-  const stopReady =
-    current &&
-    control.show &&
-    !control.operation &&
-    !!status &&
-    (!clientsNow || override === overridePhrase(status));
+  // One press acts only on what the card would still offer: a state that went
+  // stale, or an unreadable one, switches the buttons off.
+  const deployReady = !deployOff && !!model && !!status;
+  const stopReady = current && control.show && !control.operation && !!status;
   // How long a stop may take: the unit's own timeout and 30 s more.
   const stopWaitS = site ? (site.unit.stopTimeoutS ?? 0) + 30 : null;
 
@@ -421,7 +358,7 @@ export function DeployPanel({
             </Note>
           </div>
         )}
-        {problem && !(dialog === "stop" && problem.action === "stop") && (
+        {problem && (
           <Refusal
             testId="marvel0-deploy-problem"
             title={
@@ -454,7 +391,6 @@ export function DeployPanel({
                       edit({
                         modelId: event.target.value,
                         scale: "",
-                        acceptUnverified: false,
                       })
                     }
                   >
@@ -607,32 +543,49 @@ export function DeployPanel({
                 variant="primary"
                 loading={pending === "deploy"}
                 disabled={deployOff}
+                aria-describedby={deployLineId}
                 onClick={() => {
-                  setPinned(modelId);
-                  setDialog("deploy");
+                  if (deployReady) void send("deploy");
                 }}
               >
-                {t("marvel0.deploy.btn.deploy")}
+                {t(
+                  model && !model.verified
+                    ? "marvel0.deploy.btn.deploy_unverified"
+                    : "marvel0.deploy.btn.deploy",
+                )}
               </Button>
               {control.show && (
                 <>
                   {/* Ends a process the client depends on: outlined in the
-                      danger colour; only HOLD is a solid danger button. */}
+                      danger colour; only HOLD is a solid danger button. With a
+                      client connected the plain Stop is off. */}
                   <Button
                     variant="secondary"
                     className="rg-btn--danger-outline"
-                    loading={pending === "stop"}
-                    disabled={stopOff}
+                    loading={pending === "stop" && !clientsNow}
+                    disabled={stopOff || clientsNow}
                     aria-describedby={stopLineId}
                     onClick={() => {
-                      // No client: one press stops the server. A client: the
-                      // window, where the extra phrase is typed.
-                      if (clientsNow) setDialog("stop");
-                      else if (stopReady) void send("stop");
+                      if (stopReady && !clientsNow) void send("stop");
                     }}
                   >
                     {t("marvel0.deploy.btn.stop")}
                   </Button>
+                  {clientsNow && (
+                    <Button
+                      variant="secondary"
+                      className="rg-btn--danger-outline"
+                      loading={pending === "stop"}
+                      disabled={stopOff}
+                      data-testid="marvel0-deploy-force-stop"
+                      aria-describedby={stopLineId}
+                      onClick={() => {
+                        if (stopReady) void send("stop", true);
+                      }}
+                    >
+                      {t("marvel0.deploy.btn.force_stop")}
+                    </Button>
+                  )}
                   <span
                     id={stopLineId}
                     className="rg-muted"
@@ -657,6 +610,30 @@ export function DeployPanel({
                 </span>
               )}
             </div>
+            {model && status && (
+              <div
+                className="rg-presswarn"
+                id={deployLineId}
+                data-testid="marvel0-deploy-press"
+              >
+                <p className="rg-warn">{t("marvel0.deploy.dialog.hand")}</p>
+                <p className="rg-muted">
+                  {t("marvel0.deploy.dialog.deploy_intro")}
+                </p>
+                {!model.verified && (
+                  <p
+                    className="rg-warn"
+                    data-testid="marvel0-deploy-unverified"
+                  >
+                    {t("marvel0.deploy.model.unverified_hint")}{" "}
+                    {t("marvel0.deploy.model.unverified_press").replace(
+                      "{button}",
+                      t("marvel0.deploy.btn.deploy_unverified"),
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="rg-actions-row">
@@ -716,148 +693,6 @@ export function DeployPanel({
           />
         )}
       </Card>
-
-      {form && model && status && (
-        <ConfirmWindow
-          open={dialog === "deploy" && !movedOff}
-          testId="marvel0-deploy-dialog"
-          title={sayText(
-            {
-              key: "marvel0.deploy.dialog.deploy_title",
-              params: { model: model.id },
-            },
-            t,
-          )}
-          intro={t("marvel0.deploy.dialog.deploy_intro")}
-          estop={t("marvel0.deploy.dialog.hand")}
-          facts={
-            <dl className="rg-facts">
-              {[
-                [
-                  t("marvel0.deploy.fact.model"),
-                  <code key="m">{model.id}</code>,
-                ],
-                [
-                  t("marvel0.deploy.fact.config"),
-                  <code key="c">{model.config}</code>,
-                ],
-                [
-                  t("marvel0.inference.label"),
-                  t(modeLabel(form.inferenceMode, form.rtc)),
-                ],
-                [
-                  t("marvel0.deploy.fact.fraction"),
-                  form.fraction === null ? "?" : form.fraction.toFixed(2),
-                ],
-                [
-                  t("marvel0.deploy.fact.gpu"),
-                  (rows.find((row) => row.fraction === form.fraction)?.say &&
-                    sayText(
-                      rows.find((row) => row.fraction === form.fraction)!.say,
-                      t,
-                    )) ??
-                    "?",
-                ],
-              ].map(([label, value], index) => (
-                <div key={index} className="rg-fact">
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-          }
-          after={
-            !model.verified ? (
-              <Checkbox
-                checked={form.acceptUnverified}
-                onChange={(event) =>
-                  edit({ acceptUnverified: event.target.checked })
-                }
-                label={t("marvel0.deploy.model.accept")}
-                description={t("marvel0.deploy.model.unverified_hint")}
-              />
-            ) : null
-          }
-          ready={deployReady}
-          confirmLabel={t("marvel0.deploy.btn.deploy")}
-          working={pending !== null}
-          onCancel={close}
-          onConfirm={() => send("deploy")}
-        />
-      )}
-
-      {status && (
-        <ConfirmWindow
-          open={dialog === "stop"}
-          testId="marvel0-deploy-stop-dialog"
-          title={t("marvel0.deploy.dialog.stop_title")}
-          intro={sayText(
-            {
-              key: "marvel0.deploy.dialog.stop_intro",
-              params: { unit: status.deploy?.unit ?? "?" },
-            },
-            t,
-          )}
-          estop={clientsNow ? t("marvel0.deploy.dialog.stop_client") : null}
-          notes={
-            site
-              ? [
-                  sayText(
-                    {
-                      key: "marvel0.deploy.dialog.stop_wait",
-                      params: { s: stopWaitS ?? 0 },
-                    },
-                    t,
-                  ),
-                ]
-              : []
-          }
-          after={
-            clientsNow ? (
-              <Field
-                label={t("marvel0.deploy.dialog.override")}
-                hint={sayText(
-                  {
-                    key: "marvel0.deploy.dialog.phrase_hint",
-                    params: { phrase: overridePhrase(status) },
-                  },
-                  t,
-                )}
-              >
-                <Input
-                  value={override}
-                  onChange={(event) => setOverride(event.target.value)}
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                />
-              </Field>
-            ) : null
-          }
-          ready={stopReady}
-          confirmLabel={t("marvel0.deploy.btn.stop")}
-          danger
-          working={pending !== null}
-          refused={
-            problem?.action === "stop" && dialog === "stop" ? (
-              <ConfirmRefusal
-                failure={problem.failure}
-                testId="marvel0-deploy-stop-refused"
-              >
-                <WordedText
-                  worded={sayStopRefusal(problem.failure, {
-                    write: true,
-                    site,
-                  })}
-                />
-              </ConfirmRefusal>
-            ) : null
-          }
-          onCancel={close}
-          onConfirm={() => send("stop")}
-        />
-      )}
     </>
   );
 }

@@ -1,7 +1,6 @@
 import { act, useState } from "react";
 import {
   click,
-  press,
   render,
   setupDom,
   waitFor,
@@ -24,7 +23,6 @@ import {
   doubleClick,
   textFields,
   tick,
-  tickAll,
   type as typeInto,
 } from "./actions-helpers";
 import { RUN_VIEWS, runDoc } from "./ctl-fixtures";
@@ -81,7 +79,6 @@ function fake(initial: Doc) {
     hold: write("hold"),
     end: write("end"),
     log: async () => errorOf(404, {}),
-    frame: async () => ({ ok: false, reason: "unavailable" }),
   };
   return { api, state };
 }
@@ -426,7 +423,7 @@ describe("the key each state waits for", () => {
 });
 
 describe("changing the next instruction", () => {
-  test("at the gate an empty field keeps the instruction; a new one turns Enter off and, after the three ticks, goes to the caller", async () => {
+  test("at the gate an empty field keeps the instruction; a new one turns Enter off and one press goes to the caller with the three statements", async () => {
     const changes: Array<[string, ChangeAttest]> = [];
     const { host, state } = await open(
       "at_gate",
@@ -478,17 +475,18 @@ describe("changing the next instruction", () => {
     expect(enter().disabled).toBe(false);
 
     await typeInto(input, "new task");
-    await click(button(host, en["marvel0.episodeChange.restart"])!);
-    const win = host.ownerDocument.querySelector(
-      "[role=dialog]",
-    ) as HTMLElement;
-    expect(
-      text(win.querySelector("[data-testid=marvel0-episode-change-to]")),
-    ).toBe("new task");
-    const go = button(win, en["marvel0.episodeChange.go"])!;
-    expect((go as HTMLButtonElement).disabled).toBe(true);
-    await tickAll(win);
-    await click(go);
+    // One press: the line beside the button names it and says what it states;
+    // no window, no tick boxes. The three statements go with the press.
+    const means = host.querySelector(
+      "[data-testid=marvel0-episode-change-means]",
+    )!;
+    expect(text(means)).toContain(en["marvel0.episodeChange.means"]);
+    expect(text(means)).toContain(en["marvel0.run.start.estop"]);
+    expect(text(means)).toContain(en["marvel0.run.start.first_enter"]);
+    expect(changes).toEqual([]);
+    await doubleClick(button(host, en["marvel0.episodeChange.restart"])!);
+    expect(dialog(host)).toBeNull();
+    expect(host.ownerDocument.querySelector("input[type=checkbox]")).toBeNull();
     expect(changes).toEqual([
       ["new task", { estop: true, scene_reset: true, area_clear: true }],
     ]);
@@ -512,7 +510,7 @@ describe("changing the next instruction", () => {
 });
 
 describe("leaving the run", () => {
-  test("Exit and go home is folded away; its window says the arm goes home blind, asks nothing to type and sends the page's phrase with the key", async () => {
+  test("Exit and go home is folded away; one press sends the key with the page's phrase: no window, no tick boxes, nothing to type", async () => {
     const { host, state } = await open("running");
     const exit = host.querySelector(
       "[data-testid=marvel0-run-exit]",
@@ -521,37 +519,23 @@ describe("leaving the run", () => {
     expect(text(exit.querySelector("summary"))).toBe(
       en["marvel0.run.exit_home.summary"],
     );
-    // No field inside the fold: one button opens the window.
+    // No field and no box inside the fold: one button sends the key.
     expect(textFields(exit)).toHaveLength(0);
+    expect(exit.querySelector("input[type=checkbox]")).toBeNull();
+    // The line beside the button names it, says the arm goes home blind and
+    // what the press states.
+    const means = text(
+      exit.querySelector("[data-testid=marvel0-run-exit-means]"),
+    );
+    expect(means).toContain(en["marvel0.run.exit_home.means"]);
+    expect(means).toContain(en["marvel0.run.blind_home"]);
+    expect(en["marvel0.run.exit_home.means"]).toContain("Exit and go home");
     const go = button(exit, "Exit and go home")!;
     expect(go.disabled).toBe(false);
-    await click(go);
-    const d = dialog(host)!;
-    expect(text(d)).toContain(en["marvel0.run.blind_home"]);
-    expect(text(d)).toContain(en["marvel0.run.exit_home.hint"]);
-    expect(text(d)).toContain(en["marvel0.run.start.estop"]);
-    expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    expect(state.calls).toEqual([]);
-    const confirm = button(d, "Exit and go home")!;
-    expect(confirm.className).toContain("ds-btn--danger");
-    // It moves the arm with no limit check: two ticks (hand on the e-stop, the
-    // area clear) stand between the click and the key. Ticks are not typing.
-    const boxes = Array.from(
-      d.querySelectorAll<HTMLInputElement>("input[type=checkbox]"),
-    );
-    expect(boxes).toHaveLength(2);
-    expect(text(d)).toContain(en["marvel0.run.ack.estop"]);
-    expect(text(d)).toContain(en["marvel0.run.ack.area_clear"]);
-    expect(confirm.disabled).toBe(true);
-    await doubleClick(confirm);
-    expect(state.calls).toEqual([]);
-    await act(async () => boxes[0].click());
-    expect(confirm.disabled).toBe(true);
-    await tickAll(d);
-    expect(confirm.disabled).toBe(false);
-    await doubleClick(confirm);
+    expect(document.activeElement).not.toBe(go);
+    await doubleClick(go);
     await tick(3, 10);
+    expect(dialog(host)).toBeNull();
     // One challenge and one key, however many clicks.
     expect(state.order).toEqual(["challenge", "key"]);
     expect(state.calls[0].body).toMatchObject({ purpose: "exit_home" });
@@ -559,20 +543,48 @@ describe("leaving the run", () => {
       action: "exit_home",
       confirm: "exit and go home",
     });
-    expect(dialog(host)).toBeNull();
   });
 
-  test("Cancel and Escape send nothing, and the window opens fresh each time", async () => {
+  test("Exit and go home is off while another write is on its way, and with the backend's reason", async () => {
     const { host, state } = await open("running");
+    let release: (value: ApiResult) => void = () => {};
+    const pending = new Promise<ApiResult>((resolve) => {
+      release = resolve;
+    });
+    const basic = state.answer;
+    state.answer = (call) => (call.op === "key" ? pending : basic(call));
     const exit = host.querySelector("[data-testid=marvel0-run-exit]")!;
     await click(button(exit as HTMLElement, "Exit and go home")!);
-    await click(button(dialog(host)!, "Cancel")!);
-    expect(dialog(host)).toBeNull();
+    await tick(2, 10);
+    expect(button(exit as HTMLElement, "Exit and go home")!.disabled).toBe(
+      true,
+    );
+    release({ ok: true, status: 202, data: { done: true } });
+    await tick(3, 10);
+    expect(state.order).toEqual(["challenge", "key"]);
+  });
+
+  test("a refused Exit and go home is shown beside its button; a refused phrase is an internal error, not a prompt", async () => {
+    const { host, state } = await open("running");
+    state.answer = (call) =>
+      call.op === "challenge"
+        ? { ok: true, status: 200, data: { challenge: "t" } }
+        : errorOf(400, {
+            detail: {
+              code: "confirm_required",
+              message: "Type the confirmation phrase exactly: exit and go home",
+              phrase: "exit and go home now",
+            },
+          });
+    const exit = host.querySelector("[data-testid=marvel0-run-exit]")!;
     await click(button(exit as HTMLElement, "Exit and go home")!);
-    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel")!);
-    await press(document.activeElement, "Escape");
-    expect(dialog(host)).toBeNull();
-    expect(state.calls).toEqual([]);
+    await tick(3, 10);
+    const shown = exit.querySelector("[data-testid=marvel0-run-exit-refused]")!;
+    expect(shown.getAttribute("data-internal")).toBe("true");
+    expect(text(shown)).toContain("The server expects: exit and go home now");
+    expect(text(shown)).not.toContain("Type the confirmation phrase");
+    // Said once: the card's general refusal block does not repeat it.
+    expect(host.querySelector("[data-testid=marvel0-run-refused]")).toBeNull();
   });
 
   test("it is not there at the gate, where the key is End at the gate", async () => {
@@ -583,78 +595,50 @@ describe("leaving the run", () => {
     ).toBeNull();
   });
 
-  test("End is a window: it says that it kills the client, asks nothing to type and sends the page's phrase once", async () => {
+  test("End is one press: the line beside it says that it kills the client, nothing is typed and the page's phrase is sent once", async () => {
     const { host, state } = await open("held");
-    await click(host.querySelector("[data-testid=marvel0-run-end] button")!);
-    const d = dialog(host)!;
-    expect(text(d)).toContain(en["marvel0.run.end.kills"]);
-    expect(text(d)).toContain(en["marvel0.stack.gates_scope"]);
-    expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel")!);
-    const end = button(d, "End run")!;
-    expect(end.disabled).toBe(false);
-    expect(end.className).toContain("ds-btn--danger");
+    const end = host.querySelector(
+      "[data-testid=marvel0-run-end] button",
+    ) as HTMLButtonElement;
+    expect(text(end)).toContain("End run");
+    expect(end.className).not.toContain("ds-btn--danger ");
+    const means = text(
+      host.querySelector("[data-testid=marvel0-run-end-means]"),
+    );
+    expect(means).toContain(en["marvel0.run.end.kills"]);
+    expect(document.activeElement).not.toBe(end);
     await doubleClick(end);
     await tick(3, 10);
+    expect(dialog(host)).toBeNull();
+    expect(host.querySelector("input[type=checkbox]")).toBeNull();
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0]).toMatchObject({
       op: "end",
       body: { confirm: "end client run" },
     });
-    expect(dialog(host)).toBeNull();
   });
 
-  test("an End window closes when its run is gone or End is not offered, and does not open again by itself", async () => {
+  test("End is off while the write is on its way", async () => {
     const { host, state } = await open("held");
-    await click(host.querySelector("[data-testid=marvel0-run-end] button")!);
-    expect(dialog(host)).not.toBeNull();
-    // The run ended (elsewhere): the read now says nothing is running.
-    const held = state.doc;
-    state.doc = runDoc("idle_ready");
-    await waitFor(() => (dialog(host) === null ? true : null), {
-      label: "the End window closes",
+    let release: (value: ApiResult) => void = () => {};
+    const pending = new Promise<ApiResult>((resolve) => {
+      release = resolve;
     });
-    // A later run that reaches the same state does not find the window open:
-    // End carries no run id, so it would have confirmed against the new run.
-    state.doc = held;
-    await tick(6, 30);
-    expect(dialog(host)).toBeNull();
-    expect(state.calls).toEqual([]);
-  });
-
-  test("the exit-home window does not wait for the next running state to pop up unasked", async () => {
-    const { host, state } = await open("running");
-    await click(
-      host.querySelector("[data-testid=marvel0-run-exit] button") as Element,
-    );
-    expect(dialog(host)).not.toBeNull();
-    const running = state.doc;
-    state.doc = runDoc("at_gate");
-    await waitFor(() => (dialog(host) === null ? true : null), {
-      label: "the exit-home window closes",
-    });
-    state.doc = running;
-    await tick(6, 30);
-    expect(dialog(host)).toBeNull();
-  });
-
-  test("Cancel and Escape on End send nothing, and the window can be opened again", async () => {
-    const { host, state } = await open("held");
-    const endOpener = () =>
-      host.querySelector("[data-testid=marvel0-run-end] button")!;
-    await click(endOpener());
-    await click(button(dialog(host)!, en["marvel0.ctl.btn.cancel"])!);
+    state.answer = () => pending;
+    const end = () =>
+      host.querySelector(
+        "[data-testid=marvel0-run-end] button",
+      ) as HTMLButtonElement;
+    await click(end());
+    await tick(2, 10);
+    expect(end().disabled).toBe(true);
+    await click(end());
+    expect(state.calls).toHaveLength(1);
+    release({ ok: true, status: 202, data: { done: true } });
     await tick(3, 10);
-    expect(dialog(host)).toBeNull();
-    await click(endOpener());
-    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel")!);
-    await press(document.activeElement, "Escape");
-    expect(dialog(host)).toBeNull();
-    // Nothing was sent by the Cancel, the Escape or the reopening.
-    expect(state.calls).toEqual([]);
   });
 
-  test("a refused End is shown inside its window; a refused phrase is an internal error, not a prompt", async () => {
+  test("a refused End is shown beside its button; a refused phrase is an internal error, not a prompt", async () => {
     const { host, state } = await open("held");
     state.answer = () =>
       errorOf(400, {
@@ -665,15 +649,13 @@ describe("leaving the run", () => {
         },
       });
     await click(host.querySelector("[data-testid=marvel0-run-end] button")!);
-    await click(button(dialog(host)!, "End run")!);
     await tick(3, 10);
-    const d = dialog(host)!;
-    const shown = d.querySelector("[data-testid=marvel0-run-end-refused]")!;
+    const shown = host.querySelector("[data-testid=marvel0-run-end-refused]")!;
     expect(shown.getAttribute("data-internal")).toBe("true");
     expect(text(shown)).toContain(en["marvel0.ctl.confirm.internal"]);
     expect(text(shown)).toContain("The server expects: end client run now");
     expect(text(shown)).not.toContain("Type the confirmation phrase");
-    expect(textFields(d)).toHaveLength(0);
+    expect(textFields(host)).toHaveLength(0);
   });
 });
 
@@ -862,9 +844,6 @@ describe("starting from the page", () => {
     expect(zh["marvel0.run.start.means"]).toMatch(/急停/);
     expect(zh["marvel0.run.start.means"]).toMatch(/场景已复位/);
     expect(zh["marvel0.run.start.means"]).toMatch(/区域已清空/);
-    // The three ack labels the other windows tick are still the same words.
-    for (const name of ["estop", "scene_reset", "area_clear"])
-      expect(zh[`marvel0.run.ack.${name}` as keyof typeof zh]).toBeTruthy();
   });
 
   test("the warning is shown in Chinese with the language switched", async () => {

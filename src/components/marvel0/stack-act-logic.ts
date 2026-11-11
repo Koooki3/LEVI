@@ -884,9 +884,9 @@ export function startControl(view: CompView): Control {
 }
 
 /** The stop of C is refused while a client is connected, unless the override
- * phrase is typed: the backend says when that is the only thing in the way
- * (`can_stop_with_override`), and then the button stays on and the dialog asks
- * for the phrase. */
+ * phrase is sent: the backend says when that is the only thing in the way
+ * (`can_stop_with_override`), and then the plain Stop is off and the separate
+ * Force stop button sends the phrase. */
 export function stopControl(view: CompView): Control {
   const overridable = !view.canStop && view.canStopWithOverride;
   return {

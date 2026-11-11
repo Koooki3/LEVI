@@ -1273,6 +1273,11 @@
   flex-direction: column;
   gap: var(--ds-space-2);
 }
+.rg-presswarn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+}
 .rg-step__run {
   margin-top: var(--ds-space-4);
 }

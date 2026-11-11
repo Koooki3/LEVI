@@ -15,13 +15,13 @@
 // and the button is off while a write is on its way (the actions' own busy
 // guard is a second layer) and wherever the backend says the client cannot be
 // started. Voice run and the instruction change start the client through
-// `actions.start` with the ticks their own windows asked for, not from here.
+// `actions.start` with the same three statements (one press each), not from here.
 import { Play } from "lucide-react";
 import { Button } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { Note } from "@/components/pages-ui/feedback";
 import { WordedText } from "./action-parts";
-import { ConfirmRefusal } from "./confirm-window";
+import { ConfirmRefusal } from "./confirm-refusal";
 import { startPhrase, type RunView } from "./run-logic";
 import type { Ack, RunActions } from "./use-run-actions";
 

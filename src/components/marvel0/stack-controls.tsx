@@ -4,9 +4,11 @@
 // it starts, a Start and a Stop button each with the backend's own reason
 // beside it when it is off, and the terminal's extras (A's FCI check, the
 // checks before C, B's gripper test). What each shows is decided in
-// stack-act-logic.ts; a click only asks the caller to open a dialog or run a
-// check. Gripper buttons dispatch one explicitly clicked action through the
-// shared action hook; the other controls retain their confirmation dialogs.
+// stack-act-logic.ts; a click sends the action through the caller's `press`
+// (owner decision 2026-11-11: no window, no tick boxes, nothing typed; a line
+// beside the button names it and says what the press does). A stop of C with a
+// client connected is a separate "Force stop" button that sends the override
+// phrase itself.
 import {
   Check,
   CircleDashed,
@@ -39,7 +41,8 @@ import {
   type Control,
   type GripperLast,
 } from "./stack-act-logic";
-import type { DialogKind } from "./stack-dialog-logic";
+import { dialogSpec, type DialogKind } from "./stack-dialog-logic";
+import { PressNote, PressRefusal } from "./stack-press";
 import { workKey, type StackActions } from "./use-stack-actions";
 
 /** The stops of the terminals the arm depends on (A holds the arm link, C
@@ -64,8 +67,8 @@ export interface ControlProps {
   /** Epoch milliseconds of the read behind `act` (the waited seconds count
    * on from it). */
   lastOk: number | null;
-  /** Opens a confirmation dialog. */
-  ask: (want: DialogKind) => void;
+  /** Sends one action; `override` only from the Force stop button. */
+  press: (want: DialogKind, input?: { override?: string }) => void;
   /** The guided start waits for the person to start this terminal. */
   next: boolean;
 }
@@ -323,7 +326,7 @@ export function CompControls({
   act,
   actions,
   lastOk,
-  ask,
+  press,
   next,
 }: ControlProps) {
   const { t } = useLocale();
@@ -334,6 +337,11 @@ export function CompControls({
   const startKey = workKey({ kind: "start", comp: comp.id });
   const stopKey = workKey({ kind: "stop", comp: comp.id });
   const showStop = STOPPABLE.includes(comp.state) || stop.enabled;
+  // The stop of C is blocked by a client on the robot server, which only the
+  // override phrase lifts: the plain Stop is off and Force stop is offered.
+  const forcePhrase = stop.needsOverride
+    ? dialogSpec({ kind: "stop", comp: comp.id }, act).override?.phrase
+    : undefined;
   const refusedHere =
     actions.refused &&
     /^(start|stop|preflight):/.test(actions.refused.key) &&
@@ -379,7 +387,7 @@ export function CompControls({
           disabled={!start.enabled || !free}
           data-next={next || undefined}
           aria-label={`${t("marvel0.ctl.btn.start")} · ${t(TERMINAL_NAME[comp.id])}`}
-          onClick={() => ask({ kind: "start", comp: comp.id })}
+          onClick={() => press({ kind: "start", comp: comp.id })}
         >
           {t("marvel0.ctl.btn.start")}
         </Button>
@@ -391,20 +399,36 @@ export function CompControls({
             className={
               comp.id in DANGEROUS_STOP ? "rg-btn--danger-outline" : undefined
             }
-            loading={actions.working === stopKey}
-            disabled={!stop.enabled || !free}
+            loading={actions.working === stopKey && !forcePhrase}
+            disabled={!stop.enabled || !free || stop.needsOverride}
             aria-label={`${t(
               comp.id === "A" || comp.id === "C"
                 ? DANGEROUS_STOP[comp.id]
                 : "marvel0.ctl.btn.stop",
             )} · ${t(TERMINAL_NAME[comp.id])}`}
-            onClick={() => ask({ kind: "stop", comp: comp.id })}
+            onClick={() => press({ kind: "stop", comp: comp.id })}
           >
             {t(
               comp.id === "A" || comp.id === "C"
                 ? DANGEROUS_STOP[comp.id]
                 : "marvel0.ctl.btn.stop",
             )}
+          </Button>
+        )}
+        {showStop && forcePhrase && (
+          <Button
+            variant="secondary"
+            icon={Square}
+            size="md"
+            className="rg-btn--danger-outline"
+            data-testid={`marvel0-force-stop-${comp.id}`}
+            loading={actions.working === stopKey}
+            disabled={!free}
+            onClick={() =>
+              press({ kind: "stop", comp: comp.id }, { override: forcePhrase })
+            }
+          >
+            {t("marvel0.ctl.btn.force_stop")}
           </Button>
         )}
         {comp.id === "A" && (
@@ -436,12 +460,38 @@ export function CompControls({
           </Button>
         )}
       </div>
+      <PressNote
+        want={{ kind: "start", comp: comp.id }}
+        act={act}
+        label={t("marvel0.ctl.btn.start")}
+        testId={`marvel0-press-start-${comp.id}`}
+      />
       <Reasons
         label="marvel0.ctl.off.start"
         control={start}
         quiet={SELF_EXPLAINING.includes(comp.state)}
         testId={`marvel0-block-start-${comp.id}`}
       />
+      {showStop && (
+        <PressNote
+          want={{ kind: "stop", comp: comp.id }}
+          act={act}
+          label={t(
+            comp.id === "A" || comp.id === "C"
+              ? DANGEROUS_STOP[comp.id]
+              : "marvel0.ctl.btn.stop",
+          )}
+          testId={`marvel0-press-stop-${comp.id}`}
+        />
+      )}
+      {showStop && forcePhrase && (
+        <p className="rg-warn" data-testid={`marvel0-force-note-${comp.id}`}>
+          {t("marvel0.ctl.force_note").replace(
+            "{button}",
+            t("marvel0.ctl.btn.force_stop"),
+          )}
+        </p>
+      )}
       {showStop && (
         <Reasons
           label="marvel0.ctl.off.stop"
@@ -460,9 +510,7 @@ export function CompControls({
         </p>
       )}
       {refusedHere && (
-        <RefusedBlock testId="marvel0-refused" code={refusedHere.failure.code}>
-          <WordedText worded={refusedHere.worded} />
-        </RefusedBlock>
+        <PressRefusal refused={refusedHere} testId="marvel0-refused" />
       )}
       {comp.stopNote && comp.state !== "ready" && comp.state !== "starting" && (
         <p

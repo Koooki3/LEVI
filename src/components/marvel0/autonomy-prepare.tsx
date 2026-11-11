@@ -2,11 +2,12 @@
 // The part of Step 5 that comes before terminal D: the passive readiness rows,
 // the form that prepares a run (task, mode, rounds, steps, the gripper wait,
 // whether D homes first), the prepared run with the command the terminal
-// fallback uses, and "Start terminal D". Nothing here moves the arm: a prepared
-// run is two files and two digests written under the runs folder, and the start
-// launches D only up to the confirmation prompt, which is a later key on the
-// run card. The two actions that stop something (the live annotation service on
-// :8100, leftover AERI units) are separate buttons with their own windows.
+// fallback uses. Nothing here moves the arm: a prepared run is two files and
+// two digests written under the runs folder. (Start terminal D is on the summary
+// at the top of the step: autonomy-summary.tsx.) The two actions that stop
+// something (the live annotation service on :8100, leftover AERI units) are
+// separate buttons, one press each (owner decision 2026-11-11): no window, no
+// tick boxes, and a line beside each button says what the press does.
 //
 // Readiness is shown, not decided here: a row is ok, a warning, a refusal or
 // unknown, and an unknown refuses like a refusal. The backend checks every row
@@ -31,7 +32,7 @@ import {
 } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { RefusedBlock, WordedText } from "./action-parts";
-import { ConfirmRefusal, ConfirmWindow } from "./confirm-window";
+import { ConfirmRefusal } from "./confirm-refusal";
 import { wordOf } from "./ctl-text";
 import { LiveAge } from "./live-age";
 import { Notice } from "./notice";
@@ -748,12 +749,12 @@ function PrepareFormCard({
   );
 }
 
-/** A button with a confirm window that stops something the card names: the
- * live annotation service (it holds :8100) or the leftover AERI units. */
+/** A one-press button that stops something the card names: the live
+ * annotation service (it holds :8100) or the leftover AERI units. A line beside
+ * it names the button and says what the press does. */
 function StopUnits({
   testId,
   actionKey,
-  titleKey,
   introKey,
   hazardKey,
   buttonKey,
@@ -762,7 +763,6 @@ function StopUnits({
 }: {
   testId: string;
   actionKey: "live_stop" | "leftovers_stop";
-  titleKey: string;
   introKey: string;
   hazardKey: string;
   buttonKey: string;
@@ -770,48 +770,29 @@ function StopUnits({
   actions: AutonomyActions;
 }) {
   const { t } = useLocale();
-  const [asking, setAsking] = useState(false);
   const refused = actions.refused?.key === actionKey ? actions.refused : null;
   return (
     <div className="rg-astopunits" data-testid={testId}>
       <p>{t(introKey)}</p>
       <Button
         variant="secondary"
+        loading={actions.working === actionKey}
         disabled={actions.working !== null}
         onClick={() => {
           actions.clear();
-          setAsking(true);
+          void run();
         }}
       >
         {t(buttonKey)}
       </Button>
-      <ConfirmWindow
-        open={asking}
-        testId={`${testId}-dialog`}
-        title={t(titleKey)}
-        intro={t(introKey)}
-        hazards={[t(hazardKey)]}
-        notes={[t("marvel0.autonomy.gates_scope")]}
-        confirmLabel={t(buttonKey)}
-        ready={actions.working === null}
-        working={actions.working === actionKey}
-        refused={
-          refused ? (
-            <ConfirmRefusal
-              failure={refused.failure}
-              testId={`${testId}-refused`}
-            >
-              <WordedText worded={refused.worded} />
-            </ConfirmRefusal>
-          ) : null
-        }
-        onCancel={() => setAsking(false)}
-        onConfirm={() =>
-          run().then((ok) => {
-            if (ok) setAsking(false);
-          })
-        }
-      />
+      <p className="rg-warn" data-testid={`${testId}-press`}>
+        {t(hazardKey)}
+      </p>
+      {refused && (
+        <ConfirmRefusal failure={refused.failure} testId={`${testId}-refused`}>
+          <WordedText worded={refused.worded} />
+        </ConfirmRefusal>
+      )}
     </div>
   );
 }
@@ -916,7 +897,6 @@ export function PrepareCard({
               <StopUnits
                 testId="marvel0-autonomy-live"
                 actionKey="live_stop"
-                titleKey="marvel0.autonomy.live.title"
                 introKey="marvel0.autonomy.live.intro"
                 hazardKey="marvel0.autonomy.live.hazard"
                 buttonKey="marvel0.autonomy.live.button"
@@ -935,7 +915,6 @@ export function PrepareCard({
               <StopUnits
                 testId="marvel0-autonomy-leftovers"
                 actionKey="leftovers_stop"
-                titleKey="marvel0.autonomy.leftovers.title"
                 introKey="marvel0.autonomy.leftovers.intro"
                 hazardKey="marvel0.autonomy.leftovers.hazard"
                 buttonKey="marvel0.autonomy.leftovers.button"

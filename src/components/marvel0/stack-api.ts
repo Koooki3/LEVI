@@ -84,7 +84,7 @@ export const stackApi: StackApi = createStackApi();
 
 // -- request bodies (closed: the backend refuses a key it does not know)
 
-/** The arm controller A's start window named, as the backend takes it
+/** The arm controller the line beside A's Start named, as the backend takes it
  * (`ArmNamed`); sent only with A's start and the whole stack's. */
 export interface NamedArm {
   controller: string;
@@ -93,7 +93,7 @@ export interface NamedArm {
 const armField = (arm: NamedArm | null | undefined) =>
   arm ? { arm: { controller: arm.controller, preset: arm.preset } } : {};
 
-/** The body of a single start. `arm` (A only): the controller the window
+/** The body of a single start. `arm` (A only): the controller the line
  * named; B's and C's closed bodies have no such key, so it is left out. */
 export const startBody = (
   requestId: string,
@@ -153,7 +153,7 @@ export const gripperBody = (
 /** The body of the start of the whole stack (`SequenceStartBody` of the
  * backend): the checks of A, B and C, `through: "c"` (all the way to C on this
  * one confirmation), the two pauses, both off unless the person switched
- * the pause on, and `arm`, the controller the window named for A. */
+ * the pause on, and `arm`, the controller the line named for A. */
 export const sequenceBody = (
   requestId: string,
   confirm: string,
@@ -171,7 +171,7 @@ export const sequenceBody = (
 });
 
 /** The body of the stop of the whole stack: the same closed shape as a
- * single start's (a stop ticks nothing). */
+ * single start's (a stop states nothing). */
 export const sequenceStopBody = (
   requestId: string,
   confirm: string,

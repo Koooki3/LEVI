@@ -5,8 +5,10 @@
 // Desk read-only because a person does it in Franka Desk. Above the cards: the
 // guided "Start whole stack" and "Stop whole stack" buttons (with their
 // progress) and the arm-controller marker with its wait; under them the
-// passive evidence folded away. Every start and stop is one click and a
-// confirm window (stack-dialog.tsx); nothing is typed.
+// passive evidence folded away. Every start and stop is one press (owner
+// decision 2026-11-11): no window, no tick boxes, nothing typed; the page
+// sends the action's fixed phrase and attest codes with the press, and a line
+// beside the button says what the press does (stack-press.tsx).
 //
 // The page reads the stack every 2 s and a click is "working" from the moment
 // it is made until the next read has come back. Every button that is off says
@@ -14,7 +16,7 @@
 // What the gates are worth is said where they are used: they stop mistakes,
 // not another program of the same account; Desk and the physical emergency
 // stop are the barrier.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CircleAlert, CircleX, RefreshCw } from "lucide-react";
 import { Badge, Button, Card, Field, Select } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
@@ -28,8 +30,6 @@ import type { Marvel0Card, Marvel0CardId, Marvel0State } from "./marvel0-logic";
 import { sayText } from "./marvel0-say";
 import {
   STATE_TONE,
-  canStartSequence,
-  canStopSequence,
   gripperTestFailed,
   markerRemaining,
   operationRunning,
@@ -48,14 +48,13 @@ import {
 import type { StackApi } from "./stack-api";
 import { CompControls, GripperTest, Reasons } from "./stack-controls";
 import { SequenceBlock } from "./stack-sequence";
-import { StackDialog } from "./stack-dialog";
+import { PressNote, PressRefusal } from "./stack-press";
 import { dialogSpec, type DialogKind } from "./stack-dialog-logic";
 import { StackEvidence } from "./stack-evidence";
 import type { Polled } from "./use-polled";
 import {
   ARM_CHOICE_KEY,
   useStackActions,
-  type ConfirmInput,
   type StackActions,
 } from "./use-stack-actions";
 import { STACK_FRESH_MS, type StackDoc } from "./use-stack-poll";
@@ -84,51 +83,19 @@ const EDGE: Record<CompState, Marvel0State | "working"> = {
   foreign_running: "stale",
   stopping: "working",
 };
-/** A window that stays open on these refusals: the person fixes the input
- * (the override of a stop of C, a tick). `confirm_required` stays so that it
- * is read as the internal error it is, not lost behind a closing window. */
-const STAYS_OPEN = new Set([
-  "client_connected",
-  "confirm_required",
-  "attest_missing",
-]);
 /** A failed operation is shown for this long after it ended. */
 const FAILED_SHOWN_S = 180;
-
-/** Whether the backend still offers what a dialog was opened for. */
-function stillOffered(want: DialogKind, act: ActView): boolean {
-  switch (want.kind) {
-    case "start":
-      return act.comps[want.comp].canStart;
-    case "stop":
-      return (
-        act.comps[want.comp].canStop || act.comps[want.comp].canStopWithOverride
-      );
-    case "gripper":
-      return act.gripper.canRun;
-    case "marker":
-      return want.op === "adopt"
-        ? act.marker.canAdopt
-        : want.op === "release"
-          ? act.marker.canRelease
-          : act.marker.canTouch;
-    case "sequence":
-      return canStartSequence(act);
-    case "sequence_stop":
-      return canStopSequence(act);
-  }
-}
 
 function MarkerBlock({
   act,
   lastOk,
   actions,
-  ask,
+  press,
 }: {
   act: ActView;
   lastOk: number | null;
   actions: StackActions;
-  ask: (want: DialogKind) => void;
+  press: (want: DialogKind) => void;
 }) {
   const { t } = useLocale();
   const now = useNow();
@@ -200,7 +167,7 @@ function MarkerBlock({
         {marker.showTouch && (
           <Button
             disabled={busy || !marker.canTouch}
-            onClick={() => ask({ kind: "marker", op: "touch" })}
+            onClick={() => press({ kind: "marker", op: "touch" })}
           >
             {t("marvel0.ctl.btn.marker_touch")}
           </Button>
@@ -208,7 +175,7 @@ function MarkerBlock({
         {marker.canAdopt && (
           <Button
             disabled={busy}
-            onClick={() => ask({ kind: "marker", op: "adopt" })}
+            onClick={() => press({ kind: "marker", op: "adopt" })}
           >
             {t("marvel0.ctl.btn.marker_adopt")}
           </Button>
@@ -217,12 +184,36 @@ function MarkerBlock({
           <Button
             variant="secondary"
             disabled={busy}
-            onClick={() => ask({ kind: "marker", op: "release" })}
+            onClick={() => press({ kind: "marker", op: "release" })}
           >
             {t("marvel0.ctl.btn.marker_release")}
           </Button>
         )}
       </div>
+      {marker.showTouch && (
+        <PressNote
+          want={{ kind: "marker", op: "touch" }}
+          act={act}
+          label={t("marvel0.ctl.btn.marker_touch")}
+          testId="marvel0-press-marker-touch"
+        />
+      )}
+      {marker.canAdopt && (
+        <PressNote
+          want={{ kind: "marker", op: "adopt" }}
+          act={act}
+          label={t("marvel0.ctl.btn.marker_adopt")}
+          testId="marvel0-press-marker-adopt"
+        />
+      )}
+      {marker.canRelease && (
+        <PressNote
+          want={{ kind: "marker", op: "release" }}
+          act={act}
+          label={t("marvel0.ctl.btn.marker_release")}
+          testId="marvel0-press-marker-release"
+        />
+      )}
       {marker.showTouch && (
         <Reasons
           label="marvel0.ctl.off.marker"
@@ -521,31 +512,25 @@ export function StackPanel({
 }) {
   const { t } = useLocale();
   const actions = useStackActions(api, poll);
-  const [want, setWant] = useState<DialogKind | null>(null);
+  const [pause, setPause] = useState(false);
   const doc = poll.value;
   const act = doc?.act ?? null;
   const passive = doc?.passive ?? null;
-  const spec = want ? dialogSpec(want, act) : null;
-  const open = (next: DialogKind) => {
+  // One press sends the action: the page sends the spec's fixed phrase and
+  // attest codes (the backend still checks them); the actions' own busy guard
+  // makes a second press during the write send nothing. `override` is set only
+  // by the Force stop button of C.
+  const press = (want: DialogKind, input: { override?: string } = {}) => {
     actions.clear();
-    setWant(next);
-  };
-  // A dialog confirms the state it was opened on: when the page can no longer
-  // read the stack, or the backend stops offering the action, it closes.
-  const lost =
-    want !== null && (!poll.current || !act || !stillOffered(want, act));
-  useEffect(() => {
-    if (lost && actions.working === null) setWant(null);
-  }, [lost, actions.working]);
-
-  const send = async (input: ConfirmInput) => {
-    if (!want || !spec) return;
-    const outcome = await actions.confirm(want, spec, input);
-    if (outcome.ok || (outcome.code && !STAYS_OPEN.has(outcome.code)))
-      setWant(null);
+    void actions.confirm(want, dialogSpec(want, act), {
+      override: input.override ?? "",
+      pause: want.kind === "sequence" && pause,
+    });
+    // The pause is a choice for this one start: off again after the press.
+    if (want.kind === "sequence") setPause(false);
   };
   // The refusals of the writes that have no card of their own (the marker and
-  // the guided start and stop) are shown under them once their window is gone.
+  // the guided start and stop) are shown under them.
   const toolbarRefused =
     actions.refused && /^(marker|sequence)/.test(actions.refused.key)
       ? actions.refused
@@ -623,21 +608,25 @@ export function StackPanel({
             className="rg-toolbar"
             data-testid="marvel0-stack-toolbar"
           >
-            <SequenceBlock act={act} actions={actions} ask={open} />
+            <SequenceBlock
+              act={act}
+              actions={actions}
+              press={press}
+              pause={pause}
+              onPause={setPause}
+            />
             <MarkerBlock
               act={act}
               lastOk={poll.lastOk}
               actions={actions}
-              ask={open}
+              press={press}
             />
-            {toolbarRefused && !want && (
+            {toolbarRefused && (
               <div className="rg-toolbar__refused">
-                <RefusedBlock
+                <PressRefusal
+                  refused={toolbarRefused}
                   testId="marvel0-toolbar-refused"
-                  code={toolbarRefused.failure.code}
-                >
-                  <WordedText worded={toolbarRefused.worded} />
-                </RefusedBlock>
+                />
               </div>
             )}
           </Card>
@@ -684,7 +673,7 @@ export function StackPanel({
                       act={act}
                       actions={actions}
                       lastOk={poll.lastOk}
-                      ask={open}
+                      press={press}
                       next={
                         act.sequence.state === "waiting_confirm" &&
                         act.sequence.next === comp
@@ -711,13 +700,6 @@ export function StackPanel({
       <p className="rg-muted" data-testid="marvel0-stack-honest">
         {t("marvel0.ctl.honest")}
       </p>
-      <StackDialog
-        spec={spec}
-        working={actions.working !== null}
-        refused={want ? actions.refused : null}
-        onClose={() => setWant(null)}
-        onConfirm={(input) => send(input)}
-      />
     </section>
   );
 }

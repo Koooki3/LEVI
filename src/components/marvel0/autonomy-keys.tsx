@@ -1,37 +1,30 @@
 "use client";
-// The keys of terminal D as small buttons, and the window that stands in front
-// of the ones that move the arm. Each button carries the byte it stands for
-// (a badge: `Enter`, `y`, `s` ...), what it does in words, and one line under
-// it: that the arm moves, how long until it can be clicked, or why it is off.
-// Colour carries state only: no motion is neutral, an arm that moves has a
-// warning edge AND a line of words AND an icon, never the colour alone.
+// The keys of terminal D as small buttons. Each button carries the byte it
+// stands for (a badge: `Enter`, `y`, `s` ...), what it does in words, and one
+// line under it: that the arm moves, how long until it can be clicked, or why
+// it is off. Colour carries state only: no motion is neutral, an arm that moves
+// has a warning edge AND a line of words AND an icon, never the colour alone.
 //
-// A level A key (n, q, cancel of a resume) is one click. A level B or C key
-// opens a confirm window first: Cancel has the initial focus (a stray Enter
-// cancels), Confirm is off until the key's 1.5 s delay and the 3 s gap after
-// the last key have passed, and a window whose prompt moved on while it was
-// open closes by itself and sends nothing. There is no keyboard shortcut and no
-// typed phrase: the page sends the phrase of a level C key itself, the
-// document's own word for word, and the backend still checks it. That makes
-// the window the only place where a person confirms what terminal D asks of
-// them, so a level C window lists every check D itself asks for before it takes
-// the phrase as a tick of its own, then the two checks of the stack's
-// windows; Confirm stays off until every box is ticked (review R10 #1). A click
-// is a person's decision. The one place where a click sends more than one key
-// is a one-click sequence (the startup homing o, p, h: autonomy-macro.ts): one
-// button, the sentences it stands for written beside it, no window; each key
-// still goes through the ordinary key request, only when D shows its prompt.
-import { useCallback, useEffect, useId, useState } from "react";
-import { Footprints, Hand, TriangleAlert } from "lucide-react";
+// Every key is one press (owner decision 2026-11-11): no window, no tick boxes,
+// nothing typed. A level B or C key stays off until its 1.5 s delay and the 3 s
+// gap after the last key have passed, then one press sends it: the page sends
+// the phrase of a level C key itself, the document's own word for word, and
+// the codes of every check terminal D and the stack ask for (all of them, as
+// the press states them in the line under the button); the backend still
+// checks the phrase, the codes, the prompt and the state counter. The line
+// under a button names it and says what the press does. The screen D printed
+// above its phrase prompt is shown above the keys. A click is a person's
+// decision; nothing here sends a key by itself. The one place where a click
+// sends more than one key is a one-click sequence (the startup homing o, p, h:
+// autonomy-macro.ts): one button, the sentences it stands for written beside
+// it; each key still goes through the ordinary key request, only when D shows
+// its prompt.
+import { useId } from "react";
+import { Footprints, TriangleAlert } from "lucide-react";
 import { Button, Kbd } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { WordedText } from "./action-parts";
 import { Notice } from "./notice";
-import {
-  ConfirmRefusal,
-  ConfirmWindow,
-  type ConfirmAttest,
-} from "./confirm-window";
 import {
   ASSIST_KEY_IDS,
   isAssistKey,
@@ -41,15 +34,12 @@ import {
   type RunView,
 } from "./autonomy-doc";
 import {
-  attestOf,
   groupBySlot,
   homingKey,
   homingStep,
   keyChecks,
-  keyFitsPrompt,
   keyPhrase,
   promptContext,
-  promptLine,
   requiredAttest,
   takeoverDrift,
   takeoverWaits,
@@ -100,7 +90,7 @@ export function keyLabelKey(key: KeyView): string {
     : KEY_LABEL[key.id];
 }
 
-/** What a key does that its label does not say: the sentences of its window. */
+/** What a key does that its label does not say: the sentences beside it. */
 const KEY_HAZARD: Partial<Record<KeyId, string[]>> = {
   execute: ["marvel0.autonomy.hazard.execute"],
   execute_variant: ["marvel0.autonomy.hazard.execute"],
@@ -116,11 +106,11 @@ const KEY_HAZARD: Partial<Record<KeyId, string[]>> = {
   resume_confirm: ["marvel0.autonomy.hazard.resume_confirm"],
 };
 
-/** The sentences of a key's window. `resume_ask` has two: a wait that asks for
+/** The sentences beside a key. `resume_ask` has two: a wait that asks for
  * a second confirmation (`confirm_reason`: the Enter is step 1 of 2) and one D
  * resumes on at once. The backend says which from the profile's table of
  * waits, which is an inference, so both carry the same level and delay; the
- * window for the first says so, and that a D that resumes at once would move
+ * line for the first says so, and that a D that resumes at once would move
  * the arm. */
 function hazardsOf(key: KeyView): string[] {
   return key.id === "resume_ask" && key.variant === "confirm_reason"
@@ -226,156 +216,48 @@ export function KeyButton({
           <StatusLine vm={vm} />
         </span>
       </p>
+      {/* A key whose sentences the caller writes beside it (the release, the
+          start, a sequence) already says what its press states. */}
+      {hazards.length === 0 && action === undefined && (
+        <PressLine keyView={key} label={t(keyLabelKey(key))} />
+      )}
     </div>
   );
 }
 
-/** Where a window was opened: the key it is about and the state it was looking
- * at. If the state moves on, the window closes and nothing is sent. */
-export interface Asking {
-  id: KeyId;
-  runId: string | null;
-  seq: number;
-  /** The prompt D showed when the window opened (its id changes whenever the
-   * same prompt is printed again). */
-  promptId: string | null;
-}
-
-export function KeyConfirm({
-  asking,
-  run,
-  vm,
-  actions,
-  onClose,
-}: {
-  asking: Asking | null;
-  run: RunView;
-  /** The state of the key now (the window follows it); null when the key is
-   * no longer in the document. */
-  vm: KeyVM | null;
-  actions: AutonomyActions;
-  onClose: () => void;
-}) {
+/** The line under a key that moves the arm or asks for checks: what one press
+ * of it does and states. A key with nothing to say (a level A key) has none. */
+function PressLine({ keyView, label }: { keyView: KeyView; label: string }) {
   const { t } = useLocale();
-  // Moved on: another run, another state counter, another prompt, or a prompt
-  // that is not this key's any more. Any of them closes the window and nothing
-  // is sent; the counter alone would do (the backend counts a prompt too), the
-  // rest is the second layer.
-  const moved =
-    asking !== null &&
-    (run.runId !== asking.runId ||
-      run.state.seq !== asking.seq ||
-      (run.state.prompt?.id ?? null) !== asking.promptId ||
-      !keyFitsPrompt(run, asking.id));
-  // The prompt moved on while the window was open: close it, send nothing.
-  const gone = asking !== null && !moved && vm === null;
-  useEffect(() => {
-    if (asking && (moved || gone)) onClose();
-  }, [asking, moved, gone, onClose]);
-  const open = asking !== null && !moved && vm !== null;
-  const key = vm?.key ?? null;
-  const refused =
-    asking && actions.refused?.key === asking.id ? actions.refused : null;
-  const label = key ? t(keyLabelKey(key)) : "";
-  const checks = key ? keyChecks(key.id) : [];
-  const attest: ConfirmAttest[] = checks.map((check) => ({
-    code: check.code,
-    label: t(check.label),
-  }));
-  const line = promptLine(run);
-  // The two keys that answer the phrase prompt: what D printed above it is
-  // what the person confirms (the reviewed summary, and the logs of an earlier
-  // policy switch that did not end cleanly).
-  const context =
-    key && (key.id === "execute" || key.id === "execute_variant")
-      ? promptContext(run)
-      : [];
-  const ready = vm?.mode === "ready" && actions.working === null;
-  const waiting = vm?.mode === "wait";
+  const hazards = hazardsOf(keyView).map((hazard) => t(hazard));
+  const checks = keyChecks(keyView.id).map((check) => t(check.label));
+  if (hazards.length === 0 && checks.length === 0) return null;
   return (
-    <ConfirmWindow
-      open={open}
-      testId="marvel0-autonomy-key-dialog"
-      title={label}
-      intro={t("marvel0.autonomy.confirm.intro")}
-      facts={
-        // What D's screen says now, quoted: the person confirms this prompt.
-        (line && key?.level === "C") || context.length > 0 ? (
-          <>
-            {context.length > 0 && (
-              <>
-                <p className="rg-muted">
-                  {t("marvel0.autonomy.confirm.screen")}
-                </p>
-                <pre
-                  className="rg-acontext"
-                  data-testid="marvel0-autonomy-key-context"
-                  lang={run.profile?.consoleLang ?? undefined}
-                >
-                  {context.join("\n")}
-                </pre>
-              </>
-            )}
-            {line && key?.level === "C" && (
-              <blockquote
-                className="rg-aprompt"
-                data-testid="marvel0-autonomy-key-prompt"
-                lang={run.profile?.consoleLang ?? undefined}
-              >
-                {line}
-              </blockquote>
-            )}
-          </>
-        ) : undefined
-      }
-      hazards={[
-        ...(key ? hazardsOf(key) : []).map((hazard) => t(hazard)),
-        ...(key && MOTION_KEY[key.motion] ? [t(MOTION_KEY[key.motion]!)] : []),
-      ]}
-      notes={[
-        t("marvel0.autonomy.gates_scope"),
-        ...(checks.length > 0 ? [t("marvel0.autonomy.confirm.checks")] : []),
-      ]}
-      attest={attest}
-      confirmLabel={
-        waiting && vm
-          ? `${label} (${seconds(vm.waitMs)} s)`
-          : label || t("marvel0.autonomy.key.quit")
-      }
-      confirmIcon={key?.motion !== "none" ? Hand : undefined}
-      ready={ready}
-      working={actions.working === asking?.id}
-      refused={
-        refused ? (
-          <ConfirmRefusal
-            failure={refused.failure}
-            testId="marvel0-autonomy-key-refused"
-          >
-            <WordedText worded={refused.worded} />
-          </ConfirmRefusal>
-        ) : null
-      }
-      onCancel={onClose}
-      onConfirm={(ticked) => {
-        if (!key || vm?.mode !== "ready") return;
-        // The document's phrase for a level C key, word for word; none for the
-        // others. A key the document gives no phrase for is refused by
-        // `pressKey` and shown as the page's own mistake.
-        const phrase = keyPhrase(key) ?? undefined;
-        // ... and the codes of the ticks set in this window, all of them (the
-        // backend holds the same table). A missing tick leaves `attest` out,
-        // which `pressKey` refuses.
-        const attest = attestOf(key.id, ticked) ?? undefined;
-        return actions.pressKey(key, run, phrase, attest).then((ok) => {
-          if (ok) onClose();
-        });
-      }}
-    />
+    <div
+      className="rg-presswarn"
+      data-testid={`marvel0-autonomy-press-${keyView.id}`}
+    >
+      {hazards.map((hazard, index) => (
+        <p key={index} className="rg-warn">
+          {hazard}
+        </p>
+      ))}
+      {checks.length > 0 && (
+        <p
+          className="rg-warn"
+          data-testid={`marvel0-autonomy-press-${keyView.id}-states`}
+        >
+          {t("marvel0.ctl.press.states")
+            .replace("{button}", label)
+            .replace("{checks}", checks.join("; "))}
+        </p>
+      )}
+    </div>
   );
 }
 
 /** The three homing confirmations in order, so that the person sees where in
- * the three they are: each is its own click with its own window. */
+ * the three they are: each is its own press. */
 function HomingSteps({ step }: { step: 1 | 2 | 3 }) {
   const { t } = useLocale();
   return (
@@ -605,6 +487,11 @@ export function KeysBlock({
       />
     ));
   const step = homingStep(run.state.id);
+  const context = vms.some(
+    (vm) => vm.key.id === "execute" || vm.key.id === "execute_variant",
+  )
+    ? promptContext(run)
+    : [];
   if (vms.length === 0) return null;
   const macroButton =
     offered !== null && entry !== null && macro.active === null ? (
@@ -629,6 +516,21 @@ export function KeysBlock({
       data-state={run.state.id}
     >
       <h4 className="rg-marker__title">{t("marvel0.autonomy.keys.title")}</h4>
+      {context.length > 0 && (
+        // What D printed above the phrase prompt (the reviewed summary, the
+        // logs of an earlier policy switch that did not end cleanly) is what
+        // the person presses Execute on.
+        <>
+          <p className="rg-muted">{t("marvel0.autonomy.confirm.screen")}</p>
+          <pre
+            className="rg-acontext"
+            data-testid="marvel0-autonomy-key-context"
+            lang={run.profile?.consoleLang ?? undefined}
+          >
+            {context.join("\n")}
+          </pre>
+        </>
+      )}
       {step !== 0 && <HomingSteps step={step} />}
       {macroButton}
       <div
@@ -656,52 +558,26 @@ export function KeysBlock({
   );
 }
 
-/** Opens the window of a key, or sends a level A key at once. The state the
- * window was opened in is the state the key is sent in. */
+/** Sends a key with one press, in the state the page is looking at: the phrase
+ * of a level C key (the document's, word for word), and the codes of every
+ * check of the key. `pressKey` still refuses a key whose prompt is not the one
+ * the page sees. */
 export function useKeyPress(
   run: RunView | null,
   actions: AutonomyActions,
-): {
-  asking: Asking | null;
-  press: (key: KeyView) => void;
-  close: () => void;
-} {
-  const [asking, setAsking] = useState<Asking | null>(null);
-  const close = useCallback(() => setAsking(null), []);
+): { press: (key: KeyView) => void } {
   const press = (key: KeyView) => {
     if (!run) return;
     actions.clear();
-    // A takeover key is one click: no window (the operator's rule), and the
-    // level B delay and gap still hold it back (`keyVM`).
-    if (key.level === "A" || isAssistKey(key.id)) {
-      void actions.pressKey(key, run);
-      return;
-    }
-    // The release of a round is one click too: the sentence beside the button
-    // (the scene is ready) is what the click confirms, and the page sends its
-    // code as the backend's `attest`.
-    if (key.id === "release_round") {
-      void actions.pressKey(key, run, undefined, requiredAttest(key.id));
-      return;
-    }
-    // The start of the run is one click as well (after a stopped sequence, or a
-    // page opened while D waits): its sentences are beside the button, and the
-    // page sends the backend's phrase and the codes of what they state.
-    if (key.id === "execute") {
-      void actions.pressKey(
-        key,
-        run,
-        keyPhrase(key) ?? undefined,
-        requiredAttest(key.id),
-      );
-      return;
-    }
-    setAsking({
-      id: key.id,
-      runId: run.runId,
-      seq: run.state.seq,
-      promptId: run.state.prompt?.id ?? null,
-    });
+    // One press for every key. The level B delay and gap still hold a key back
+    // (`keyVM`); a key with no phrase and no checks (level A, the takeover keys)
+    // sends neither.
+    void actions.pressKey(
+      key,
+      run,
+      keyPhrase(key) ?? undefined,
+      requiredAttest(key.id),
+    );
   };
-  return { asking, press, close };
+  return { press };
 }

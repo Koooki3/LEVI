@@ -22,7 +22,7 @@ import {
   installApplicationClock,
   installDomApplicationClock,
 } from "./application-clock";
-import { button, fakeApi, field, ok, tickAll } from "./actions-helpers";
+import { button, fakeApi, field, ok } from "./actions-helpers";
 import { preview } from "./command-fixtures";
 import { runDoc } from "./ctl-fixtures";
 import {
@@ -243,18 +243,14 @@ async function speak(h: H, ms = 1000) {
   await flushAll();
 }
 async function switchOn(h: H) {
+  // One press: the line beside the button names it and states the three
+  // things; no window, no tick boxes.
+  expect(h.host.ownerDocument.querySelector("[role=dialog]")).toBeNull();
+  expect(byTest(h, "marvel0-speech-run-states")?.textContent).toContain(
+    en["marvel0.speech.run.btn.on"],
+  );
   await act(async () => byTest(h, "marvel0-speech-run-on")!.click());
-  const dialog = h.host.ownerDocument.querySelector(
-    "[role=dialog]",
-  ) as HTMLElement;
-  expect(
-    dialog.querySelector("[data-testid=marvel0-speech-run-dialog]"),
-  ).not.toBeNull();
-  const go = button(dialog, en["marvel0.speech.run.dialog.go"])!;
-  expect(go.disabled).toBe(true);
-  await tickAll(dialog);
-  expect(go.disabled).toBe(false);
-  await act(async () => go.click());
+  expect(h.host.ownerDocument.querySelector("[role=dialog]")).toBeNull();
   await flushAll();
 }
 const status = (h: H) =>

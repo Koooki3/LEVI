@@ -199,13 +199,9 @@ describe("the marvel0 with its action cards", () => {
     const card = host.querySelector(
       "[data-testid=marvel0-deploy]",
     ) as HTMLElement;
+    // One press, nothing to type or tick: the page sends the phrase itself.
+    expect(host.querySelector("[role=dialog]")).toBeNull();
     await click(button(card, "Deploy")!);
-    const dialog = host.querySelector("[role=dialog]") as HTMLElement;
-    // The window has nothing to type: the page sends the phrase itself.
-    expect(dialog.querySelectorAll("input:not([type=checkbox])")).toHaveLength(
-      0,
-    );
-    await click(button(dialog, "Deploy")!);
     await tick(3, 5);
     const posts = calls.filter((call) => call.init?.method === "POST");
     expect(posts).toHaveLength(1);

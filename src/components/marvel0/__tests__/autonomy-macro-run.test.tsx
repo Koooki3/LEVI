@@ -315,13 +315,13 @@ describe("a sequence gives way to the person (review of L2-STEP5-SIMPLIFY-1117)"
     return f;
   }
 
-  test("the window of another key opens: the sequence ends, and p and h are never sent, also when p is offered meanwhile", async () => {
+  test("a press of another key of level B ends the sequence: p and h are never sent, also when p is offered meanwhile", async () => {
     const f = await waitingForP("B");
     await waitFor(() => !keyButton(f.host, "quit")!.disabled, {
       label: "quit on",
     });
     await click(keyButton(f.host, "quit"));
-    expect(dialog()).not.toBeNull();
+    expect(dialog()).toBeNull();
     await waitFor(() => $(f.host, "marvel0-autonomy-macro-ended") !== null, {
       label: "the note",
     });
@@ -330,13 +330,13 @@ describe("a sequence gives way to the person (review of L2-STEP5-SIMPLIFY-1117)"
         .replace("{sent}", "1")
         .replace("{total}", "3"),
     );
-    // p is offered while the window is open, and h after it
+    // p is offered after the press, and h after it
     f.state.run!.keys.find((k: { id: string }) => k.id === "home_p").allowed =
       true;
     await wait(900);
     await serve(f, runDoc("await_home_h"));
     await wait(700);
-    expect(sentKeys(f.state)).toEqual(["home_o"]);
+    expect(sentKeys(f.state)).toEqual(["home_o", "quit"]);
   });
 
   test("pressing a key of its own ends it first, so q is the next and last key", async () => {

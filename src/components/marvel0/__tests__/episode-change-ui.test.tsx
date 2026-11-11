@@ -11,7 +11,7 @@ import { Marvel0Actions } from "../marvel0-actions";
 import { runView } from "../run-logic";
 import type { RunActions } from "../use-run-actions";
 import type { RunPoll } from "../use-run-poll";
-import { fakeApi, button, tickAll, type as typeInto } from "./actions-helpers";
+import { fakeApi, button, type as typeInto } from "./actions-helpers";
 import { runDoc } from "./ctl-fixtures";
 
 setupDom();
@@ -107,12 +107,9 @@ describe("the next-instruction workflow on the full action page", () => {
       { label: "the gate's instruction field" },
     )) as HTMLInputElement;
     await typeInto(field, prompt);
+    // One press: no window, no tick boxes.
     await click(button(host, en["marvel0.episodeChange.restart"])!);
-    const win = host.ownerDocument.querySelector(
-      "[role=dialog]",
-    ) as HTMLElement;
-    await tickAll(win);
-    await click(button(win, en["marvel0.episodeChange.go"])!);
+    expect(host.ownerDocument.querySelector("[role=dialog]")).toBeNull();
   }
 
   const status = (host: HTMLElement, state: string) =>
@@ -120,7 +117,7 @@ describe("the next-instruction workflow on the full action page", () => {
       `[data-testid="marvel0-episode-change-status"][data-state="${state}"]`,
     );
 
-  test("ends at the gate, waits for the same run's exit, then starts the new client once with the saved form, the new instruction and the ticks", async () => {
+  test("ends at the gate, waits for the same run's exit, then starts the new client once with the saved form, the new instruction and the three statements", async () => {
     const h = harness(async () => true);
     const view = await render(h.page("at_gate", "run-1"));
     await changeTo(view.host, "next task");
