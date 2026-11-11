@@ -50,11 +50,7 @@
         },
         "chunk_accel": null
       },
-      "warnings": [
-        "min_z_below_task_table",
-        "control_hz_not_trained",
-        "control_hz_untested"
-      ],
+      "warnings": ["control_hz_not_trained", "control_hz_untested"],
       "flags": [
         "--control-hz=5",
         "--max-step-m=0.1",
@@ -94,7 +90,7 @@
         },
         "chunk_accel": null
       },
-      "warnings": ["min_z_below_task_table"],
+      "warnings": [],
       "flags": [
         "--max-step-m=0.1",
         "--max-step-rad=0.35",
@@ -134,7 +130,6 @@
         "chunk_accel": null
       },
       "warnings": [
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "episode_short"
@@ -179,7 +174,6 @@
         "chunk_accel": null
       },
       "warnings": [
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "episode_short"
@@ -225,7 +219,6 @@
       },
       "warnings": [
         "rtc_never_fits",
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "step_cap_tight",
@@ -267,11 +260,7 @@
         "rtc": null,
         "chunk_accel": null
       },
-      "warnings": [
-        "min_z_below_task_table",
-        "control_hz_not_trained",
-        "control_hz_untested"
-      ],
+      "warnings": ["control_hz_not_trained", "control_hz_untested"],
       "flags": [
         "--control-hz=5",
         "--max-step-m=0.1",
@@ -309,7 +298,6 @@
         "chunk_accel": null
       },
       "warnings": [
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "episode_short"
@@ -351,7 +339,6 @@
         "chunk_accel": null
       },
       "warnings": [
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "step_cap_tight",
@@ -400,7 +387,6 @@
       },
       "warnings": [
         "rtc_margin_low",
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested"
       ],
@@ -445,7 +431,6 @@
         "chunk_accel": null
       },
       "warnings": [
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "episode_short"
@@ -492,7 +477,6 @@
       },
       "warnings": [
         "rtc_margin_low",
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "episode_short"
@@ -539,7 +523,6 @@
       },
       "warnings": [
         "rtc_never_fits",
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "step_cap_tight",

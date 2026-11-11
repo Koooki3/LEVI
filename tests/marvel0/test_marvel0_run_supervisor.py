@@ -517,7 +517,7 @@ def test_a_restricted_task_below_its_floor_is_refused_at_the_challenge_and_the_s
     assert ok["group"] == f"{SP}_rtc_demo"
     m.deploy = m.ready_view()
     eggplant = m.sup.challenge({"purpose": "start", "form": m.form(min_z=0.025)})
-    assert [w["code"] for w in eggplant["warnings"]] == ["min_z_below_task_table"]
+    assert eggplant["warnings"] == []  # no measured floor: neither refused nor warned
 
 
 def test_a_form_the_command_module_refuses_keeps_its_own_code(machine):

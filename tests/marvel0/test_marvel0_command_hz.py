@@ -32,23 +32,20 @@ RATES = {
     50: ("0.02", "0.07", 1, 15),
 }
 RATE_CODES = {
-    5: ["min_z_below_task_table", "control_hz_not_trained", "control_hz_untested"],
-    10: ["min_z_below_task_table"],
+    5: ["control_hz_not_trained", "control_hz_untested"],
+    10: [],
     20: [
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "episode_short",
     ],
     25: [
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "episode_short",
     ],
     50: [
         "rtc_never_fits",
-        "min_z_below_task_table",
         "control_hz_not_trained",
         "control_hz_untested",
         "step_cap_tight",

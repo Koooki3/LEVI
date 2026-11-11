@@ -152,8 +152,10 @@ def catalog_samples(tmp: Path) -> dict:
             preview,
             json={
                 "model_id": "recap_cfg_r2_best_step14300_jax",
-                "prompt": PROMPT,
-                "min_z": 0.03,
+                # the screws instruction has a measured floor (0.075); since
+                # 2026-11-11 an instruction without one carries no floor warning
+                "prompt": "pick screws of same size into the empty slot of screw box",
+                "min_z": 0.06,
                 "rtc_horizon": 8,
             },
         ).json()

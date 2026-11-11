@@ -529,7 +529,7 @@ path in it is a `/path/to/...` placeholder, so write this machine's own.
 | `remote_host`, `robot_server_url` | where the client finds the policy server and the robot server | `"127.0.0.1"`, `"http://127.0.0.1:5000/"` |
 | `[cameras]` `view`, `wrist` | the two D405 serials (6 to 16 digits, different), always written into the client command | `"262622274256"`, `"262622275490"` |
 | `[home]` `pose`, `duration_s` | the six-number home pose and how long the client takes to go there (1 to 30 seconds: a shorter time would make a large move fast) | `[0.481902, -0.011145, 0.235951, 3.119139, 0.008288, -0.883962]`, `3.0` |
-| `[safety]` `min_z_floor`, `min_z_default` | the lowest `--min-z` (the form can only raise it) and its default; both above 0 and below the home height. The template's `0.025` is below the table height the client measured (0.04658 m; the client's own floors are 0.075 for the screws instruction and 0.05325 for the plates one), so the default form carries the `min_z_below_task_table` warning; whether to keep it, or to set `min_z_default` to the client's floor and keep `0.025` only as the floor, is the marvel0 owner's decision | `0.025`, `0.025` |
+| `[safety]` `min_z_floor`, `min_z_default` | the lowest `--min-z` (the form can only raise it) and its default; both above 0 and below the home height. The template's `0.025` is below the table height the client measured (0.04658 m); the marvel0 owner chose it as the default (2026-11-11). Only the screws (0.075) and plates (0.05325) instructions have a floor the client measured, and a lower `min_z` for them carries the `min_z_below_task_table` warning; any other instruction has none and carries no floor warning | `0.025`, `0.025` |
 | `max_xy`, `max_step_m`, `max_step_rad`, `rx_range`, `ry_range`, `rz_range` | the client's motion limits (a range is `[low, high]`); the file is refused when `max_xy` is not above 0 and at most 1.0, `max_step_m` above 0 and at most 0.2, or `max_step_rad` above 0 and at most 0.5 (the client's defaults are 0.85, 0.10 and 0.35) | `0.85`, `0.10`, `0.35`, `[1.50, 4.03]`, `[-0.74, 0.96]`, `[-2.44, 0.77]` |
 | `binarize_gripper`, `require_matching_server`, `allow_unknown_prompt` | the client's three switches | `true`, `true`, `false` |
 | `[caps]` `max_steps_default`, `max_steps_cap`, `eval_num_default`, `eval_num_cap` | steps per episode and number of episodes: default and the cap a form cannot pass | `500`, `3000`, `5`, `50` |
@@ -972,7 +972,8 @@ form allow is never shown (`500 command_self_check`). The answer also holds:
   `episode_short` for a rate other than 10 Hz (see **Control rate**);
   `min_z_below_task_table` when `min_z` is below the floor the
   client measured for the task (0.075 for the screws instruction, 0.05325 for the
-  plates instruction and for every other one): an explicit `--min-z` beats the
+  plates instruction; any other instruction has no measured floor and is not
+  warned about): an explicit `--min-z` beats the
   client's own table, so a lower value lowers the floor of that task;
 - `hands`: keep a hand on the physical e-stop; this page never starts the arm
   stack or this client.

@@ -81,10 +81,11 @@ HANDS = (
 )
 # The client's measured floor of each task (TASK_MIN_Z of run_robotiq_client.py):
 # an explicit --min-z beats it there, so a lower one is allowed (down to the site
-# floor) but the fingertips can then reach the table. Any other instruction is
-# compared with the plates floor, the lower of the two.
+# floor) but the fingertips can then reach the table. Other instructions have no
+# measured floor and are not warned about: the site's min_z_floor is theirs. Until
+# 2026-11-11 they were compared with the plates floor, so the default form (min z
+# 0.025, the owner's default) always carried the warning.
 TASK_TABLE_MIN_Z = {RESTRICTED_PROMPTS[0]: 0.075, RESTRICTED_PROMPTS[1]: 0.05325}
-OTHER_TABLE_MIN_Z = 0.05325
 ACTION_HORIZON = 10  # actions per chunk
 RTC_LATENCY_BEATS = 3  # measured inference latency in control beats, at REFERENCE_HZ
 
@@ -1087,13 +1088,14 @@ def verify_argv(argv, site, restricted, arm=NO_ARM) -> None:
         )
 
 
-def _task_floor(prompt) -> float:
+def _task_floor(prompt) -> float | None:
     """The client's measured floor for this instruction (it normalises the
-    instruction before it looks the task up)."""
+    instruction before it looks the task up); None for an instruction it has
+    no floor for."""
     for task, floor in TASK_TABLE_MIN_Z.items():
         if _normalise(task) == _normalise(prompt):
             return floor
-    return OTHER_TABLE_MIN_Z
+    return None
 
 
 def _warning(code, text, **params) -> dict:
@@ -1303,7 +1305,7 @@ def _warnings(site, model, form, arm=NO_ARM) -> list:
             )
         )
     table = _task_floor(form.prompt)
-    if form.min_z < table:
+    if table is not None and form.min_z < table:
         out.append(
             _warning(
                 "min_z_below_task_table",

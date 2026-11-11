@@ -756,8 +756,10 @@ def codes(preview):
     return [w["code"] for w in preview.warnings]
 
 
-def test_the_default_form_warns_only_about_the_task_table(tmp_path):
-    assert codes(rendered(tmp_path)) == ["min_z_below_task_table"]
+def test_the_default_form_warns_about_nothing(tmp_path):
+    # Owner 2026-11-11: min z 0.025 is the default, and an instruction without a
+    # measured floor (the default one) is not compared with the plates floor any more.
+    assert codes(rendered(tmp_path)) == []
 
 
 def test_an_unverified_model_is_warned_about(tmp_path):
@@ -777,15 +779,9 @@ def test_the_margin_warning_is_for_rtc_only(tmp_path):
     )
 
 
-@pytest.mark.parametrize(
-    "min_z,warned", [(0.025, True), (0.05, True), (0.05325, False), (0.06, False)]
-)
-def test_a_floor_below_the_measured_task_tables_is_warned_about(
-    tmp_path, min_z, warned
-):
-    assert (
-        "min_z_below_task_table" in codes(rendered(tmp_path, {"min_z": min_z}))
-    ) is warned
+@pytest.mark.parametrize("min_z", [0.025, 0.05, 0.05325, 0.06])
+def test_an_instruction_without_a_measured_floor_is_never_warned_about(tmp_path, min_z):
+    assert "min_z_below_task_table" not in codes(rendered(tmp_path, {"min_z": min_z}))
 
 
 SCREWS, PLATES = M.RESTRICTED_PROMPTS
@@ -805,7 +801,8 @@ SCREWS, PLATES = M.RESTRICTED_PROMPTS
         (PLATES, 0.05, True),
         ("stack_the_plates_of_same_color_together", 0.05, True),
         (PROMPT, 0.06, False),
-        (PROMPT, 0.05, True),
+        (PROMPT, 0.05, False),  # no measured floor: the site floor is its floor
+        (PROMPT, 0.025, False),
     ],
 )
 def test_the_floor_is_compared_with_the_table_of_the_task(
@@ -824,7 +821,11 @@ def test_the_warning_names_the_floor_of_the_task(tmp_path):
 
 
 def test_every_warning_has_a_code_and_a_text_without_a_path(tmp_path):
-    preview = rendered(tmp_path, {"rtc_horizon": 8}, mdl=model(verified=False))
+    preview = rendered(
+        tmp_path,
+        {"rtc_horizon": 8, "prompt": SCREWS, "min_z": 0.06},
+        mdl=model(verified=False),
+    )
     assert set(codes(preview)) == {
         "unverified_model",
         "rtc_margin_low",

@@ -119,12 +119,7 @@
       "purpose": "start",
       "schema": "levi.marvel0.run_result.v1",
       "ttl_s": 30.0,
-      "warnings": [
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.05 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
-        }
-      ]
+      "warnings": []
     },
     "ended": {
       "ended": true,

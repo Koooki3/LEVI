@@ -167,7 +167,7 @@ def test_preview_answers_the_documented_command(machine):
     assert doc["command"].startswith(
         f"cd {tmp_path / 'openpi'} && \\\n  env -u VIRTUAL_ENV"
     )
-    assert [w["code"] for w in doc["warnings"]] == ["min_z_below_task_table"]
+    assert [w["code"] for w in doc["warnings"]] == []  # no measured floor for this task
     assert doc["hands"] == command.HANDS
 
 

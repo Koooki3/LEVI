@@ -1,6 +1,6 @@
 {
   "schema": "levi.marvel0.command_golden.v1",
-  "about": "The command, argv and warnings of the unmodified main (65111bd6) for forms without a control rate, i.e. 10 Hz. Taken before the control-rate option was written; the option must reproduce them byte for byte at 10 Hz. {ROOT} stands for the temporary folder of the sample site.",
+  "about": "The command, argv and warnings of the unmodified main (65111bd6) for forms without a control rate, i.e. 10 Hz. Taken before the control-rate option was written; the option must reproduce them byte for byte at 10 Hz. {ROOT} stands for the temporary folder of the sample site. Changed on purpose 2026-11-11: an instruction without a measured floor (here the eggplant one) no longer carries min_z_below_task_table (the owner's default min z is 0.025); argv and command are unchanged.",
   "cases": [
     {
       "name": "default_rtc_on",
@@ -66,12 +66,7 @@
       "env": [
         "no_proxy=localhost,127.0.0.1,::1"
       ],
-      "warnings": [
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.025 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
-        }
-      ]
+      "warnings": []
     },
     {
       "name": "rtc_off_open_loop_default",
@@ -137,12 +132,7 @@
       "env": [
         "no_proxy=localhost,127.0.0.1,::1"
       ],
-      "warnings": [
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.025 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
-        }
-      ]
+      "warnings": []
     },
     {
       "name": "rtc_horizon_8_margin_low",
@@ -213,10 +203,6 @@
         {
           "code": "rtc_margin_low",
           "text": "Execute horizon 8 plus about 3 beats of inference latency reaches 11 of 10 actions per chunk, so the client may wait for chunks; use a smaller horizon if it does."
-        },
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.025 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
         }
       ]
     },
@@ -285,12 +271,7 @@
       "env": [
         "no_proxy=localhost,127.0.0.1,::1"
       ],
-      "warnings": [
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.025 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
-        }
-      ]
+      "warnings": []
     },
     {
       "name": "open_loop_10",
@@ -357,12 +338,7 @@
       "env": [
         "no_proxy=localhost,127.0.0.1,::1"
       ],
-      "warnings": [
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.025 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
-        }
-      ]
+      "warnings": []
     },
     {
       "name": "steps_120_eval_3_minz_006",
@@ -499,12 +475,7 @@
       "env": [
         "no_proxy=localhost,127.0.0.1,::1"
       ],
-      "warnings": [
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.025 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
-        }
-      ]
+      "warnings": []
     },
     {
       "name": "custom_group_and_note",
@@ -572,12 +543,7 @@
       "env": [
         "no_proxy=localhost,127.0.0.1,::1"
       ],
-      "warnings": [
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.025 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
-        }
-      ]
+      "warnings": []
     },
     {
       "name": "unverified_model",
@@ -649,10 +615,6 @@
         {
           "code": "unverified_model",
           "text": "No real-GPU serving check is recorded for this model; watch the first steps with a hand on the physical e-stop."
-        },
-        {
-          "code": "min_z_below_task_table",
-          "text": "min-z 0.025 is below 0.05325, the floor the client measured for this task; the fingertips can reach the table."
         }
       ]
     },

@@ -230,7 +230,7 @@ ROS 日志目录取 `LEVI_ROS_LOG_DIR`，其次 `ROS_LOG_DIR`，再次 `~/.ros/l
 | `remote_host`、`robot_server_url` | 客户端到哪里找策略服务器和机器人服务器 | `"127.0.0.1"`、`"http://127.0.0.1:5000/"` |
 | `[cameras]` `view`、`wrist` | 两个 D405 的序列号（6 到 16 位数字，且不相同），客户端命令里总是写出 | `"262622274256"`、`"262622275490"` |
 | `[home]` `pose`、`duration_s` | 六个数的起始位姿，以及客户端回到那里用多长时间（1 到 30 秒：时间更短会让大幅度的移动变快） | `[0.481902, -0.011145, 0.235951, 3.119139, 0.008288, -0.883962]`、`3.0` |
-| `[safety]` `min_z_floor`、`min_z_default` | `--min-z` 的下限（表单只能抬高它）和默认值；都大于 0，且低于起始高度。模板里的 `0.025` 低于客户端测得的桌面高度（0.04658 m；客户端自己的下限是螺丝命令 0.075、盘子命令 0.05325），所以默认表单会带 `min_z_below_task_table` 警告；是保留这个值，还是把 `min_z_default` 设成客户端的下限、只让 `0.025` 作下限，由 marvel0 的主人决定 | `0.025`、`0.025` |
+| `[safety]` `min_z_floor`、`min_z_default` | `--min-z` 的下限（表单只能抬高它）和默认值；都大于 0，且低于起始高度。模板里的 `0.025` 低于客户端测得的桌面高度（0.04658 m）；marvel0 的主人在 2026-11-11 选它作默认值。只有螺丝（0.075）和盘子（0.05325）两条命令有客户端测得的下限，`min_z` 低于它时带 `min_z_below_task_table` 警告；其他命令没有测得的下限，不带这条警告 | `0.025`、`0.025` |
 | `max_xy`、`max_step_m`、`max_step_rad`、`rx_range`、`ry_range`、`rz_range` | 客户端的运动界限（范围写成 `[低, 高]`）；`max_xy` 须大于 0 且不超过 1.0、`max_step_m` 大于 0 且不超过 0.2、`max_step_rad` 大于 0 且不超过 0.5，否则整个文件被拒绝（客户端默认值分别是 0.85、0.10、0.35） | `0.85`、`0.10`、`0.35`、`[1.50, 4.03]`、`[-0.74, 0.96]`、`[-2.44, 0.77]` |
 | `binarize_gripper`、`require_matching_server`、`allow_unknown_prompt` | 客户端的三个开关 | `true`、`true`、`false` |
 | `[caps]` `max_steps_default`、`max_steps_cap`、`eval_num_default`、`eval_num_cap` | 每个片段的步数和片段数：默认值，以及表单不能超过的上限 | `500`、`3000`、`5`、`50` |
@@ -368,7 +368,7 @@ GPU 锁只从第 15 步持有到服务器常驻显存为止（状态离开 `star
 
 - `server_requirements`：模型和配置，以及策略服务器是否必须按 RTC 部署（带 `--rtc` 的客户端需要 RTC 服务器）；
 - `control`：控制频率带来的变化，用数字表示（见**控制频率**）；
-- `warnings`（从不拒绝）：`unverified_model`；`rtc_margin_low`，即执行步数加上约 3 拍推理延迟超过一个动作块的 10 个动作（10 Hz 时执行步数大于 7；拍数随频率增加，这时警告带着 `params`）；`rtc_never_fits`，即连执行步数取 1 也装不下；`control_hz_not_trained`、`control_hz_untested`、`step_cap_tight` 和 `episode_short`，用于 10 Hz 以外的频率（见**控制频率**）；`min_z_below_task_table`，即 `min_z` 低于客户端为这条任务测得的下限（螺丝命令 0.075，盘子命令和其他所有命令 0.05325）：显式的 `--min-z` 会盖过客户端自己的表，所以更低的值会降低那项任务的下限；
+- `warnings`（从不拒绝）：`unverified_model`；`rtc_margin_low`，即执行步数加上约 3 拍推理延迟超过一个动作块的 10 个动作（10 Hz 时执行步数大于 7；拍数随频率增加，这时警告带着 `params`）；`rtc_never_fits`，即连执行步数取 1 也装不下；`control_hz_not_trained`、`control_hz_untested`、`step_cap_tight` 和 `episode_short`，用于 10 Hz 以外的频率（见**控制频率**）；`min_z_below_task_table`，即 `min_z` 低于客户端为这条任务测得的下限（螺丝命令 0.075，盘子命令 0.05325；其他命令没有测得的下限，不警告）：显式的 `--min-z` 会盖过客户端自己的表，所以更低的值会降低那项任务的下限；
 - `hands`：手放在物理急停上；本页面从不启动机械臂栈或这个客户端。
 
 #### 控制频率
