@@ -661,7 +661,7 @@ MUTATIONS = [
     (
         "watcher: a second connection is not noticed",
         "run.py",
-        "        elif (c.clients or 0) > 1:",
+        "        elif c.extra_lasting:",
         "        elif False:",
         SUP,
     ),

@@ -98,6 +98,13 @@ KEY_NOT_TAKEN_S = 5.0
 KILL_WAIT_S = 3.0
 TICK_S = 0.5
 RED_WRITES = 2  # distinct monitor writes that show red before the page holds
+# A second connection to the policy server is a second client only once it has been
+# seen on EXTRA_LOOKS consecutive looks spanning EXTRA_S seconds. A real client stays
+# connected; a plain HTTP request to the port (another program's probe, which the
+# server rejects with 426) is connected for milliseconds, and counting it froze 3 of 5
+# real runs on 2026-11-11.
+EXTRA_LOOKS = 3
+EXTRA_S = 1.5
 MONITOR_STALE_S = 3.0
 LOG_KEEP = 10
 HISTORY_MAX_BYTES = 256 * 1024
@@ -863,6 +870,8 @@ class Context:
     key_age_s: float | None = None
     armed: dict | None = None  # the newest open challenge: purpose, expires_at
     clients: int | None = None  # connections the policy server has accepted
+    # more than one connection on EXTRA_LOOKS consecutive looks over EXTRA_S seconds
+    extra_lasting: bool = False
 
 
 def _fill(text: str, params: dict) -> str:
@@ -1090,7 +1099,7 @@ def notices(f: Facts, d: Derived, c: Context) -> list:
         and (c.key_age_s or 0.0) > KEY_NOT_TAKEN_S
     ):
         codes.append("key_not_taken")
-    if d.state in LIVE and (c.clients or 0) > 1:
+    if d.state in LIVE and c.extra_lasting:
         codes.append("extra_connection")
     rec = f.record or {}
     ex = rec.get("exit") or f.exit or {}
@@ -1522,6 +1531,8 @@ class Supervisor:
         self._label_ep: int | None = None
         self._enter_ep: int | None = None
         self._red: set = set()
+        self._extra_since: float | None = None  # first look of the current run of
+        self._extra_looks = 0  # looks with more than one connection, in a row
         self._adopted = False
         self._preflighting = False
         self._watcher: threading.Thread | None = None
@@ -1786,6 +1797,19 @@ class Supervisor:
                     self._red.add(monitor.stamp)
             elif monitor.state == "ok":
                 self._red.clear()
+            clients = self._clients(self._rec) if d.state in LIVE else None
+            if (clients or 0) > 1:
+                if self._extra_since is None:
+                    self._extra_since = self.host.monotonic()
+                    self._extra_looks = 0
+                self._extra_looks += 1
+            else:
+                self._extra_since, self._extra_looks = None, 0
+            lasting = (
+                self._extra_since is not None
+                and self._extra_looks >= EXTRA_LOOKS
+                and self.host.monotonic() - self._extra_since >= EXTRA_S
+            )
             profile = self._profile()
             return Context(
                 profile=profile["profile"],
@@ -1800,7 +1824,8 @@ class Supervisor:
                 if self._key_at is not None
                 else None,
                 armed=self.challenges.newest(),
-                clients=self._clients(self._rec) if d.state in LIVE else None,
+                clients=clients,
+                extra_lasting=lasting,
             )
 
     def _current(self) -> tuple:
@@ -2674,7 +2699,7 @@ class Supervisor:
             why = d.reason
         elif len(self._red) >= RED_WRITES and d.may_move:
             why = "monitor_red"
-        elif (c.clients or 0) > 1:
+        elif c.extra_lasting:
             why = "extra_connection"
         if why is not None:
             self._hold(why)

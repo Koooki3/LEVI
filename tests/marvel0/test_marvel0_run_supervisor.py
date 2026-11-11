@@ -1223,10 +1223,47 @@ def test_a_second_connection_to_the_policy_server_freezes_the_client(machine):
     running(m)
     m.write_net(clients=1)
     assert m.look()["clients"] == 1 and m.signals == []
-    m.write_net(clients=2)
+    m.write_net(clients=2)  # a second client connects and stays
     m.look()
+    assert m.signals == [], "one look is not enough: a probe is connected for ms"
+    for _ in range(2):
+        m.clock.advance(run.TICK_S)
+        m.look()
+    assert m.signals == [], "1.0 s is still under EXTRA_S"
+    m.clock.advance(run.TICK_S)
+    m.look()  # 1.5 s on every look in between: a second client
     assert m.signals == [(m.child.pid, signal.SIGSTOP)]
-    assert m.look()["reason"]["code"] == "held_extra_connection"
+    view = m.look()
+    assert view["reason"]["code"] == "held_extra_connection"
+
+
+def test_a_short_lived_connection_to_the_policy_server_never_freezes_the_client(
+    machine,
+):
+    """2026-11-11: another program sent plain HTTP to the policy port about once a
+    second; the server rejected each request (426) within milliseconds, but a look
+    that caught one counted two connections and froze 3 of 5 real runs. A probe
+    caught on one look, or on two looks in a row, is not a second client, and the
+    page does not even mention it."""
+    m = machine
+    m.start()
+    at_gate(m)
+    m.press("enter")
+    running(m)
+    for k in range(20):
+        m.set_session("running", step=4 + k)  # the client keeps writing
+        m.write_net(clients=2)  # this look catches a probe ...
+        view = m.look()
+        assert "extra_connection" not in [n["code"] for n in view["notices"]]
+        if k % 5 == 0:
+            m.clock.advance(run.TICK_S)  # ... sometimes the next one too
+            m.look()
+        m.write_net(clients=1)  # ... and then it is gone
+        m.clock.advance(run.TICK_S)
+        m.look()
+        m.clock.advance(run.TICK_S)
+    assert m.signals == []
+    assert m.look()["state"] == "running"
 
 
 def test_a_client_that_never_reaches_the_gate_is_ended(machine):

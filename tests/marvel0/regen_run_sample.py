@@ -226,6 +226,7 @@ def samples() -> dict:
             log=run.LogView(gate_ep=1, home_reached=1),
         ),
         clients=2,
+        extra_lasting=True,  # seen on EXTRA_LOOKS looks over EXTRA_S: a second client
     )
     out["awaiting_label"] = built(
         facts(
