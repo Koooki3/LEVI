@@ -89,7 +89,7 @@ process and lock facts, its screen, the click history and the notes.
   switch among them) ends it and sends nothing; D may take up to 10 minutes to ask (a prompt that comes later is not answered). A refusal of the start is shown under the button.
   **What this gives up, and why that is acceptable.** After the click the person no longer reads D's printed summary of the run (the reviewed scene, limits, checkpoints, providers) before `execute <run>` is sent; it stays on D's screen in the card. The run that is started is the one that was prepared: the page refuses a start whose prepared plan, binding, `RUN.json` and templates differ from their recorded hashes (`prepared_changed`, `templates_changed`), the command is byte for byte the printed one, and D itself refuses a start whose checks fail (its start pose, its providers). The long variant, which exists because an earlier policy switch did not end cleanly and needs a person's reading of its logs, keeps its window.
 - **The live service and leftovers**: when the live annotation service holds :8100, or an earlier D left AERI units
-  behind, a button with a confirm window stops exactly those (nothing hand-started), with the backend's reasons when it
+  behind, one press of a button stops exactly those (nothing hand-started; no window, a line beside the button says what it does), with the backend's reasons when it
   refuses.
 - **The hosted terminal D**: the state in words and a sentence on what it waits for, the **line D printed** quoted
   from its screen, how far the rounds are (from D's journal) and, in the forward loop, the subtask's step; the objects
@@ -112,8 +112,9 @@ differs from it** (a test compares the table with the backend's).
 | Level | Keys                                                                                     | What the page asks                                                                                                                                                                                                                                                                                                                                                                |
 | ----- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A     | `n`, `q`, cancel of a resume, the takeover's abort `a`                                   | one click                                                                                                                                                                                                                                                                                                                                                                         |
-| B     | `y` (list, with the release Enter of round 1: one button), Enter (release: one click, no window; resume), `o`, `p`, `h` (one button), `s`, `f`, `d`, `y` (resume)          | the key is off for **1.5 s** after it appears (a countdown on the button) and for **3 s** after the previous key; then one click opens a **confirm window** (Cancel has the initial focus; Escape and the backdrop cancel) and its Confirm sends the key                                                                                                                          |
-| C     | `execute <name>` (one click, no window: see above), the long variant after an unfinished policy switch, and the forced end | the same, with **one tick for every check terminal D itself asks a person to make before it takes the phrase**, then the two checks of the arm stack's windows that stay (hands and objects clear, no evaluation client; a hand on the e-stop is no tick, see below); Confirm stays off until every box is ticked. **The page sends the phrase itself, the document's own word for word, and nothing is typed** |
+| B     | `y` (list, with the release Enter of round 1: one button), Enter (release: one click; resume), `o`, `p`, `h` (one button), `s`, `f`, `d`, `y` (resume) | the key is off for **1.5 s** after it appears (a countdown on the button) and for **3 s** after the previous key; then **one press sends the key** (owner decision 2026-11-11: no window, no tick boxes, nothing typed; a line under the button says what the press does) |
+| C     | `execute <name>` (one click: see above), the long variant after an unfinished policy switch, and the forced end | the same, and the press **states every check terminal D itself asks a person to make before it takes the phrase**, then the two checks of the arm stack that stay (hands and objects clear, no evaluation client; a hand on the e-stop is no check, see below), all sent as true in `attest`; the line under the button lists them and names the button. **The page sends the phrase itself, the document's own word for word, and nothing is typed** |
+
 
 - The takeover's keys (`x X y Y z Z c u o g a`, state `await_assist`) are level B in the backend (the delay and the gap hold them back) but the page sends each with **one click and no window**: see "Takeover before the reset policy" below.
 - `o`, `p` and `h` are **one button** (L2-STEP5-SIMPLIFY-1117): "Home the arm: the gripper holds nothing, the path is clear,
@@ -134,29 +135,29 @@ differs from it** (a test compares the table with the backend's).
   the release prompt, then sends the Enter, by the same rules as the homing sequence (`autonomy-macro.ts`: each key only on
   its own prompt, the prompt id that the previous key did not answer, ready by the ordinary delay and gap; any other screen,
   a refused key or **3 minutes after the `y`** (the scene was stated ready at the click) ends it and sends nothing more, also when the release prompt shows up later; `n` and `q` stay). Later rounds have the release as a button of
-  its own. What the windows tick (the plain `execute` has none any more: it is answered after the click on Start, or by one click on its
+  its own. What one press states (the plain `execute` is not worded under the key any more: it is answered after the click on Start, or by one click on its
   own button with the sentences beside it, and carries D's five + the two as `attest`). `execute_variant`: the four of D's policy
   switch check (each leftover unit with `systemctl --user status`, the policy ports with `ss -ltnp`, `nvidia-smi`, the
   arm at its home pose) + D's five + the two. The forced end: the two (D asks nothing there). The lists are written
   from the profile's own texts (`levi/marvel0/aeri_prompts.json`) and a test fails when a text names an item that has
-  no tick or the other way round; the window also quotes the line D is showing, so the person confirms that prompt. The
-  window that answers the long phrase prompt (`execute_variant`) also **quotes what D printed above it**, verbatim:
+  no statement or the other way round; the card quotes the line D is showing, so the person presses on that prompt. The
+  two keys that answer the phrase prompt (`execute`, `execute_variant`) also have **what D printed above it** quoted above the keys, verbatim:
   the last 30 lines of its screen, without the prompt's own line. D prints the run's reviewed summary there and, when an
   earlier policy switch did not end cleanly, the logs to check. The document has no separate fields for those lines (the
   screen tail is the only place they are), so the page quotes the screen and picks nothing out of it. A level C key whose
   document gives no phrase is never sent (the page does not make one up; it says so as its own mistake).
-- **What a click sends as `attest`.** A key that has ticks (`execute`, `execute_variant`, `release_round`) and the forced
-  end send the codes of the ticks that were set, in the window's order, in the `attest` field of the request: exactly the
-  codes of that key's required ticks, never fewer (the page refuses to build a request with fewer, `attest_incomplete`).
+- **What a press sends as `attest`.** A key that has statements (`execute`, `execute_variant`, `release_round`) and the forced
+  end send the codes of those statements, all of them, in the line's order, in the `attest` field of the request: exactly the
+  codes of that key's required statements, never fewer (the page refuses to build a request with fewer, `attest_incomplete`).
   The backend holds the same table (`aeri_state.KEY_ATTEST`) and refuses any other list. This stops a mistake of the page
   or of a click; it is no barrier against another program of the same account, which can send the same list. A test reads
   the backend's table and compares it with the page's.
 - **The Enter that asks to resume** is level B for both kinds of wait (the backend cannot be sure which kind a wait is, so
-  the asking Enter has the delay, the gap and the presence check too). Its window says "step 1 of 2: D should ask again; if
+  the asking Enter has the delay, the gap and the presence check too). Its line says "step 1 of 2: D should ask again; if
   it resumes at once instead, the arm may move" for the wait that asks twice, and "D resumes at once" for the other.
-- A window whose prompt moved on while it was open (another run, another state counter, another prompt id, or a prompt
-  of another kind than the key's) closes by itself and sends nothing; `pressKey` itself also refuses a key for a prompt
-  other than the one D shows.
+- A press is made on the state the page is looking at: when the prompt moves on (another run, another state counter,
+  another prompt id, or a prompt of another kind than the key's) the old key is gone or off, and `pressKey` itself refuses
+  a key for a prompt other than the one D shows.
 - A click carries what the page was looking at (`seen`: run id, state counter, prompt id), the key's one-time token and
   this tab's id; the backend compares `seen` with its own state and sends nothing when they differ. A read older than 2 s
   switches every key off. The delay the page takes from the backend's `not_before` is bounded by 3 s, so a browser clock
@@ -187,8 +188,9 @@ differs from it** (a test compares the table with the backend's).
   the caption beside it says so. If the page itself hangs, `scripts/aeri_page_stop.py` (named on the card) sends D one
   Ctrl+C.
 - **Force-end** is a visible section of the card while D is alive: the button is on only when D's wrap-up shows no
-  progress and is otherwise disabled with the reason in view (the backend's, else the page's own sentence); a window with
-  a danger button and the two ticks; the units may stay behind.
+  progress and is otherwise disabled with the reason in view (the backend's, else the page's own sentence); one press of a
+  button that states the two checks (no window); the units may stay behind.
+
 - **The chain at the top of the page** follows D: a D that lives is a run (its node is ready, working, a problem, or needs a
   look, by D's state, and stale when it was not read lately). The backend counts D as an active run (`run_active`), which
   is why the arm stack's stop and start (blocker `run_active`), a policy-server deploy (`aeri_run_live`) and the evaluation
@@ -227,12 +229,12 @@ the arm controller is on, and under `nice -n 19 taskset`):
 - `autonomy-review2.test.tsx` and `autonomy-review-docs.json`: the second round of reviews. The json holds three documents
   the reviewers recorded from the real backend functions (an adopted D whose Ctrl+C went unanswered, one read at once,
   and a run whose site file is broken), unedited; the tests run the page on them (Stop, the switch turned off mid-run, the
-  release tick, the quote of D's screen);
+  release statement, the quote of D's screen);
 - DOM: `autonomy-run.test.tsx` (every state of the samples, level A and B keys, one request per click),
-  `autonomy-confirm.test.tsx` (the ticks of the level C windows, each one needed; the phrase; the window closing with the
+  `autonomy-confirm.test.tsx` (the statements of the level C presses, all of them; the phrase; the keys following the
   prompt; `pressKey` on its own), `autonomy-poll.test.tsx` (how often it reads, the dock's watch, the lazy load, the
   boundary), `autonomy-chain.test.ts` (the chain's run node follows D),
-  `autonomy-actions.test.tsx` (Stop, the windows of the other keys, the dead and stuck states, presence, switched off,
+  `autonomy-actions.test.tsx` (Stop, the other keys, the dead and stuck states, presence, switched off,
   Chinese), `autonomy-prepare.test.tsx` (readiness, preparing, starting, the live service and leftovers),
   `autonomy-page.test.tsx` (the mount on the page);
 - `tests/marvel0/mutate_autonomy_ui.py` breaks one gate at a time in a temporary state of the front end and requires a
@@ -245,7 +247,7 @@ nothing reaches a backend route or a robot port.
 ## Not verified
 
 The first run on the real robot has not happened. Unverified until then: how the page's pty and `uv` carry Ctrl+C and the
-hang-up to D, the numbers in the table above (1.5 s, 3 s, 5 s, 2 s, 15 s are guesses to be measured), that the tick
+hang-up to D, the numbers in the table above (1.5 s, 3 s, 5 s, 2 s, 15 s are guesses to be measured), that the statement
 lists match D's texts on a version of the AERI code other than the profiles on record (a test compares them with the
 pinned texts of every profile, in both languages), the zh prompt wording of the pinned code on the real robot, the live
 service's stop through its unit on the real machine, local mode on the real robot, and that the
@@ -323,8 +325,8 @@ AERI 是一个闭环：视觉模型规划子任务，策略执行，判定器判
   终端 D 自己在接受确认语之前要人确认的（已核对的场景、限位、检查点、生效的提供方、硬件就绪情况）、手和物体离开夹爪与手臂的活动范围、没有评测客户端，以及启动会做什么。
   页面随启动发出清单；它启动的 D 一显示启动提示，页面就自己回答 `execute <运行名>`（后端的确认语，七个代码作为 `attest`），规则同其他序列（`autonomy-macro.ts`，序列 `start`）：
   只在确认语提示上发；任何别的画面（包括策略切换未收尾后的长确认语）都会结束序列且不发任何键；D 最多可能要 10 分钟才问（更晚出现的提示不回答）。启动被拒绝时，原因显示在按钮下面。
-  **这放弃了什么，为什么可以接受。** 点击之后，人不再先读 D 打印的运行摘要（已核对的场景、限位、检查点、提供方）就由页面发出 `execute <运行名>`；摘要仍在卡片里 D 的屏幕上。被启动的就是已准备的那次运行：页面拒绝准备好的计划、绑定、`RUN.json` 和模板与记录的哈希不一致的启动（`prepared_changed`、`templates_changed`），命令与打印的逐字节相同，D 自己也会拒绝检查不通过的启动（起始位姿、提供方）。因上一次策略切换没有干净结束而需要人读日志的长确认语，仍保留它的窗口。
-- **实时服务和残留单元**：实时标注服务占着 :8100，或上一次的 D 留下了 AERI 单元时，会出现一个带确认窗口的按钮，只停止
+  **这放弃了什么，为什么可以接受。** 点击之后，人不再先读 D 打印的运行摘要（已核对的场景、限位、检查点、提供方）就由页面发出 `execute <运行名>`；摘要仍在卡片里 D 的屏幕上。被启动的就是已准备的那次运行：页面拒绝准备好的计划、绑定、`RUN.json` 和模板与记录的哈希不一致的启动（`prepared_changed`、`templates_changed`），命令与打印的逐字节相同，D 自己也会拒绝检查不通过的启动（起始位姿、提供方）。因上一次策略切换没有干净结束而需要人读日志的长确认语，也是点一下（不弹窗），按钮下面的一行字列出它代表的每一项。
+- **实时服务和残留单元**：实时标注服务占着 :8100，或上一次的 D 留下了 AERI 单元时，会出现一个按钮，点一下（不弹窗，按钮旁的一行字写明它做什么）只停止
   这些（不动手工启动的），被拒绝时显示后端的原因。
 - **托管的终端 D**：用文字说出状态和它在等什么；**引用 D 屏幕上打印的那一行**；轮次进度（来自 D 的日志），正向循环里还有子任务
   的步数；视觉模型列出的物体（表格，手机上变成堆叠的行；**只对照桌面核对后再确认**）；人工等待需要做什么，续跑之前先手动
@@ -342,8 +344,9 @@ AERI 是一个闭环：视觉模型规划子任务，策略执行，判定器判
 | 级别 | 键                                                                          | 页面要求                                                                                                                                                                                                                                                              |
 | ---- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A    | `n`、`q`、续跑的取消                                                        | 点一下                                                                                                                                                                                                                                                                |
-| B    | `y`（清单，与第 1 轮的放行 Enter 是一个按钮）、Enter（放行：一次点击、无窗口；续跑）、`o`、`p`、`h`（一个按钮）、`s`、`f`、`d`、`y`（续跑） | 键出现后 **1.5 秒**内、以及上一个键之后 **3 秒**内保持关闭（按钮上倒计时）；然后点一下打开**确认窗口**（“取消”有初始焦点；Esc 和点背景都是取消），窗口里的“确认”才发送这个键                                                                                          |
-| C    | `execute <名>`（一次点击、无窗口，见上）、上次策略切换未收尾后的长确认语、强制结束                    | 同上，另有**终端 D 自己在接受确认语之前要人检查的每一项，各是一个勾选框**，再加手臂栈各个窗口留下的两项（手和物体离开夹爪与手臂的活动范围、没有评测客户端；手在物理急停上不再是勾选项，见下）；全部勾选之前“确认”保持关闭。**确认语由页面自己发送，逐字取自后端文档，不用输入任何东西** |
+| B    | `y`（清单，与第 1 轮的放行 Enter 是一个按钮）、Enter（放行：一次点击；续跑）、`o`、`p`、`h`（一个按钮）、`s`、`f`、`d`、`y`（续跑） | 键出现后 **1.5 秒**内、以及上一个键之后 **3 秒**内保持关闭（按钮上倒计时）；然后**点一下就发送这个键**（用户 2026-11-11 的决定：不弹窗、不勾选、不输入；按钮下面的一行字写明这一下做什么） |
+| C    | `execute <名>`（一次点击，见上）、上次策略切换未收尾后的长确认语、强制结束 | 同上，这一下**表示终端 D 自己在接受确认语之前要人检查的每一项**，再加手臂栈留下的两项（手和物体离开夹爪与手臂的活动范围、没有评测客户端；手在物理急停上不再是检查项，见下），都作为 true 放进 `attest`；按钮下面的一行字列出它们并写明按钮名。**确认语由页面自己发送，逐字取自后端文档，不用输入任何东西** |
+
 
 - 接管的键（`x X y Y z Z c u o g a`，状态 `await_assist`）在后端是级别 B（延迟和间隔拦着它们），但页面**一次点击、没有窗口**就发出：见下面的“复位策略之前的接管”。
 - `o`、`p`、`h` 是**一个按钮**（L2-STEP5-SIMPLIFY-1117）：“回位：夹爪内无物、路径通畅、回位会张开夹爪”，按钮旁写明这一下点击代表什么，没有窗口。页面随后通过普通的按键请求逐个发送这三个键，
@@ -354,19 +357,19 @@ AERI 是一个闭环：视觉模型规划子任务，策略执行，判定器判
 - **放行一轮与清单确认（L2-STEP5-SIMPLIFY-1117）。** 终端 D 的 `sub_release` 处的 Enter（“确认场景就绪后按 Enter”）是**一次点击、没有窗口**：按钮旁写明它代表什么（这一轮的风险，以及“点一下，就是你保证场景已就绪：
   物体就位、周围无人”），页面把后端仍然要求的那一项 `scene_ready` 作为 `attest` 发出。清单确认 `y` 和**第 1 轮**的放行 Enter 是**一个按钮**（“清单无误、场景就绪：放行第 1 轮”）：
   页面先发 `y`，等 D 显示放行提示，再发 Enter，规则与回位序列相同（`autonomy-macro.ts`：每个键只在自己的提示上发，提示 id 不是上一个键所答的，按钮按平常的延迟和间隔就绪；
-  任何别的画面、被拒绝的键或 **`y` 之后超过 3 分钟**（点击时保证的是场景此刻就绪）都会结束序列并不再发送，放行提示来得更晚也一样；`n`、`q` 仍在）。之后各轮的放行是它自己的按钮。窗口勾选什么（普通的 `execute` 不再有窗口：在点“启动”之后由页面回答，或者点它自己的按钮，旁边写明了它代表什么，并把 D 的五项加那两项作为 `attest` 发出）：`execute_variant`：D 的策略切换检查的四项（逐个服务单元用 `systemctl --user status`、
+  任何别的画面、被拒绝的键或 **`y` 之后超过 3 分钟**（点击时保证的是场景此刻就绪）都会结束序列并不再发送，放行提示来得更晚也一样；`n`、`q` 仍在）。之后各轮的放行是它自己的按钮。一次点击表示什么（普通的 `execute` 不再在键下面写：在点“启动”之后由页面回答，或者点它自己的按钮，旁边写明了它代表什么，并把 D 的五项加那两项作为 `attest` 发出）：`execute_variant`：D 的策略切换检查的四项（逐个服务单元用 `systemctl --user status`、
   策略端口用 `ss -ltnp`、`nvidia-smi`、机械臂在回位姿态）+ D 的五项 + 那两项。强制结束：那两项（D 在这里不要求任何检查）。
-  这些清单照档案自己的文本（`levi/marvel0/aeri_prompts.json`）写成，有测试在文本点名了某一项却没有对应勾选、或反过来时失败；
-  窗口里还引用 D 此刻显示的那一行，让人确认的就是这个提示。回答长确认语提示的窗口（`execute_variant`）还会**原样引用
+  这些清单照档案自己的文本（`levi/marvel0/aeri_prompts.json`）写成，有测试在文本点名了某一项却没有对应表示项、或反过来时失败；
+  卡片上引用 D 此刻显示的那一行，让人点的就是这个提示。回答确认语提示的两个键（`execute`、`execute_variant`）还会在键的上方**原样引用
   D 在这个提示上方打印的内容**：它屏幕的最后 30 行，不含提示自己的那一行。D 在那里打印这次运行已核对的摘要；如果上一次策略切换没有干净结束，
   还有需要检查的日志。文档里没有单独的字段放这些行（它们只出现在屏幕尾部），所以页面引用屏幕本身，不从中挑选。文档没有给出确认语的 C 级键绝不发送
   （页面不自己编，并把它当作页面自己的错误说出来）。
-- **一次点击把什么作为 `attest` 发出。** 有勾选的键（`execute`、`execute_variant`、`release_round`）和强制结束，会把已勾选项的代码按窗口里的顺序
+- **一次点击把什么作为 `attest` 发出。** 有表示项的键（`execute`、`execute_variant`、`release_round`）和强制结束，会把全部表示项的代码按提示行里的顺序
   放进请求的 `attest` 字段：正好是该键必需的那些代码，不会少（页面拒绝构造少于这些的请求，错误码 `attest_incomplete`）。后端持有同一张表
   （`aeri_state.KEY_ATTEST`），拒绝任何其他清单。这防的是页面或一次点击的失误，防不了同一账号下的其他程序，它们可以发送同样的清单。有测试读取后端的表并与页面的对照。
 - **请求续跑的那个 Enter** 对两种等待都是 B 级（后端无法确定一次等待属于哪一种，所以这个询问的 Enter 同样有延迟、间隔和在场检查）。
-  对要求确认两次的等待，窗口里写“两步中的第一步：D 应当再问一次；如果它直接续跑，手臂可能会动”；对 D 直接续跑的等待，写“D 立即续跑”。
-- 窗口打开期间提示已经变了（运行号、状态计数、提示号变了，或者提示种类不再是这个键对应的），窗口会自己关闭，什么都不发；
+  对要求确认两次的等待，提示行里写“两步中的第一步：D 应当再问一次；如果它直接续跑，手臂可能会动”；对 D 直接续跑的等待，写“D 立即续跑”。
+- 点击总是按页面当前看到的状态发出：提示变了（运行号、状态计数、提示号变了，或者提示种类不再是这个键对应的）时旧的键消失或变灰；
   `pressKey` 本身也拒绝发送与 D 当前显示的提示不符的键。
 - 一次点击带着页面当时看到的内容（`seen`：运行号、状态计数、提示号）、这个键的一次性令牌和本标签页的编号；后端把 `seen`
   和自己此刻的状态比较，不一致就什么都不发。读取结果超过 2 秒，所有键都关闭。页面从后端的 `not_before` 取的等待最多 3 秒，所以浏览器时钟差几分钟也不会把键锁住（后端仍按自己的时间强制执行）。可见且有焦点的标签页每 5 秒向后端报一次在场
@@ -387,7 +390,7 @@ AERI 是一个闭环：视觉模型规划子任务，策略执行，判定器判
   卡片滚出视野时，
   窗口底部的停靠条重复它。页面上的任何东西都不是急停，旁边的说明也这么写。如果页面本身卡住，用卡片上写明的
   `scripts/aeri_page_stop.py` 给 D 发一次 Ctrl+C。
-- **强制结束**在 D 活着时是卡片里一个直接可见的小节：按钮只在 D 的收尾没有进展时可用，否则显示为禁用并在旁边写明原因（后端的原因，没有就用页面自己的一句话）；窗口里是危险色按钮和那两项勾选；单元可能会残留。
+- **强制结束**在 D 活着时是卡片里一个直接可见的小节：按钮只在 D 的收尾没有进展时可用，否则显示为禁用并在旁边写明原因（后端的原因，没有就用页面自己的一句话）；点一下就发送，表示那两项（不弹窗）；单元可能会残留。
 - **页面顶部的链条**跟随 D：活着的 D 就是一次运行（它的节点按 D 的状态显示为就绪、进行中、有问题或需要看一眼，很久没读到则显示
   过期）。后端把 D 算作活动运行（`run_active`），所以 D 活着期间手臂栈的停止和启动（阻挡原因 `run_active`）、策略服务器的部署（`aeri_run_live`）、评测客户端的启动（`no_aeri`）
   都被拒绝；页面显示后端给出的阻挡原因。
@@ -416,10 +419,9 @@ AERI 是一个闭环：视觉模型规划子任务，策略执行，判定器判
   `autonomy-contract.test.ts`（路由、请求体、常量、键表）、`autonomy-catalog.test.ts`（后端命名的每个代码在两种语言里都有文案；
   中文规则；没有任何文字自称急停）、`autonomy-styles.test.ts`；
 - `autonomy-review2.test.tsx` 和 `autonomy-review-docs.json`：第二轮审查。json 里是审查者用真实后端函数录下的三份文档（重启后找回、Ctrl+C 没有回应的 D；
-  刚找回时读到的同一个 D；站点文件损坏的一次运行），未经编辑；测试用它们跑页面（停止、运行中被关掉的开关、放行勾选、D 屏幕的引用）；
-- DOM：`autonomy-run.test.tsx`（样本里的每个状态、A 级和 B 级键、一次点击一个请求）、`autonomy-confirm.test.tsx`（C 级窗口的勾选，每
-  一项都必需；确认语；窗口随提示一起关闭；`pressKey` 本身）、`autonomy-poll.test.tsx`（读取频率、停靠条的监视、按需加载、边界）、
-  `autonomy-chain.test.ts`（链条的运行节点跟随 D）、`autonomy-actions.test.tsx`（停止、其他键的窗口、
+  刚找回时读到的同一个 D；站点文件损坏的一次运行），未经编辑；测试用它们跑页面（停止、运行中被关掉的开关、放行的表示项、D 屏幕的引用）；
+- DOM：`autonomy-run.test.tsx`（样本里的每个状态、A 级和 B 级键、一次点击一个请求）、`autonomy-confirm.test.tsx`（C 级点击表示的全部项；确认语；键随提示变化；`pressKey` 本身）、`autonomy-poll.test.tsx`（读取频率、停靠条的监视、按需加载、边界）、
+  `autonomy-chain.test.ts`（链条的运行节点跟随 D）、`autonomy-actions.test.tsx`（停止、其他键的提示行、
   终止和卡住的状态、在场信号、关闭时、中文）、`autonomy-prepare.test.tsx`（就绪、准备、启动、实时服务和残留单元）、
   `autonomy-page.test.tsx`（页面上的挂载）；
 - `tests/marvel0/mutate_autonomy_ui.py` 在前端的临时副本里每次破坏一道门，并要求至少有一个测试失败（116 条；`MUTATE_CORES=16-19` 指定可用的核）。
@@ -430,7 +432,7 @@ AERI 是一个闭环：视觉模型规划子任务，策略执行，判定器判
 ## 未验证
 
 还没有在真机上跑过。在那之前没有验证的有：页面的 pty 和 `uv` 怎样把 Ctrl+C 与挂断传给 D；上表里的数字（1.5 秒、3 秒、5 秒、
-2 秒、15 秒都是待测的猜测值）；勾选清单在档案已记录的版本之外的 AERI 代码上是否仍与 D 的文本一致（有测试把它们和每个档案的固定文本逐一对照，中英文都查）；固定代码在真机上的中文提示词措辞；实时服务经它自己的单元停止在真机上的表现；本地模式在真机上；以及 AERI 的日志分不出
+2 秒、15 秒都是待测的猜测值）；表示项清单在档案已记录的版本之外的 AERI 代码上是否仍与 D 的文本一致（有测试把它们和每个档案的固定文本逐一对照，中英文都查）；固定代码在真机上的中文提示词措辞；实时服务经它自己的单元停止在真机上的表现；本地模式在真机上；以及 AERI 的日志分不出
 这是本页上的点击还是终端里的按键（只有本页自己的点击记录能分出来）。
 
 **复位策略之前的接管（`GRASP_ASSIST`）。** 运行窗口在复位泳道里显示状态 `GRASP_ASSIST`（“操作员接管：先抓取，再交给复位策略”），`human_assisted` 运行里灰显（永远不会进入）。对于用表单的 `grasp_assist` 开关准备的运行（[AERI 准备](MARVEL0_AERI_PREP.md)），且代码版本的档案有 `grasp_assist` 能力（`main-ab38c7b1` 或 `main-e72962fa`；**站点必须把 `site.toml` 里的 `[aeri] profile`、`pin_sha`、`worktree` 改成这个档案，这是操作员的决定，没有任何代码会替他做**），终端 D 等按键时自治卡片显示**接管的每个键一个按钮**：`x+`/`x-`、`y+`/`y-`、`z+`/`z-`（按本次运行的 `step_m` 走一小步，至多 2 cm，有界）、夹爪正转/反转（偏航键，绕竖直轴，单独一行“转动夹爪”）、闭合、抬升 2 cm、张开、交给复位策略、放弃（保持不动，不回位）。每个按钮带着它的字节（`x X y Y z Z r R c u o g a`，即 `grasp_assist.KEY_CHARS` 的字母；两个偏航按钮（`assist_yaw_pos`、`assist_yaw_neg`）只在终端 D 的键表列出它们时才显示，只有 `yaw_enabled: true` 的作业才有；`grasp_source: auto` 的作业没有人按键，见[流水线](AUTOMATIC_PIPELINE.zh-CN.md)）和双语标签，同一块里写明**这不是急停；手放在急停上**，并显示从 D 的等待行读出的实测夹爪开度和最近的持物事实。规则都有测试：

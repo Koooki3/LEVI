@@ -468,7 +468,7 @@ The notice is shown when the state is `failed`, `dead`, `stopping`,
 `foreign_listener` or `unknown` and the arm controller's marker file is present
 or unknown, or an evaluation session has not ended or cannot be read (the page
 cannot ask the robot whether it is homed). A stop that cut a connected client
-off (forced with the extra phrase) is remembered in the deploy record, and the
+off (forced with the Force stop button) is remembered in the deploy record, and the
 notice then stays also in the `idle` state after it, until the marker file is
 gone and no session is open; a reload of the page does not lose it.
 
@@ -592,7 +592,7 @@ Only the `cfg_configs` take `--cfg-guidance-scale`. The family `pi05_fr3_sp` (an
 any `restricted_prefixes`) takes only the client's two task instructions. An option not
 in `verified` carries the label `unverified`: no real-GPU serving check is
 recorded for it, and a deploy of it needs `accept_unverified` as well as the
-phrase (which the confirm window sends). The folder is read once in 30 seconds.
+phrase (which the Deploy button sends: for such a model the button is labelled "Deploy (model not verified)" and pressing it is the acceptance, for that press only). The folder is read once in 30 seconds.
 
 #### The policy server panel
 
@@ -607,13 +607,15 @@ is marked `unverified`), an RTC switch (on by default), a VRAM fraction dropdown
 with the site's presets and, for each, the free memory it needs and whether it is
 free now, and a guidance scale field for a CFG model (empty uses the default).
 Checkpoints that are not offered are folded under "n checkpoint(s) not offered"
-with the reason. **Deploy** opens a dialog with the model, config, RTC, fraction
-and memory, the reminder that nothing on the page is an emergency stop, for an
-unverified model a box to accept it, and nothing to type: it is a confirm window
-whose Confirm button is on once the boxes are ticked, and the page sends the
-phrase `deploy <model>` itself (the backend still checks it). The dialog's intro
-also says: "Do not press Deploy while a server is being started by hand in a
-terminal; the page can only see it once it listens." The Deploy button of the
+with the reason. **Deploy** is one press (owner decision 2026-11-11: no window, no
+tick boxes, nothing to type): the page sends the phrase `deploy <model>` itself
+(the backend still checks it) and the choices of the form, which stay on the
+card above the button. A line beside the buttons says that nothing on the page is
+an emergency stop and what Deploy starts, and also: "Do not press Deploy while a
+server is being started by hand in a terminal; the page can only see it once it
+listens." For a model with no recorded real-GPU check the button is labelled
+"Deploy (model not verified)" and the line says so: pressing it is the
+acceptance (`accept_unverified: true` for that press only). The Deploy button of the
 card is off, with the reason beside it, while the state is not `idle`,
 `failed` or `dead`, while a check blocks, while the chosen fraction needs more
 memory than is free, and while the state cannot be read. **Stop policy server** appears only
@@ -622,13 +624,13 @@ policy port it is one press: no window, the page sends the stop phrase itself
 (the server still checks it), the button is off and busy until the server has
 answered (a second press sends nothing), and a refusal is shown on the card. A
 line beside the button says so, and that the unit is given up to `stop_timeout_s`
-+ 30 seconds to end. With a client connected, the card says in that line that
-the client must be stopped first for a one-press stop, and the press opens the
-confirm window as before: it sends the stop phrase itself, asks for the extra
-phrase to be typed (one of the two typed overrides that stay) and says how long
-the stop may take. A client that connects after the page last read the port is
-refused by the server (`client_connected`); the press then opens that same
-window. The server's own checks are unchanged. For a server started by
++ 30 seconds to end. With a client connected, the plain Stop is off and the line says
+that the client must be stopped first for a one-press stop, or that **Force
+stop** cuts it off: that separate button sends the stop phrase and the extra
+phrase itself, in one press, and nothing is typed. A client that connects after the
+page last read the port is refused by the server (`client_connected`) and the
+refusal is shown on the card; the next read of the port offers Force stop. The
+server's own checks are unchanged. For a server started by
 hand there is no Stop, only the instruction to press Ctrl+C in its terminal. The
 page reads the state every 3 seconds while the tab is visible (not while it is
 hidden; the wait doubles up to 30 seconds after a failure, and an answer older
@@ -772,7 +774,7 @@ and fraction are checked again by the deploy itself. A stop is offered
 runs, or `stopping` with the unit still up and no stop of this process going on. The answer also holds the readiness flags, the `failure`, the
 `gpu` numbers, the `vram` need of each preset, `stop_blockers` (`client_connected`,
 `foreign_listener`, `net_unreadable`), `live_annotation`, `estop`, `notes`,
-`confirm` (the phrases the confirm window sends) and `operation` (the deploy or stop in progress).
+`confirm` (the phrases the buttons send) and `operation` (the deploy or stop in progress).
 A failed or dead record stays visible until the next deploy replaces it.
 
 Who owns a listening socket is decided from the processes of the panel's **own**
@@ -834,9 +836,9 @@ A short-lived connection to the port (a health probe from another tool) also
 blocks a stop until it ends.
 
 **Confirmations.** A write is refused (`confirm_required`, 400) unless the phrase
-in `confirm` matches exactly, naming the action and the model. The page's confirm
-window sends it for the person; a script sends it itself. Only the extra phrase
-for a stop under a connected client is still typed:
+in `confirm` matches exactly, naming the action and the model. One press of the page's
+button sends it for the person (no window, nothing typed); a script sends it itself. The
+extra phrase for a stop under a connected client is sent by the **Force stop** button:
 
 | Action | Phrase |
 | --- | --- |
@@ -1024,7 +1026,7 @@ training steps, which happens at 50 Hz) and `episode_short` (above 10 Hz, under
   the port between the final check and the unit's own bind (the unit's bind then
   fails and the log says `address_in_use`). A server that is still loading in a
   terminal (python started, nothing listening yet) is invisible to every check,
-  so the Deploy dialog says: "Do not press Deploy while a server is being
+  so the line beside Deploy says: "Do not press Deploy while a server is being
   started by hand in a terminal; the page can only see it once it listens."
 - **Status route.** While the panel's unit runs, `GET /api/levi/marvel0/status`
   reports the robot as busy, as it does for any running `levi-aeri-*` unit.
@@ -1093,7 +1095,7 @@ made until its owner decides it, so A's dry run always refuses on
 
 The writes are a person's (the policy deploy's check: a Bearer credential is
 refused), carry a `request_id` (answered again, never done twice) and the
-phrase in `confirm` (the page's confirm window sends it):
+phrase in `confirm` (one press of the page's button sends it):
 
 | Route | Phrase | What it does |
 | --- | --- | --- |

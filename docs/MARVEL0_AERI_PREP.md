@@ -14,8 +14,8 @@ Stop) is `docs/MARVEL0_AERI_RUN.md`; the whole step is `docs/MARVEL0_AUTONOMY.md
 ## What the card does
 
 It is the part of Step 5 (Autonomy system) that gets an AERI run ready, **before** any terminal D exists. It starts nothing that
-moves: no D, no client, no policy server. It reads the machine passively, writes one run folder, and offers two stops with a
-typed phrase. Nothing here is an emergency stop; the gates stop mistakes, not another program of the same account; the barriers
+moves: no D, no client, no policy server. It reads the machine passively, writes one run folder, and offers two one-press stops (the page sends
+the phrase). Nothing here is an emergency stop; the gates stop mistakes, not another program of the same account; the barriers
 are Franka Desk and the physical emergency stop.
 
 - **Off by default.** `lab/marvel0/control.toml` needs `[aeri] enabled = true` (the control file of `docs/MARVEL0_RUN.md`). A missing
@@ -71,7 +71,7 @@ not read and down, built from the real rows, to test that gate on.
 
 **The one `warn` that is not in `WARN_OK` (L2-STEP5-SIMPLIFY-1117).** When the only thing on 8000 is the policy server **this page deployed in step 4**, `ports_free` and `no_policy_deploy` are `warn`, each with `params.own_policy` set to the unit and a sentence that starting D stops it (and that it stays stopped if the start is then refused, so it may have to be deployed again in step 4), instead of `refuse`. The page's own unit is identified from the deploy record and view (`deploy.Supervisor.status`: state `ready` or `starting`, `can_stop`, a unit named `levi-aeri-policy-manual-marvel0-*` that `record.UNIT_RE` accepts, the listener on the port "ours" by that view's cgroup check, no client connected) and from the socket table (nothing else on 8000, 8100 or 8110); never from another process's `/proc`. `aeri_run._row_passes` lets a `warn` of these two rows pass only with `own_policy` naming such a unit. While it holds, the `gpu_free` row counts the server's reserved fraction (`gpu.server_holds_mib`) as free. A hand-started server, a listener the view calls foreign or cannot read, a second listener on 8100 or 8110, a unit with another name, a connected client or a view without a stop all keep the rows as they were (`refuse`).
 
-The arm's pose is **not** read (it needs the robot server's port): "the arm is at home" stays a tick of the person's and the check
+The arm's pose is **not** read (it needs the robot server's port): "the arm is at home" stays a statement of the person's (sent with the press of Start) and the check
 of AERI's own start gate. `readiness_sha256` covers each row's code and level, the profile, the AERI HEAD and the prepared run's
 digests, **not** the numbers in `params`; the hosted run asks `aeri_ready.snapshot()` (always a fresh read) at its challenge and at its
 start and needs the two to be equal.
@@ -183,7 +183,7 @@ and `git` outputs on other machines; `stack_ready` against a running stack. The 
 ## 这张卡做什么
 
 它是第 5 步（自主系统）里把一次 AERI 运行准备好的部分，发生在任何终端 D 出现**之前**。它不启动任何会动的东西：不启动 D、客户端或策略服务。
-它被动读取机器状态，写一个运行文件夹，并提供两个需要键入短语的停止动作。这里没有任何东西是急停；这些门只防误操作，防不了同一账号下的其他程序；
+它被动读取机器状态，写一个运行文件夹，并提供两个点一下就执行的停止动作（短语由页面发送）。这里没有任何东西是急停；这些门只防误操作，防不了同一账号下的其他程序；
 真正的屏障是 Franka Desk 和物理急停。
 
 - **默认关闭。** 控制文件 `lab/marvel0/control.toml` 需要 `[aeri] enabled = true`。没有这一段就是关；这一段写坏了（不是表、有未知键、值不是布尔）也是关，
@@ -213,7 +213,7 @@ and `git` outputs on other machines; `stack_ready` against a running stack. The 
 
 **不在 `WARN_OK` 里的那一种 `warn`（L2-STEP5-SIMPLIFY-1117）。** 当 8000 上只有**本页在第 4 步部署的策略服务**时，`ports_free` 和 `no_policy_deploy` 不再是 `refuse`，而是 `warn`：`params.own_policy` 写着该单元，句子说明启动 D 会先停掉它（以及随后启动被拒绝时它仍是停止状态，可能要回第 4 步重新部署）。本页自己的单元由部署记录和视图（`deploy.Supervisor.status`：状态 `ready` 或 `starting`、`can_stop`、单元名符合 `record.UNIT_RE` 的 `levi-aeri-policy-manual-marvel0-*`、该视图按 cgroup 判断端口上的监听属于它、没有客户端连着）以及 socket 表（8000、8100、8110 上没有别的监听）认定，绝不读别的进程的 `/proc`。`aeri_run._row_passes` 只在 `own_policy` 写着这样的单元时才放行这两行的 `warn`。此时 `gpu_free` 把该服务保留的显存比例（`gpu.server_holds_mib`）算作空闲。手工起的服务、视图认为不是它的或读不出的监听、8100 或 8110 上的第二个监听、别的单元名、有客户端连着、视图不给停止，都保持原来的 `refuse`。
 
-机械臂位姿**不读**（那需要连机器人服务端口）：“臂在 home”仍由人勾选，再由 AERI 自己的起始门兜底。`readiness_sha256` 覆盖每行的 code 与 level、档案、AERI 的 HEAD 和已准备运行的摘要，
+机械臂位姿**不读**（那需要连机器人服务端口）：“臂在 home”仍是人的一项表示（点“启动”时一并发送），再由 AERI 自己的起始门兜底。`readiness_sha256` 覆盖每行的 code 与 level、档案、AERI 的 HEAD 和已准备运行的摘要，
 **不含** `params` 里的数字；托管运行在挑战和开始时各调一次 `aeri_ready.snapshot()`（总是新读），两次必须相等。
 
 ### `POST .../aeri/prepare`（短语 `prepare aeri run`）

@@ -254,7 +254,7 @@ describe("Stop", () => {
   });
 });
 
-describe("the windows of the other keys", () => {
+describe("the other keys: one press each", () => {
   test("execute: one click, no window, no tick; the backend's phrase and the seven codes sent by the page, nothing typed, once", async () => {
     const f = await openStep({ run: runDoc("await_phrase") });
     await pressKey(f.host, "execute");

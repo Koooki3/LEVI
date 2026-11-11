@@ -79,8 +79,8 @@ one (the pty's master is the page's).
   `KEY_GAP_S` after the last was seen taken; a key that moves the arm needs a tab that reported within `PRESENCE_S` and a
   fresh green health monitor. Two keys in a row sit in different places (`slot`): D flushes the keys typed before it asks
   the second step, so a double click must not be able to walk through both.
-- **The phrase is never typed** (L2-STEP5-SIMPLIFY-1117). The start of a run (`execute <name>`, or the long variant after an unfinished policy switch) is confirmed with the click on
-  Confirm in the key's window: the page sends the phrase itself, the document's own `phrase` of that key, word for word, and no window has a text field
+- **The phrase is never typed** (L2-STEP5-SIMPLIFY-1117). The start of a run (`execute <name>`, or the long variant after an unfinished policy switch) is confirmed by pressing
+  its key: the page sends the phrase itself, the document's own `phrase` of that key, word for word, and nothing of the start has a text field
   (`autonomy-phrase.test.tsx`); the backend still compares it. The start click of the card (`start aeri <name>`) works the same way.
 - **One-click homing** (L2-STEP5-SIMPLIFY-1117). The three keys `o`, `p`, `h` are one button, "Home the arm: the gripper holds nothing, the path is clear, homing opens the
   gripper", with what the click stands for written beside it (no window, no ticks). The click is the person's word for all three of D's questions. The page then sends the
@@ -88,17 +88,17 @@ one (the pty's master is the page's).
   and one byte per prompt hold for each as before; the server is unchanged. A key goes out only when D's document shows **the state and the prompt of that key**
   (`await_home_p` with a prompt of kind `home_p`, and a prompt id that is not the one the previous key answered) and the key is ready; between two prompts D may be `busy`.
   Any other state or prompt (D gone, another run, `unknown`, `stopping`, a skipped prompt), a key that is refused or not confirmed, or a wait of more than 45 s ends the sequence,
-  nothing more is sent, and a note says how far it got. **A person always wins over a sequence**: pressing any other key of the card (it ends the sequence first), the open confirm window of another key, a Stop on its way or recorded for the run, or a write of the page that is still on its way, end or hold the sequence at once and no further key goes out; a click starts again from the prompt D is at, and "Stop sending the rest" ends it by hand without stopping D. `q` stays.
+  nothing more is sent, and a note says how far it got. **A person always wins over a sequence**: pressing any other key of the card (it ends the sequence first), a Stop on its way or recorded for the run, or a write of the page that is still on its way, end or hold the sequence at once and no further key goes out; a click starts again from the prompt D is at, and "Stop sending the rest" ends it by hand without stopping D. `q` stays.
 - **The answer to D's start prompt follows the click on Start** (L2-STEP5-SIMPLIFY-1117). Start is one click with no window; the checklist
   (`scene_ok`, `area_clear`, `arm_home`) goes with the start request as before. Once the D it started is alive, the page's sequence `start`
   (`autonomy-macro.ts`) sends the `execute` key by the rules of the other sequences: only in state `await_phrase` with a prompt of kind `phrase`
   (the states `launching` and `services` before it are waited through, up to 10 minutes), with the document's phrase and the seven codes of
   `KEY_ATTEST["execute"]` as `attest`, which the server still requires and compares; any other screen (`await_phrase_variant` among them: the long
-  phrase after an unfinished policy switch keeps its window), a refused key, D gone or another run ends it and nothing more is sent. The server is unchanged.
+  phrase after an unfinished policy switch is its own press, with its own statements beside it), a refused key, D gone or another run ends it and nothing more is sent. The server is unchanged.
 - **No e-stop tick** (L2-STEP5-SIMPLIFY-1117; the owner: "the e-stop is always beside the arm, do not confirm it again and again"). "A hand on the physical e-stop" is no tick of the start checklist
-  (`aeri_state.ATTEST`), of the windows (`WINDOW_ATTEST`, `KEY_ATTEST`, the forced end) or of the page's request bodies (`Attest`, `Tick` of `aeri_run_api.py` are closed: a page of before the change
-  that still sends `estop` or `estop_hand` is refused with 422, and is reloaded). It is one standing line of the step, always shown above both cards (`marvel0.autonomy.honest`); no window repeats it.
-  The arm stack's own windows (steps 3 and 4) are not part of this change.
+  (`aeri_state.ATTEST`), of the statements of a key or of the forced end (`WINDOW_ATTEST`, `KEY_ATTEST`) or of the page's request bodies (`Attest`, `Tick` of `aeri_run_api.py` are closed: a page of before the change
+  that still sends `estop` or `estop_hand` is refused with 422, and is reloaded). It is one standing line of the step, always shown above both cards (`marvel0.autonomy.honest`); no press repeats it.
+  The arm stack's own presses (steps 3 and 4) are not part of this change: they still state a hand on the e-stop.
 - **Inventory and round 1** (L2-STEP5-SIMPLIFY-1117). `y` of the inventory prompt and the Enter of the release prompt of round 1 are one button, "The list is right and the
   scene is ready: release round 1", under the same rules as the homing: `y` goes at once, the Enter only when D shows its release prompt (`busy` in between: the start-pose check,
   an external answer), with `attest: ["scene_ready"]` as the backend requires; any other screen, a refused key or **3 minutes after the `y`** ends the sequence (the Enter is never sent later: the scene was stated ready at the click, and the hazard text beside the button says "within 3 minutes"). The release of every round
@@ -108,17 +108,17 @@ one (the pty's master is the page's).
   intent is written (and synced) before the byte; after the byte, a key that is **not seen taken** (a line of D's screen
   or a note of its journal, 5 s) locks that prompt for good (`key_unconfirmed`): it is **never sent again**. Only Stop
   and reading the screen remain. A crash after the intent loses a key and never doubles one.
-- **The ticks are held to on the server** (`attest`, second safety review N6). The window of a key that needs a person's check
-  shows one tick per check and the page sends their codes in `attest` (`KeyBody` and `EndBody`; a closed list of words, any other
+- **The statements are held to on the server** (`attest`, second safety review N6). The line under a key that needs a person's check
+  lists one statement per check (one press states them all; owner decision 2026-11-11: no window, no tick boxes) and the page sends their codes in `attest` (`KeyBody` and `EndBody`; a closed list of words, any other
   word is a 422). `aeri_state.KEY_ATTEST` says which codes each key needs: `execute` the five that terminal D's own start
-  warning names (`scene`, `limits`, `checkpoints`, `providers`, `hardware`) and the two of every window of the arm stack
+  warning names (`scene`, `limits`, `checkpoints`, `providers`, `hardware`) and the two of the arm stack
   (`hands_clear`, `no_client`); `execute_variant` the four of the unclean policy switch (`switch_units`,
-  `switch_ports`, `switch_gpu`, `switch_home`) before those; `end` the two of the stack windows; `release_round` the one
+  `switch_ports`, `switch_gpu`, `switch_home`) before those; `end` the two of the arm stack; `release_round` the one
   terminal D asks for the round (`scene_ready`: "when the scene is ready press Enter"); every other key none, and then
   `attest` must be empty. The server refuses (`attest_incomplete`, 400, with `missing` and `unexpected`) unless the codes
   sent are **exactly** those, none twice; the order is the page's. It is looked at after the state and the token (a stale page
   is still `stale_page`) and before anything is written. **This stops a mistake, not another program of the account**: the
-  same list can be sent by any program running as this user (the owner's decision: no typed phrase, ticks and delay).
+  same list can be sent by any program running as this user (the owner's decision: no typed phrase, one press and a delay).
   `tests/marvel0/fixtures/aeri_codes.json` carries the table as `key_attest`.
 - **Stop** (`POST /aeri/run/stop`). Ctrl+C: the terminal turns the byte into SIGINT for D's foreground group; D stops
   sending motion, holds the arm where it is, says so, and shuts its services down (VLM and policy units, the GPU lock),
@@ -165,7 +165,7 @@ one (the pty's master is the page's).
     start: when it is switched off during a run, every key of the open prompt is `allowed: false` with `why_not`
     `aeri_disabled`, and a press is refused with `aeri_disabled`, whatever token it holds. Stop and End are not keys and stay.
     The document's `enabled` is `false` meanwhile.
-- **End** (`POST /aeri/run/end`, phrase `end terminal D`, with the two ticks of `attest`). Only when the wrap-up is stuck
+- **End** (`POST /aeri/run/end`, phrase `end terminal D`, with the two statements of `attest`). Only when the wrap-up is stuck
   (`stalled`: Stop was sent, or D locked or completed, and nothing new for 150 s; 600 s while an external VLM answer is
   awaited), **or when D never answered**: the retry was used (`stop.phase` `retried`, no `interrupt` line from D or its
   journal) and `END_AFTER_RETRY_S` = 60 s have passed since it (the age of the last Ctrl+C: the page's retry, or a later time
@@ -331,20 +331,20 @@ only, so SIGINT reaches D before any SIGHUP.
   句子变了、日志里的清单与屏幕上的物体表对不上、D 活着而心跳停了、termios 读不出：状态为 `unknown`，只剩停止。刚出现的键灰显 `ARM_DELAY_S`，下一个键在
   上一个被看到取走后再等 `KEY_GAP_S`；让手臂动的键需要在 `PRESENCE_S` 内报到过的标签页和新鲜的绿色健康监视器。连续两步的键放在不同位置（`slot`）：
   D 在问第二步前会丢掉之前敲的键，双击不能一路走完两步。
-- **短语从不手敲**（L2-STEP5-SIMPLIFY-1117）。开始运行的短语（`execute <名>`，或策略切换未收尾后的长变体）由键窗口里的“确认”点击一并确认：页面自己发送文档里该键的 `phrase`，一字不差，
-  任何窗口都没有文本框（`autonomy-phrase.test.tsx`）；后端仍然比对。卡片上的启动点击（`start aeri <名>`）同理。
+- **短语从不手敲**（L2-STEP5-SIMPLIFY-1117）。开始运行的短语（`execute <名>`，或策略切换未收尾后的长变体）由点它的键一并确认：页面自己发送文档里该键的 `phrase`，一字不差，
+  启动的任何部分都没有文本框（`autonomy-phrase.test.tsx`）；后端仍然比对。卡片上的启动点击（`start aeri <名>`）同理。
 - **一键回位**（L2-STEP5-SIMPLIFY-1117）。`o`、`p`、`h` 三个键合成一个按钮“回位：夹爪内无物、路径通畅、回位会张开夹爪”，按钮旁边写明这一下点击代表什么（没有窗口、没有勾选）。
   这一下点击是人对 D 三个回位问题的回答。页面随后**通过普通的按键请求逐个**发送这三个键（`autonomy-macro.ts`、`use-macro.tsx`），所以令牌、`seen`、出现延迟、间隔、标签页在场和每个提示一个字节
   对每个键照旧成立，服务器没有改。只有当 D 的文档显示**这个键的状态和提示**（例如状态 `await_home_p` 且提示类型是 `home_p`，提示 id 不是上一个键所答的那个）且该键就绪时，才发这个键；两个提示之间 D 可以是 `busy`。
   任何别的状态或提示（D 没了、换了一次运行、`unknown`、`stopping`、跳过了一个提示）、某个键被拒绝或没被确认、或等了超过 45 秒，序列就结束，不再发任何键，并有一条说明告诉走到了哪一步；再点一次从 D 当前的提示继续，
   “不再发送后面的键”可手动结束它，不会停止 D。`q` 仍在。
-  **人永远优先于序列**：按卡片上任何别的键（先结束序列）、别的键的确认窗口打开、这次运行的停止正在发送或已记录、或页面还有一次写入在途，序列都会立刻结束或等待，不再发出任何键。
+  **人永远优先于序列**：按卡片上任何别的键（先结束序列）、这次运行的停止正在发送或已记录、或页面还有一次写入在途，序列都会立刻结束或等待，不再发出任何键。
 - **回答 D 的启动提示跟在“启动”点击之后**（L2-STEP5-SIMPLIFY-1117）。启动是一次点击、没有窗口；清单（`scene_ok`、`area_clear`、`arm_home`）仍随启动请求发出。它启动的 D 一旦存活，页面的序列 `start`
   （`autonomy-macro.ts`）按其他序列的规则发 `execute` 键：只在状态 `await_phrase`、提示类型 `phrase` 上发（之前的 `launching`、`services` 会等过去，最长 10 分钟），带文档里的确认语和
-  `KEY_ATTEST["execute"]` 的七个代码作为 `attest`，服务器仍然要求并比对；任何别的画面（包括 `await_phrase_variant`：策略切换未收尾后的长确认语仍保留它的窗口）、被拒绝的键、D 不在或换了运行，都会结束并不再发送。服务器没有改。
-- **没有急停勾选**（L2-STEP5-SIMPLIFY-1117；用户：“急停一直在手臂旁边，不用反复确认”）。“手放在物理急停上”不再是启动清单（`aeri_state.ATTEST`）、窗口（`WINDOW_ATTEST`、`KEY_ATTEST`、强制结束）
+  `KEY_ATTEST["execute"]` 的七个代码作为 `attest`，服务器仍然要求并比对；任何别的画面（包括 `await_phrase_variant`：策略切换未收尾后的长确认语也是点一下，旁边写明它代表什么）、被拒绝的键、D 不在或换了运行，都会结束并不再发送。服务器没有改。
+- **没有急停勾选**（L2-STEP5-SIMPLIFY-1117；用户：“急停一直在手臂旁边，不用反复确认”）。“手放在物理急停上”不再是启动清单（`aeri_state.ATTEST`）、键的表示项和强制结束（`WINDOW_ATTEST`、`KEY_ATTEST`）
   或页面请求体（`aeri_run_api.py` 的 `Attest`、`Tick` 是封闭的：改动之前的旧页面仍发 `estop` 或 `estop_hand` 会被 422 拒绝，重新加载页面即可）里的勾选项。它是本步骤始终显示在两张卡片上方的一行固定说明
-  （`marvel0.autonomy.honest`），任何窗口都不再重复。臂栈自己的窗口（第 3、4 步）不在这次改动之内。
+  （`marvel0.autonomy.honest`），任何按钮都不再重复。臂栈自己的按钮（第 3、4 步）不在这次改动之内：它们仍然表示手在急停上。
 - **清单与第 1 轮**（L2-STEP5-SIMPLIFY-1117）。清单提示的 `y` 和第 1 轮放行提示的 Enter 是一个按钮“清单无误、场景就绪：放行第 1 轮”，规则与回位相同：`y` 立即发出，Enter 只在 D 显示放行提示时发出
   （中间可以是 `busy`：起始位姿检查、外部作答），并带后端要求的 `attest: ["scene_ready"]`；任何别的画面、被拒绝的键或 **`y` 之后 3 分钟**都会结束序列（Enter 绝不会更晚发出：点击保证的是场景此刻就绪，按钮旁的风险文字写着“3 分钟内”）。每一轮的放行也是它自己的按钮：一次点击、没有窗口，
   按钮旁写明它代表什么，那一项勾选的代码作为 `attest` 发出。
@@ -378,12 +378,12 @@ only, so SIGINT reaches D before any SIGHUP.
   `END_AFTER_RETRY_S` = 60 秒。第二种情况的缘由：一个继续打印步骤的 D 永远不会卡住（打印一步就是进展），只靠 `stalled` 的话，忽略了两次信号的 D 就永远没有强制结束。为什么是 60 秒：
   D 的处理器在主线程里、SIGINT 之后一两步内就打印确认（等 VLM 时也一样），所以 5 秒没有确认已经算晚（`STOP_ACK_S`），重试之后一分钟、手臂还可能在动，早已超过只是慢的 D；
   而且重试在先，强制结束从来不是第一个被提供的。别的核心拥有的运行永远不提供。对启动器的组和 D 所在的组发 SIGKILL。VLM 与策略单元会留下。
-- **勾选在服务器上也要核对**（`attest`，第二轮安全审查 N6）。需要人逐项确认的键，窗口里一项一个勾，页面把它们的代码放在 `attest` 里发来（`KeyBody` 与 `EndBody`；封闭的词表，别的词一律 422）。
-  `aeri_state.KEY_ATTEST` 规定每个键要哪些代码：`execute` 要终端 D 自己的启动警告点名的五项（`scene`、`limits`、`checkpoints`、`providers`、`hardware`）加臂栈每个窗口的两项
-  （`hands_clear`、`no_client`）；`execute_variant` 在这些之前再加上未干净结束的策略切换的四项（`switch_units`、`switch_ports`、`switch_gpu`、`switch_home`）；`end` 要臂栈窗口的两项；
+- **表示项在服务器上也要核对**（`attest`，第二轮安全审查 N6）。需要人逐项确认的键，按钮下面的一行字一项一句列出（点一下全部表示；用户 2026-11-11 的决定：不弹窗、不勾选），页面把它们的代码放在 `attest` 里发来（`KeyBody` 与 `EndBody`；封闭的词表，别的词一律 422）。
+  `aeri_state.KEY_ATTEST` 规定每个键要哪些代码：`execute` 要终端 D 自己的启动警告点名的五项（`scene`、`limits`、`checkpoints`、`providers`、`hardware`）加臂栈的两项
+  （`hands_clear`、`no_client`）；`execute_variant` 在这些之前再加上未干净结束的策略切换的四项（`switch_units`、`switch_ports`、`switch_gpu`、`switch_home`）；`end` 要臂栈的两项；
   `release_round` 要终端 D 为这一轮提的一项（`scene_ready`：“场景就绪后按 Enter”）；其他键一项也不要，此时 `attest` 必须为空。发来的代码与这份表**完全相同**（不多不少、没有重复）才通过，
   否则 `attest_incomplete`（400，带 `missing` 与 `unexpected`）；顺序是页面的事。它在状态和令牌之后（过期的页面仍是 `stale_page`）、写任何东西之前核对。**它防误操作，防不了同一账号的其他程序**：任何以这个用户运行的程序都能发同一份列表
-  （用户的决定：不输入短语，用勾选和延时）。`tests/marvel0/fixtures/aeri_codes.json` 里的 `key_attest` 就是这张表。
+  （用户的决定：不输入短语，点一下加延时）。`tests/marvel0/fixtures/aeri_codes.json` 里的 `key_attest` 就是这张表。
 - **产品重启之后。**pty 主端关闭：内核挂断启动器的终端，`hostchild.py` 对客户端的、**终端 D 自己的**（来自它的心跳文件，由 `spec["runner_json"]` 指定；文件里的 pid 只在它仍是该文件描述的进程、
   且是客户端的后代时才算数；D 在满足时被记住，所以 `uv` 在 SIGINT 上结束也藏不住 D）和启动器自己的进程组发 **SIGINT**，**3 秒后 SIGKILL**（用户 2026-10-21 决定）；客户端结束后 D 还活着时，启动器会留着，
   直到宽限期的 SIGKILL 杀掉它。正常重启不会发生这些（D 活着时产品拒绝停止）。新进程发现 D 还活着（挂断链失败）时，D 没有键盘：它收到**一次** SIGINT（如果它已经回应过 Ctrl+C，

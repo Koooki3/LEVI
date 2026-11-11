@@ -132,9 +132,9 @@ page), and while a member starts, which ready lines were seen and which are miss
   `timeout_killed`. Stopping B ends a running test (its unit is stopped: SIGINT) and the result says `cancelled`; B is
   stopped only once that unit is gone (at most `GRIPPER_END_WAIT_S`, 10 s, then anyway), because `send_goal`'s SIGINT handler
   needs B's action server to answer the cancel, and a stop that lands before systemd has created the unit waits for it. Gates: B ready, no
-  hosted run (or one that cannot be told), no client on C, the AERI arm lock free, hands clear ticked, one operation at a time.
+  hosted run (or one that cannot be told), no client on C, the AERI arm lock free, the hands-clear statement sent, one operation at a time.
 - **Guided start ("start whole stack").** One request, `POST .../stack/sequence/start`, body (closed; an unknown field or a
-  value of the wrong type is a 422): `request_id`, `confirm` (`start arm stack`, which the page's confirm window sends for
+  value of the wrong type is a 422): `request_id`, `confirm` (`start arm stack`, which one press of the page's button sends for
   the person), `attest`, and the options `through` (`"a"`, the default, or `"c"`), `pause_before_b` and `pause_before_c`
   (booleans, default `false`; they only matter for `"c"`). **Through `"a"`** (the body of old) runs M, the checks, the marker,
   the wait and A, then waits for the person to start B and then C with their own confirmations. **Through `"c"`** goes on by
@@ -143,10 +143,10 @@ page), and while a member starts, which ready lines were seen and which are miss
   after a restart of the service.
   - **The confirmations.** `attest` is one flat dictionary; the request is refused as a whole (400 `attest_missing`, naming
     the keys, nothing begun or set) when a stage the sequence will start itself lacks one: A `desk_done`, `estop_hand`;
-    B `hands_clear`; C `estop_hand`, `hands_clear`, `no_client`. One tick serves every stage that asks for it. A part
+    B `hands_clear`; C `estop_hand`, `hands_clear`, `no_client`. One statement serves every stage that asks for it. A part
     that is ready or starting when the button is pressed, and a part the request pauses before, asks for nothing; an
     unknown key is `attest_invalid`. Each unit's record keeps the keys of its own stage. `act.attest` lists the keys per
-    stage; the hazard sentences are `act.terminals.{a,b,c}.hazard`. The gates stop mistakes only: the ticks are clicks that
+    stage; the hazard sentences are `act.terminals.{a,b,c}.hazard`. The gates stop mistakes only: the statements are presses that
     are recorded.
   - **The steps** (`act.sequence.steps`, `{step, terminal, state, at, took_s}`; the states are `pending`, `running`, `done`, `skipped`,
     `failed`, `cancelled`, `not_reached`): `monitor`, `marker`, `probe`, `wait`, `arm`, `await_a` (A's: the marker is set first and
@@ -166,17 +166,17 @@ page), and while a member starts, which ready lines were seen and which are miss
     `marker_young`, `heavy_jobs_running`, `heavy_jobs_unknown`, `arm_sockets` or `marker_absent`; `remaining_s` is null while a
     heavy job runs.
   - **A pause** (`pause_before_b`, `pause_before_c`): the sequence waits (`waiting_confirm`, `next` `b` or `c`) for the person's
-    own start of that part, with a window and confirmations of their own; when it is ready the chain goes on by itself if the
-    next stage is not paused. The ticks of the click are not good for ever: A must be started within `SEQUENCE_ARM_WINDOW_S`
+    own start of that part, one press of its own Start with its own line; when it is ready the chain goes on by itself if the
+    next stage is not paused. The statements of the press are not good for ever: A must be started within `SEQUENCE_ARM_WINDOW_S`
     (300 s) plus the marker's wait of the click, B within `SEQUENCE_A_READY_S` + `SEQUENCE_B_READY_S` (300 s + 300 s) after
     that, C within `SEQUENCE_C_CHECK_S` + `SEQUENCE_C_READY_S` (240 s + 240 s) after that. A chain that is late for a stage
-    ends (`cancelled`, `expired`) and starts nothing on the old ticks; the person starts that part themselves. A step that
+    ends (`cancelled`, `expired`) and starts nothing on the old statements; the person starts that part themselves. A step that
     takes longer than `STEP_TIMEOUT_S` (600 s) ends it (`step_timeout`).
   - **It ends at the first step that fails**, with the reason in `act.sequence.reason`: the code of the gate that refused (the
     same codes as the single start's `start_blockers`), `b_not_seen` (the check of B got no answer), `b_failed`, `b_dead`
     (B did not become ready, or vanished), `c_preflight_failed`, `c_failed`, `c_dead`, `a_lost`, `b_lost` (a part before this
     one is not ready any more; a part that merely cannot be vouched for for a while is waited for), `attest_missing` (a part
-    that was up at the request is gone and nothing was ticked for starting it). **What is already up stays up**: the document
+    that was up at the request is gone and nothing was stated for starting it). **What is already up stays up**: the document
     says what is up; the person fixes the cause and presses the button again, which **skips what is ready** (A that is up is
     not started, its checks, the marker and the wait are `skipped`; B and C that are up are passed) and answers 200
     `already_started` when A, B and C are all ready. The sequence never starts B without A ready or C without A and B ready.
@@ -188,14 +188,14 @@ page), and while a member starts, which ready lines were seen and which are miss
     A stop of A while it waits for A to become ready ends it (`a_lost`): that step has no time window of its own and would
     otherwise hold `sequence_active` for up to 10 minutes.
 - **Guided stop ("stop whole stack").** One request, `POST .../stack/sequence/stop` (body `request_id`, `confirm`, `attest`; the
-  phrase is `stop whole stack`, which the page's confirm window sends for the person; `attest` ticks nothing and unknown keys are
+  phrase is `stop whole stack`, which one press of the page's button sends for the person; `attest` states nothing and unknown keys are
   `attest_invalid`), stops C, then A, then B, and leaves M running (the marker's release already follows A's stop). Each step is
   the **single stop of that unit, by the same code and the same gates** (`stop_c_first`, `not_ours`, `unit_foreign`,
   `record_corrupt`, `systemd_unreadable`, `run_active`, the client rule of C): a unit with nothing of ours to stop is skipped, one
   that has is stopped, and the next step waits until the unit is gone. After a stop the question is only whether the unit is
   gone, not what the rest of the evidence says: the monitor's last health file and the arm's sockets outlast A by seconds and
   would read as a part that is not ours. It never bypasses a gate, starts nothing and sends no kill. The override phrase of C's
-  own stop stays a typed single-stop feature and is **not** part of the sequence.
+  own stop stays a separate single-stop feature (the **Force stop** button) and is **not** part of the sequence.
   It is refused up front (409, nothing is stopped) while a hosted run is known to be active (`run_active`), while a client is
   connected to C or the socket table cannot be read (`stop_all_client_connected`), when systemd or a record cannot be read
   (`systemd_unreadable`, `record_corrupt`) and when this instance is not the product; with no unit of ours it answers 200
@@ -229,12 +229,12 @@ page), and while a member starts, which ready lines were seen and which are miss
   Stopping C leaves the impedance controller holding the arm until A stops; once C is stopped the document says so
   (`stop_note`: "the arm is still under impedance control"), and A's note ("the connection to the arm closed") comes only
   when A's unit is gone and the arm's sockets are quiet, never in the answer to the press. A stop with a client connected on
-  C's port needs the extra phrase `stop robot server with client connected`. Stops work without the control file.
+  C's port needs the extra phrase `stop robot server with client connected`, which the **Force stop** button sends. Stops work without the control file.
 - **The way out does not wait.** A stop is not refused because a check, the gripper test or another stop is running: it
   ends the checks (their result is dropped, code `superseded`), stopping B also ends a running gripper test, and stops of
   different units run side by side (ordered by "stop C first"; the same stop twice is one). A run probe that cannot answer
   (nothing registered, or it raised) refuses a *start* but never a stop; a run known to be active still refuses a stop, and a
-  client connected to C still needs the override phrase. A C that is the page's own unit and up keeps `stop_c_first` for A
+  client connected to C still needs the override phrase (the **Force stop** button). A C that is the page's own unit and up keeps `stop_c_first` for A
   and B whatever the evidence says (a health file gone stale after M was restarted: `c.health_lost`; the control file gone:
   `c.no_specs`). Only a C the page cannot see (its socket table or its record unreadable) carries a warning
   (`stop_c_unknown`), not a refusal: C's own stop is refused for such a record, so a refusal would lock A and B for good.
@@ -247,9 +247,9 @@ page), and while a member starts, which ready lines were seen and which are miss
   has nothing left. If the arm must be freed meanwhile, the physical emergency stop is the way.
 
 Each start needs: the control file switching the stack on, the exact phrase in `confirm` (`start arm stack`, `start gripper
-stack`, `start robot server`; the page's confirm window sends it for the person once the boxes are ticked, a script sends it
-itself; the only phrase a person still types is the override of a stop of C with a client connected, and the
-deploy page's), the confirmations ticked (A: Desk done, hand on the e-stop; B: hands clear; C: hand on the e-stop,
+stack`, `start robot server`; one press of the page's button sends it for the person (owner decision 2026-11-11: no
+window, no tick boxes, nothing typed), a script sends it itself; the override of a stop of C with a client connected is
+the separate **Force stop** button, which sends the override phrase itself), the statements sent as true in `attest` (A: Desk done, hand on the e-stop; B: hands clear; C: hand on the e-stop,
 hands clear, no client running), a fresh `request_id` (a repeated request is answered, never done twice), the
 machine-wide stack lock, and every blocker clear. A request id is answered again from memory **and from the folder of
 answered requests (`<workspace>/marvel0/stack/replay/`, the newest 64) after a restart of the page**, so a browser that
@@ -384,10 +384,10 @@ are refused, nothing is forced), since A may have been started from it before it
 the stack is off and the card shows the file's problem; a saved choice is kept and nothing is said against it until the
 file is back. What A is started as is decided in one place (`arm_choice.effective`: the choice when it can be used, else the file)
 and everything follows it: A's argv and record, `act.arm`, and the client command (the forced alpha, `ramp_ok`, the
-rollout group's suffix). A's start window, and the whole stack's, name the controller A starts, and the start sends
+rollout group's suffix). The line beside A's Start, and beside the whole stack's, names the controller A starts, and the start sends
 it (`arm`: `controller`, `preset`; only A's start and the guided start take the field): A is started only as the
-controller its window named. If the page would now start another one (the choice was changed from another tab, or the
-file changed, after the window was read), the start is refused with `arm_choice_changed` and nothing is started; the
+controller its line named. If the page would now start another one (the choice was changed from another tab, or the
+file changed, after the card was read), the start is refused with `arm_choice_changed` and nothing is started; the
 guided start checks it when the request is taken and again when it starts A after the marker's wait. A request without
 the field (a page loaded before it existed) starts A as before.
 
@@ -626,17 +626,17 @@ after it is ready (no health source): a gripper driver that dies without a `proc
   取消，结果是 `timeout_killed`（“夹爪可能仍在动：爪口里不要伸手”）；凡是没有打印结果、结束方式又不是干净的 0 或 `timeout` 的 124 的，
   同样是 `timeout_killed`（255，即 `systemd-run --wait` 对 `timeout` 不得不 SIGKILL 其程序的单元预期给出的状态；或 traceback 的 1，等等）。
   停止 B 会结束正在进行的测试（停止它的一次性单元：SIGINT），结果写 `cancelled`；要等那个单元消失以后才停 B（最多 `GRIPPER_END_WAIT_S`，
-  10 秒，之后照停），因为 `send_goal` 的 SIGINT 处理需要 B 的 action server 回答取消；停止若落在 systemd 创建该单元之前，就等它出现。门：B 就绪、没有托管的运行（或读不出来）、C 上没有客户端、AERI 机械臂锁空闲、已勾选爪口清空、同一时刻只做一件事。
+  10 秒，之后照停），因为 `send_goal` 的 SIGINT 处理需要 B 的 action server 回答取消；停止若落在 systemd 创建该单元之前，就等它出现。门：B 就绪、没有托管的运行（或读不出来）、C 上没有客户端、AERI 机械臂锁空闲、已发送爪口清空的表示、同一时刻只做一件事。
 - **引导式启动（“启动整个栈”）。** 一次请求 `POST .../stack/sequence/start`，请求体（封闭的：多出的字段、类型不对的值都是 422）：
-  `request_id`、`confirm`（`start arm stack`，由页面的确认弹窗替人发送）、`attest`，以及选项 `through`（`"a"`，默认；或 `"c"`）、
+  `request_id`、`confirm`（`start arm stack`，点一下页面按钮就替人发送）、`attest`，以及选项 `through`（`"a"`，默认；或 `"c"`）、
   `pause_before_b`、`pause_before_c`（布尔，默认 `false`，只对 `"c"` 有意义）。**`through` 为 `"a"`**（旧请求体）依次完成 M、检查、标记、等待和 A，
   然后停下，等人用各自的确认依次启动 B 和 C。**`through` 为 `"c"`** 自己接着往下走：B，然后 C，每一个都经单独启动自己的代码和门
   （`_do_start`：每一步都在整机级的锁里把所有门再问一遍），用的是请求带来的确认。它只存在于内存里，服务重启后不会恢复。
   - **确认项。** `attest` 是一个扁平的字典；序列自己要启动的某一段缺了确认项，整个请求被拒绝（400 `attest_missing`，点名缺哪些键，
     什么都没开始、没设置）：A 要 `desk_done`、`estop_hand`；B 要 `hands_clear`；C 要 `estop_hand`、`hands_clear`、`no_client`。
-    一个勾选满足所有要它的阶段。按键时已经就绪或正在启动的部分、请求选择在它之前暂停的部分，都不要确认项；未知的键是 `attest_invalid`。
+    一项表示满足所有要它的阶段。按键时已经就绪或正在启动的部分、请求选择在它之前暂停的部分，都不要确认项；未知的键是 `attest_invalid`。
     每个单元的记录只保存它自己那一段的键。`act.attest` 按阶段列出这些键；危险提示是 `act.terminals.{a,b,c}.hazard`。这些门只防误操作：
-    勾选是被记录下来的点击。
+    这些表示是被记录下来的点击。
   - **步骤**（`act.sequence.steps`，`{step, terminal, state, at, took_s}`；状态 `pending`、`running`、`done`、`skipped`、`failed`、`cancelled`、
     `not_reached`）：`monitor`、`marker`、`probe`、`wait`、`arm`、`await_a`（A 的：先设标记，查夹爪栈的检查随标记一起作为独立的操作开始；`probe` 是 FCI 检查和等那个答案；
     `wait` 是标记年龄、重任务和机械臂套接字还剩的部分），`"c"` 再加：`b_probe`（检查有没有夹爪栈在运行；这里只在答案过期或未确认、且没有在 A 启动期间刷新时才做，
@@ -647,14 +647,14 @@ after it is ready (no health source): a gripper driver that dies without a `proc
     每一步有 `at`（最近一次开始的时刻，epoch 秒）和 `took_s`（这一步一共用了多少秒；从没跑过的为 null）；序列有 `took_s`（各步之和，结束时）和 `elapsed_s`（运行时）。
     启动还在 A 之前时，`act.sequence.wait` 说明它在等什么：`{age_s, min_s, configured_s, remaining_s, heavy: {state, count, kinds}, sockets, holds, cap_s, waited_s}`，
     `holds` 取值 `marker_young`、`heavy_jobs_running`、`heavy_jobs_unknown`、`arm_sockets`、`marker_absent`；有重任务在运行时 `remaining_s` 为 null。
-  - **暂停**（`pause_before_b`、`pause_before_c`）：序列等待（`waiting_confirm`，`next` 为 `b` 或 `c`）人自己启动该部分，用人自己的窗口和确认；
-    它就绪之后，如果下一段没有暂停，链自己接着走。按键时的勾选不是永远有效的：A 必须在 `SEQUENCE_ARM_WINDOW_S`（300 秒）加标记等待时间之内启动，
+  - **暂停**（`pause_before_b`、`pause_before_c`）：序列等待（`waiting_confirm`，`next` 为 `b` 或 `c`）人自己启动该部分，点一下人自己的“启动”（有它自己的提示行）；
+    它就绪之后，如果下一段没有暂停，链自己接着走。按键时的表示不是永远有效的：A 必须在 `SEQUENCE_ARM_WINDOW_S`（300 秒）加标记等待时间之内启动，
     B 在那之后的 `SEQUENCE_A_READY_S` + `SEQUENCE_B_READY_S`（300 + 300 秒）之内，C 在再之后的 `SEQUENCE_C_CHECK_S` + `SEQUENCE_C_READY_S`
-    （240 + 240 秒）之内。某一段来得太晚，序列结束（`cancelled`，`expired`），不会用旧的勾选去启动；人自己去启动那一部分。
+    （240 + 240 秒）之内。某一段来得太晚，序列结束（`cancelled`，`expired`），不会用旧的表示去启动；人自己去启动那一部分。
     某一步超过 `STEP_TIMEOUT_S`（600 秒）也会结束它（`step_timeout`）。
   - **在第一个失败的步骤结束**，原因在 `act.sequence.reason`：拒绝的那道门的代码（和单独启动的 `start_blockers` 同样的代码）、`b_not_seen`
     （B 的检查没有回答）、`b_failed`、`b_dead`（B 没有就绪，或不见了）、`c_preflight_failed`、`c_failed`、`c_dead`、`a_lost`、`b_lost`（这一段之前的部分不再就绪；
-    只是暂时说不清的部分会等）、`attest_missing`（按键时已经在运行的部分后来不见了，而没有为启动它勾选过）。**已经起来的保持原样**：文档说明什么在运行；
+    只是暂时说不清的部分会等）、`attest_missing`（按键时已经在运行的部分后来不见了，而没有为启动它表示过）。**已经起来的保持原样**：文档说明什么在运行；
     人排除原因后再按一次，**已经就绪的会被跳过**（A 已在运行就不再启动，它的检查、标记、等待记为 `skipped`；已就绪的 B、C 直接通过），
     A、B、C 都就绪时回答 200 `already_started`。序列从不在 A 没就绪时启动 B，也不在 A、B 没都就绪时启动 C。
   - **取消和停止优先。** `sequence/cancel` 和“停止整个栈”会结束它，它不再往前走；两者都不会停掉已经在运行的东西。序列读机器时不持整机级的锁，
@@ -662,11 +662,11 @@ after it is ready (no health source): a gripper driver that dies without a `proc
     中间已经回答了的停止或取消不会被撤销（停止整个栈那一包的审查在 A 上发现了这一点；监视器、FCI 检查、标记、B 的检查、B、C 之前的检查和 C 都一样）。
     它等 A 就绪的时候有人停 A，序列随之结束（`a_lost`）：那一步没有自己的时间窗，否则会让 `sequence_active` 最多挂 10 分钟。
 - **引导式停止（“停止整个栈”）。** 一次请求 `POST .../stack/sequence/stop`（请求体 `request_id`、`confirm`、`attest`；短语是
-  `stop whole stack`，由页面的确认弹窗替人发送；`attest` 不需要勾选，未知的键返回 `attest_invalid`），依次停 C、A、B，M 继续运行
+  `stop whole stack`，点一下页面按钮就替人发送；`attest` 不需要表示，未知的键返回 `attest_invalid`），依次停 C、A、B，M 继续运行
   （标记的释放本来就跟在 A 的停止之后）。每一步就是**该单元的单独停止，同样的代码、同样的门**（`stop_c_first`、`not_ours`、`unit_foreign`、
   `record_corrupt`、`systemd_unreadable`、`run_active`、C 的客户端规则）：没有我们的东西要停的单元直接跳过，有的就停，下一步要等该单元消失以后才开始。
   停止之后只问单元是否已经消失，不再看其他证据：监视器最后一份健康文件和机械臂的套接字会比 A 多存在几秒，会被读成“不是我们的”。
-  它不绕过任何一道门，不启动任何东西，不发任何强杀。C 单独停止时的覆盖短语仍是需要手输的单独停止功能，**不属于**这个序列。
+  它不绕过任何一道门，不启动任何东西，不发任何强杀。C 单独停止时的覆盖短语仍是单独的停止功能（“强制停止”按钮），**不属于**这个序列。
   下面这些情况在一开始就被拒绝（409，什么都不停）：已知有托管的运行在进行（`run_active`）、C 上有客户端连接或套接字表读不出来
   （`stop_all_client_connected`）、systemd 或某条记录读不出来（`systemd_unreadable`、`record_corrupt`）、本实例不是产品；没有我们的单元时回答 200
   `already_stopped`。`act.checks.can_stop_all` 和 `act.stop_all_blockers`（行为 `{code, level, text, params}`；`nothing_to_stop`、`sequence_active` 也是行）
@@ -687,11 +687,11 @@ after it is ready (no health source): a gripper driver that dies without a `proc
 - **停止顺序：** 客户端、C、A、B（可选）、最后 M（引导式停止在一次请求里做前四项）。页面只认自己记录的单元，且要 `systemctl show` 报出的 `Id` 和命令与记录完全一致，
   然后发出该单元自己的停止信号（SIGINT，相当于 Ctrl+C）。它从不强杀。停止 C 之后阻抗控制器仍然握住机械臂，直到 A 停止；
   C 真的停了之后文档里才写明“机械臂仍在阻抗控制下”（`stop_note`），A 的说明（“与机械臂的连接已断开”）只在 A 的单元消失且机械臂的
-  套接字安静之后才出现，不会出现在按键的回答里。C 的端口上有客户端连接时，停止需要额外短语 `stop robot server with client connected`。
+  套接字安静之后才出现，不会出现在按键的回答里。C 的端口上有客户端连接时，停止需要额外短语 `stop robot server with client connected`，由“强制停止”按钮发送。
   停止不依赖控制文件。
 - **出路不等人。** 停止不会因为某个检查、夹爪测试或另一个停止正在进行而被拒绝：它会结束这些检查（结果丢弃，代码 `superseded`），
   停止 B 还会结束正在进行的夹爪测试，不同单元的停止并行进行（顺序由“先停 C”保证；同一个停止按两次只算一次）。运行探针没有回答
-  （没有注册，或它抛了异常）会拒绝*启动*，但从不拒绝停止；已知有运行在进行时仍拒绝停止，C 上有客户端连接仍需要覆盖短语。C 是页面自己的单元
+  （没有注册，或它抛了异常）会拒绝*启动*，但从不拒绝停止；已知有运行在进行时仍拒绝停止，C 上有客户端连接仍需要覆盖短语（“强制停止”按钮）。C 是页面自己的单元
   且在运行时，无论证据怎么说，停 A 和 B 都保持 `stop_c_first`（M 重启后健康文件过期：`c.health_lost`；控制文件不见了：`c.no_specs`）。只有页面
   看不到的 C（套接字表或它的记录读不出来）只带一条警告（`stop_c_unknown`），不拒绝：这样的记录让 C 自己的停止也被拒绝，若再拒绝 A 和 B，
   就永远锁死了。
@@ -700,9 +700,9 @@ after it is ready (no health source): a gripper driver that dies without a `proc
   把记录写成 `stop_failed`，回答 `stop_left_processes`；进程没有了以后，同样的按键才会确认它。读不出来的，一律当作“还有进程”：
   没有任务计数、读不了的控制组、值为 0 或缺失的主进程号（失败的单元显示 0，组里却可能还有进程）；只有完全没有控制组的单元才算没有剩余。这期间如果必须放开机械臂，办法是物理急停。
 
-每次启动需要：控制文件打开了栈的开关、`confirm` 里一字不差的确认短语（`start arm stack`、`start gripper stack`、`start robot server`；勾选之后由页面的确认弹窗
-替人发送，脚本自己发；人还需要手输的只有 C 有客户端连接时停止的覆盖短语，以及部署页的那一个）、
-勾选的确认项（A：Desk 已做完、手在急停上；B：爪口已清空；C：手在急停上、区域已清空、没有评测客户端在运行）、新的
+每次启动需要：控制文件打开了栈的开关、`confirm` 里一字不差的确认短语（`start arm stack`、`start gripper stack`、`start robot server`；点一下页面按钮就
+替人发送（用户 2026-11-11 的决定：不弹窗、不勾选、不输入），脚本自己发；C 有客户端连接时停止的覆盖是单独的“强制停止”按钮，它自己发送覆盖短语）、
+作为 true 发送的 `attest` 表示项（A：Desk 已做完、手在急停上；B：爪口已清空；C：手在急停上、区域已清空、没有评测客户端在运行）、新的
 `request_id`（重复的请求只会得到回答，不会做两次）、整机级的栈锁，以及所有阻塞原因都已消除。请求 id 的回答既在内存里，也保存在已回答请求的文件夹里
 （`<工作区>/marvel0/stack/replay/`，保留最新 64 个），所以页面重启之后浏览器重发夹爪请求也不会让夹爪动两次；同一个 id 配不同的内容返回 `request_id_used`。
 
@@ -743,7 +743,7 @@ C 之前的检查 5 秒，C 启动、3 秒后就绪：**从按键到 C 就绪约
 ## 这些门的分量，以及这里什么都不是
 
 **这些门只防误操作，防不了同一账号下的其他程序**：任何以这个用户运行的程序都能发出同样的请求、伪造页面的请求头、改写控制文件或
-健康文件。勾选项是被记录下来的点击，不是证明。真正的屏障是 Franka Desk 和物理急停。**页面上没有任何东西是急停**：停止按键结束的是
+健康文件。这些表示项是被记录下来的点击，不是证明。真正的屏障是 Franka Desk 和物理急停。**页面上没有任何东西是急停**：停止按键结束的是
 一个程序，不会让机械臂停下。agent 会话从不调用启动和停止的路由（在共享账号上这是规则，不是机制）。
 
 写操作只在产品 LEVI（主检出里的 `levi-product.service`）中生效；工作树或临时实例只显示栈，所有写操作都以 `not_product` 拒绝。
@@ -780,8 +780,8 @@ A 不启动（`arm_choice_no_anyspeedup`、`arm_choice_unreadable`），而不�
 因为 A 可能是在选择坏掉之前按它启动的。没有有效的控制文件时栈是关闭的，卡片显示的是文件的问题；保存的选择留着，文件回来之前不对它说什么。
 A 启动成哪个控制器只在一处决定
 （`arm_choice.effective`：选择能用就用选择，否则用文件），下游全都跟它走：A 的 argv 和记录、`act.arm`、客户端指令（强制的 alpha、`ramp_ok`、rollout 组的后缀）。
-A 的启动确认窗口和整个栈的启动窗口都写明 A 启动的是哪个控制器，启动请求也带上它（`arm`：`controller`、`preset`；只有 A 的启动和引导式启动接受这个字段）：
-A 只按窗口里写的那个控制器启动。读窗口之后页面要启动的控制器变了（另一个标签页改了选择，或文件改了），启动被拒绝（`arm_choice_changed`），什么都不启动；
+A 的“启动”和整个栈的启动按钮旁边的提示行都写明 A 启动的是哪个控制器，启动请求也带上它（`arm`：`controller`、`preset`；只有 A 的启动和引导式启动接受这个字段）：
+A 只按提示行里写的那个控制器启动。读卡片之后页面要启动的控制器变了（另一个标签页改了选择，或文件改了），启动被拒绝（`arm_choice_changed`），什么都不启动；
 引导式启动在接受请求时检查一次，等完标记、真正启动 A 时再检查一次。不带这个字段的请求（字段出现之前打开的页面）照旧启动 A。
 
 **A 在运行什么，看 A 的记录，不看下拉框也不看文件。** 文件是实时读的，但页面说什么、强制什么，跟的是正在运行的 A：A 的记录保存着它启动时用的
