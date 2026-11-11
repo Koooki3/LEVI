@@ -523,19 +523,6 @@
   gap: var(--ds-space-2);
   margin-block: var(--ds-space-3);
 }
-.rs-manual-confirm {
-  display: grid;
-  gap: var(--ds-space-3);
-}
-.rs-manual-confirm > label {
-  display: grid;
-  gap: var(--ds-space-1);
-}
-.rs-manual-confirm > .rs-manual-attest {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--ds-space-2);
-}
 .rs-manual-anchor {
   margin-block: var(--ds-space-3);
 }

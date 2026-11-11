@@ -138,6 +138,35 @@ function fixture() {
 }
 
 describe("person-owned synthetic manual drag lifecycle", () => {
+  test("press asks for the challenge and starts with the server's phrase and the three statements; a second press while it runs sends once", async () => {
+    const f = fixture();
+    await f.controller.refresh();
+    const first = f.controller.press(fixtureLimits());
+    const second = f.controller.press(fixtureLimits());
+    await Promise.all([first, second]);
+    expect(f.calls.filter((call) => call.kind === "challenge")).toHaveLength(1);
+    const starts = f.calls.filter((call) => call.kind === "start");
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).toMatchObject({
+      body: {
+        confirm: "SYNTHETIC",
+        attest: { estop: true, scene_reset: true, area_clear: true },
+      },
+    });
+    expect(f.controller.snapshot().phase).toBe("armed");
+  });
+
+  test("press that is refused at the challenge never starts", async () => {
+    const f = fixture();
+    f.api.challenge = async () => {
+      throw new Error("refused");
+    };
+    await f.controller.refresh();
+    await f.controller.press(fixtureLimits());
+    expect(f.calls.some((call) => call.kind === "start")).toBe(false);
+    expect(f.controller.snapshot().phase).toBe("fault");
+  });
+
   test("reading a production stop_unproven gate never writes", async () => {
     const f = fixture();
     f.api.status = async () => ({

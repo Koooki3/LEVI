@@ -321,6 +321,26 @@ export class ManualSessionController implements ManualDragController {
         this.emit({ phase: "fault", reason: reasonOf(error) });
     }
   }
+  /** One press of the start button (owner decision 2026-11-11: no review
+   * panel, no typed phrase, no tick boxes): ask for the challenge for these
+   * limits, then start with the phrase the server gave and the three
+   * statements the press stands for (a hand on the physical e-stop, the scene
+   * is reset, the area is clear), all true. The server still checks the
+   * challenge, the phrase and the statements; a second press while the first
+   * is on its way finds the phase no longer "ready" and sends nothing. */
+  async press(
+    limits: ManualLimits | null,
+    stopLimits: ManualStopLimits | null = null,
+  ): Promise<void> {
+    await this.review(limits, stopLimits);
+    if (this.disposed || this.state.phase !== "review" || !this.challenge)
+      return;
+    await this.start(this.challenge.confirm, {
+      estop: true,
+      scene_reset: true,
+      area_clear: true,
+    });
+  }
   async start(confirm: string, attest: ManualAttest): Promise<void> {
     if (
       this.disposed ||

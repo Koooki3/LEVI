@@ -217,7 +217,7 @@ describe("manual controls require a person and preserve stop gates", () => {
       />,
     );
     await waitFor(() => host.textContent?.includes(text("stopUnproven")));
-    expect(button(host, "review").disabled).toBe(true);
+    expect(button(host, "start").disabled).toBe(true);
     expect(f.calls).toEqual(["GET"]);
     const fields = Array.from(
       host.querySelectorAll<HTMLInputElement>('input[type="number"]'),
@@ -239,7 +239,7 @@ describe("manual controls require a person and preserve stop gates", () => {
       />,
     );
     await waitFor(() => host.querySelector('[data-phase="ready"]'));
-    expect(button(host, "review").disabled).toBe(true);
+    expect(button(host, "start").disabled).toBe(true);
     expect(f.calls).toEqual(["GET"]);
     expect(host.querySelectorAll(".rs-workspace-editor")).toHaveLength(0);
   });
@@ -276,19 +276,13 @@ describe("manual controls require a person and preserve stop gates", () => {
           )[i];
           await type(input, String(values[i]));
         }
-        expect(button(host, "review").disabled).toBe(false);
-        await click(button(host, "review"));
-        await waitFor(() => host.querySelector('[data-phase="review"]'));
-        await type(
-          host.querySelector<HTMLInputElement>(
-            'input[aria-label="' + text("confirmInput") + '"]',
-          )!,
-          "SYNTHETIC",
-        );
-        for (const checkbox of host.querySelectorAll('input[type="checkbox"]'))
-          await click(checkbox);
+        expect(button(host, "start").disabled).toBe(false);
+        // One press: no review panel, no typed phrase, no tick boxes.
         await click(button(host, "start"));
         await waitFor(() => host.querySelector('[data-phase="armed"]'));
+        expect(host.querySelector('input[type="checkbox"]')).toBeNull();
+        expect(f.calls.filter((call) => call === "challenge")).toHaveLength(1);
+        expect(f.calls.filter((call) => call === "start")).toHaveLength(1);
         expect(f.calls.includes("deadman")).toBe(false);
         await act(async () => {
           expect(holder.current!.beginDrag()).toBe(true);
@@ -334,6 +328,49 @@ describe("manual controls require a person and preserve stop gates", () => {
   }
 });
 
+test("one press of the start button asks for the challenge and starts with the server's phrase and all three statements; a double press sends once", async () => {
+  const f = fakeApi();
+  const bodies: Array<Record<string, unknown>> = [];
+  const start = f.api.start;
+  f.api.start = async (body) => {
+    bodies.push(body as unknown as Record<string, unknown>);
+    return start(body);
+  };
+  const { host } = await render(
+    <ManualControls
+      {...base}
+      api={f.api}
+      onSessionAnchor={() => {}}
+      onController={() => {}}
+    />,
+  );
+  await waitFor(() => host.querySelector('[data-phase="ready"]'));
+  const values = [0.2, 0.02, 0.3, 2, 0.2, 0.2, 0.02, 0.001, 0.3];
+  for (let i = 0; i < MANUAL_EXTRA_LIMIT_KEYS.length; i++)
+    await type(
+      Array.from(
+        host.querySelectorAll<HTMLInputElement>('input[type="number"]'),
+      )[i],
+      String(values[i]),
+    );
+  const go = button(host, "start");
+  expect(
+    host.querySelector('[data-testid="rs-manual-means"]')?.textContent,
+  ).toContain(text("start"));
+  await act(async () => {
+    go.click();
+    go.click();
+  });
+  await waitFor(() => host.querySelector('[data-phase="armed"]'));
+  expect(f.calls.filter((call) => call === "challenge")).toHaveLength(1);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({
+    confirm: "SYNTHETIC",
+    attest: { estop: true, scene_reset: true, area_clear: true },
+  });
+  expect(host.querySelector('input[aria-label*="onfirm"]')).toBeNull();
+});
+
 test("manual counters and stop evidence are explicit and never inferred from closed admission", async () => {
   const f = fakeApi(true);
   f.api.status = async () => ({
@@ -372,5 +409,5 @@ test("manual counters and stop evidence are explicit and never inferred from clo
   expect(host.querySelector(".rs-manual-stop-evidence code")?.textContent).toBe(
     "stop_unproven",
   );
-  expect(button(host, "review").disabled).toBe(true);
+  expect(button(host, "start").disabled).toBe(true);
 });

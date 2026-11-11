@@ -13,7 +13,6 @@ import {
   manualApi,
   type ManualAnchor,
   type ManualApi,
-  type ManualAttest,
   type ManualLimits,
   type ManualPoint,
   type ManualStopLimits,
@@ -120,14 +119,8 @@ export default function ManualControls({
   const [fields, setFields] = useState<ExtraFields>(emptyFields);
   const [stopFields, setStopFields] = useState<Record<string, string>>({});
   const [gripperRatio, setGripperRatio] = useState("");
-  const [confirm, setConfirm] = useState("");
   const [configurationText, setConfigurationText] = useState("");
   const [configurationError, setConfigurationError] = useState(false);
-  const [attest, setAttest] = useState<ManualAttest>({
-    estop: false,
-    scene_reset: false,
-    area_clear: false,
-  });
   const instance = useRef<ManualSessionController | null>(null);
   const [snapshot, setSnapshot] = useState<ManualSnapshot>({
     phase: "unavailable",
@@ -302,7 +295,6 @@ export default function ManualControls({
           target: "rs-manual-" + key,
         });
     }
-  const allAttested = attest.estop && attest.scene_reset && attest.area_clear;
   const evidence = snapshot.view?.stop_evidence;
   const stopReason =
     typeof evidence === "string"
@@ -408,12 +400,6 @@ export default function ManualControls({
                   ]),
                 ),
               );
-              setAttest({
-                estop: false,
-                scene_reset: false,
-                area_clear: false,
-              });
-              setConfirm("");
               setConfigurationError(false);
               onConfigurationDraft(
                 {
@@ -597,12 +583,12 @@ export default function ManualControls({
           size="sm"
           disabled={!canReview}
           onClick={() => {
-            setConfirm("");
-            setAttest({ estop: false, scene_reset: false, area_clear: false });
-            void instance.current?.review(limits, real ? stopLimits : null);
+            void instance.current?.press(limits, real ? stopLimits : null);
           }}
         >
-          {t("robotStudio.manual.review")}
+          {t(
+            real ? "robotStudio.manual.startReal" : "robotStudio.manual.start",
+          )}
         </Button>
         <Button
           size="sm"
@@ -623,52 +609,25 @@ export default function ManualControls({
           {t("robotStudio.manual.stop")}
         </Button>
       </div>
-      {snapshot.phase === "review" && (
-        <div className="rs-manual-confirm">
-          <p className="rs-meta">
-            {t("robotStudio.manual.confirmPrompt")}{" "}
-            <code>{snapshot.confirm}</code>
-          </p>
-          <label>
-            <span>{t("robotStudio.manual.confirmInput")}</span>
-            <input
-              className="ds-input ds-focus"
-              aria-label={t("robotStudio.manual.confirmInput")}
-              value={confirm}
-              onChange={(event) => setConfirm(event.target.value)}
-            />
-          </label>
-          {(
-            [
-              ["estop", "estop"],
-              ["scene_reset", "sceneReset"],
-              ["area_clear", "areaClear"],
-            ] as const
-          ).map(([name, label]) => (
-            <label key={name} className="rs-manual-attest">
-              <input
-                type="checkbox"
-                checked={attest[name]}
-                onChange={(event) =>
-                  setAttest((old) => ({ ...old, [name]: event.target.checked }))
-                }
-              />
-              <span>{t("robotStudio.manual." + label)}</span>
-            </label>
-          ))}
-          <Button
-            size="sm"
-            disabled={!canDrag || confirm !== snapshot.confirm || !allAttested}
-            onClick={() => void instance.current?.start(confirm, attest)}
-          >
-            {t(
+      <p className="rs-meta" data-testid="rs-manual-means">
+        {t("robotStudio.manual.means")
+          .replace(
+            "{button}",
+            t(
               real
                 ? "robotStudio.manual.startReal"
                 : "robotStudio.manual.start",
-            )}
-          </Button>
-        </div>
-      )}
+            ),
+          )
+          .replace(
+            "{checks}",
+            [
+              t("robotStudio.manual.estop"),
+              t("robotStudio.manual.sceneReset"),
+              t("robotStudio.manual.areaClear"),
+            ].join("; "),
+          )}
+      </p>
       {snapshot.anchor && (
         <div className="rs-manual-anchor">
           <h3>{t("robotStudio.manual.anchor")}</h3>
