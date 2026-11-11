@@ -1237,6 +1237,49 @@ def test_a_second_connection_to_the_policy_server_freezes_the_client(machine):
     assert view["reason"]["code"] == "held_extra_connection"
 
 
+def test_two_probes_at_distant_moments_are_not_a_second_client(machine):
+    """Review 2026-11-11: a page read and a watcher tick at one instant are one look.
+    A probe caught at t (by both) and another one 1.5 s later, with no look in
+    between, are two looks, not the EXTRA_LOOKS a lasting connection needs."""
+    m = machine
+    m.start()
+    at_gate(m)
+    m.press("enter")
+    running(m)
+    m.write_net(clients=2)
+    m.look()  # tick + view at t: one look
+    m.sup.view()
+    m.clock.advance(run.EXTRA_S)  # the watcher missed 1.5 s ...
+    m.look()  # ... and catches another probe
+    assert m.signals == []
+    m.write_net(clients=1)
+    m.clock.advance(run.TICK_S)
+    assert m.look()["state"] == "running" and m.signals == []
+
+
+def test_an_unreadable_table_does_not_restart_the_count(machine):
+    """Review 2026-11-11: a look that cannot read the socket table neither counts
+    nor resets, so a second client that stays connected is held although every
+    other read fails."""
+    m = machine
+    m.start()
+    at_gate(m)
+    m.press("enter")
+    running(m)
+    table = m.proc / "net" / "tcp"
+    for k in range(6):
+        if k % 2:
+            table.unlink()  # this read fails
+        else:
+            m.write_net(clients=2)
+        m.set_session("running", step=10 + k)
+        m.look()
+        m.clock.advance(run.TICK_S)
+    m.write_net(clients=2)
+    m.look()
+    assert m.signals == [(m.child.pid, signal.SIGSTOP)]
+
+
 def test_a_short_lived_connection_to_the_policy_server_never_freezes_the_client(
     machine,
 ):

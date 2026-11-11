@@ -327,9 +327,9 @@ def _hosted_at_start_gate() -> bool:
         return False
     if not isinstance(doc, dict) or doc.get("state") != "at_gate":
         return False
-    # The supervisor holds a run that sees a second connection within half a
-    # second; until then, or when the connections cannot be counted, it is not
-    # the hosted client alone.
+    # The supervisor holds a run whose second connection lasts about 1.5 s (a
+    # probe of milliseconds is not held); until then, or when the connections
+    # cannot be counted, it is not the hosted client alone: the gate stays shut.
     clients = doc.get("clients")
     return isinstance(clients, int) and not isinstance(clients, bool) and clients <= 1
 

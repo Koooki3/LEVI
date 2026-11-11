@@ -58,7 +58,7 @@ the one the command card renders (`command.render` is the only producer of the c
   off mode does not tidy it): the page says so after an end; look at it before using the data.
 - **Holds on its own** (it never sends anything else on its own): the health monitor shows red on **two distinct writes**
   while the arm may move; the session file stops updating for 10 s; the session file shows another task (a key reached the
-  gate); a second connection to the policy server stays open for 1.5 s (on three looks in a row; a plain HTTP request to the port, which the server rejects within milliseconds, is not a second client); a client is found alive after the service restarted
+  gate); a second connection to the policy server lasts about 1.5 s (the run is frozen about 1.5-2 s after it appears; a plain HTTP request or port check, which lasts milliseconds, is not a second client); a client is found alive after the service restarted
   (it has no keyboard any more). A monitor that is not fresh and green only **warns and blocks the next Enter**; red also
   blocks every key that makes the arm move. A client that does not reach the gate within 180 s is ended (nothing has
   moved before the gate).
@@ -332,7 +332,7 @@ with the owner at the arm and a hand on the emergency stop.
 - **结束**（`POST /run/end`，短语 `end client run`，由页面的确认弹窗发送）。闸门处是 `q`（一个键）；已冻结、失联或仍在启动的客户端则对其进程组发 SIGKILL。绝不用 SIGTERM 加
   SIGCONT。被杀死的片段留下没有 `stopped_at` 的文件夹（客户端的 off 模式不会整理它）：结束后页面会提示；用这份数据之前先看一眼。
 - **自动保持**（页面自己不会发别的东西）：健康监视器在**两次不同的写入**里都显示红灯，且机械臂可能在动；会话文件 10 秒不更新；会话文件显示换了任务（有键到了
-  闸门）；策略服务器上的第二个连接持续 1.5 秒（连续三次观察都在；对这个端口的普通 HTTP 请求会被服务器在几毫秒内拒绝，不算第二个客户端）；服务重启后发现客户端还活着（它已经没有键盘）。监视器不新鲜或不绿时**只警告并拦住下一次回车**；红灯还会拦住所有会让机械臂动的键。
+  闸门）；策略服务器上的第二个连接持续约 1.5 秒（出现后约 1.5–2 秒冻结；对这个端口的普通 HTTP 请求或端口检查只存在几毫秒，不算第二个客户端）；服务重启后发现客户端还活着（它已经没有键盘）。监视器不新鲜或不绿时**只警告并拦住下一次回车**；红灯还会拦住所有会让机械臂动的键。
   180 秒内没到闸门的客户端会被结束（闸门之前什么都没有动过）。
 - **开始检查（全部被动）。** 控制文件里打开了托管（`[client] enabled`，`LEVI_MARVEL0_CONTROL`，缺失即关闭）；是产品 LEVI；没有客户端在运行；**由本页启动的**策略服务器
   已就绪，且模型和 RTC 设置与表单一致；没有人连在它上面；没有活动的评测会话（已结束的、或本页自己被杀死的客户端留下的那一个不算）；手臂锁空闲（页面随后在整个运行期间持有它：

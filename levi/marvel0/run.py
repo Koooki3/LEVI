@@ -99,10 +99,13 @@ KILL_WAIT_S = 3.0
 TICK_S = 0.5
 RED_WRITES = 2  # distinct monitor writes that show red before the page holds
 # A second connection to the policy server is a second client only once it has been
-# seen on EXTRA_LOOKS consecutive looks spanning EXTRA_S seconds. A real client stays
-# connected; a plain HTTP request to the port (another program's probe, which the
-# server rejects with 426) is connected for milliseconds, and counting it froze 3 of 5
-# real runs on 2026-11-11.
+# seen on EXTRA_LOOKS looks at distinct moments (at least TICK_S / 2 apart; a page read
+# and a watcher tick at one instant are one look), with no look in between seeing one
+# connection or none, spanning EXTRA_S seconds. A real client stays connected and is
+# held about 1.5-2 s after it appears (the watcher looks every TICK_S); a plain HTTP
+# request to the port (another program's probe, which the server rejects with 426) is
+# connected for milliseconds, and counting it froze 3 of 5 real runs on 2026-11-11.
+# A look that cannot read the table neither counts nor resets.
 EXTRA_LOOKS = 3
 EXTRA_S = 1.5
 MONITOR_STALE_S = 3.0
@@ -1532,7 +1535,8 @@ class Supervisor:
         self._enter_ep: int | None = None
         self._red: set = set()
         self._extra_since: float | None = None  # first look of the current run of
-        self._extra_looks = 0  # looks with more than one connection, in a row
+        self._extra_looks = 0  # distinct looks with more than one connection, in a row
+        self._extra_last: float | None = None  # the last of them
         self._adopted = False
         self._preflighting = False
         self._watcher: threading.Thread | None = None
@@ -1798,17 +1802,20 @@ class Supervisor:
             elif monitor.state == "ok":
                 self._red.clear()
             clients = self._clients(self._rec) if d.state in LIVE else None
-            if (clients or 0) > 1:
+            now_m = self.host.monotonic()
+            if d.state not in LIVE or (clients is not None and clients <= 1):
+                self._extra_since, self._extra_looks, self._extra_last = None, 0, None
+            elif clients is not None:  # more than one (None: unread, keep the count)
                 if self._extra_since is None:
-                    self._extra_since = self.host.monotonic()
-                    self._extra_looks = 0
-                self._extra_looks += 1
-            else:
-                self._extra_since, self._extra_looks = None, 0
+                    self._extra_since, self._extra_looks = now_m, 1
+                    self._extra_last = now_m
+                elif now_m - self._extra_last >= TICK_S / 2:
+                    self._extra_looks += 1
+                    self._extra_last = now_m
             lasting = (
                 self._extra_since is not None
                 and self._extra_looks >= EXTRA_LOOKS
-                and self.host.monotonic() - self._extra_since >= EXTRA_S
+                and now_m - self._extra_since >= EXTRA_S
             )
             profile = self._profile()
             return Context(
@@ -2432,6 +2439,7 @@ class Supervisor:
         self._label_ep = self._enter_ep = None
         self._keyed, self._key_at = False, None
         self._red.clear()
+        self._extra_since, self._extra_looks, self._extra_last = None, 0, None
         self._sig = None
         self._keyboard = True
         self.challenges.void()
