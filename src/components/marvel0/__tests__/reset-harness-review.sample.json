@@ -1,0 +1,63 @@
+{
+  "schema": "levi.reset_harness.review.v1",
+  "review_id": "recorded-contract-fixture",
+  "execution_mode": "offline",
+  "physical_execution": false,
+  "created_at": "2026-11-16T00:00:00Z",
+  "recorded": {
+    "source": "recorded_data",
+    "frames": 400,
+    "episodes": [
+      {
+        "episode_id": "recorded_episode_1",
+        "frames": 400,
+        "clock_gaps": [
+          {
+            "after_frame": 120,
+            "before_frame": 121,
+            "delta_ms": 85.0,
+            "source": "recorded_csv_clock"
+          }
+        ],
+        "breakpoints": [
+          {
+            "frame": 120,
+            "stage": "holding",
+            "reason": "holding_evidence_missing",
+            "source": "recorded_gate"
+          }
+        ],
+        "unknown": ["independent_holding_evidence_missing"],
+        "source_hashes": [
+          {
+            "name": "gripper_state.csv",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      }
+    ],
+    "unknown": ["physical_outcome_unknown"]
+  },
+  "contract": {
+    "source": "production_injected_io",
+    "status": "pass",
+    "production_contract_used": true,
+    "checks": [
+      {
+        "id": "injected_stop",
+        "status": "pass",
+        "source": "production_contract_injected_io",
+        "reason": "stop_prevents_dispatch"
+      }
+    ]
+  },
+  "policy_calls": {
+    "count": 0,
+    "total_elapsed_ms": 0.0,
+    "source": "fixture_no_model_calls"
+  },
+  "limits": [
+    "UI test fixture; these bytes are not real recording evidence.",
+    "No physical execution or outcome validation."
+  ]
+}

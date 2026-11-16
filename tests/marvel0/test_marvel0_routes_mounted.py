@@ -120,6 +120,8 @@ ROUTES = [
 # Offline reset routes have their full worker/body tests in test_reset_harness.py.
 RESET_ROUTES = [
     ("GET", f"{BASE}/reset-harness"),
+    ("GET", f"{BASE}/reset-harness/reviews"),
+    ("GET", f"{BASE}/reset-harness/reviews/{{review_id}}"),
     ("POST", f"{BASE}/reset-harness/runs"),
     ("GET", f"{BASE}/reset-harness/runs/{{run_id}}"),
     ("POST", f"{BASE}/reset-harness/runs/{{run_id}}/stop"),

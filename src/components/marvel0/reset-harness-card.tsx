@@ -5,6 +5,8 @@ import { useLocale } from "@/components/levi-locale";
 import { Note } from "@/components/pages-ui/feedback";
 import { newRequestId } from "./deploy-logic";
 import { usePolled } from "./use-polled";
+import { ResetHarnessReview } from "./reset-harness-review";
+import type { ResetHarnessReviewApi } from "./reset-harness-review-api";
 import {
   resetHarnessApi,
   type ResetHarnessApi,
@@ -407,9 +409,11 @@ function RunDetails({
  * namespace. */
 export function ResetHarnessCard({
   api = resetHarnessApi,
+  reviewApi,
   pollMs = 2000,
 }: {
   api?: ResetHarnessApi;
+  reviewApi?: ResetHarnessReviewApi;
   pollMs?: number;
 }) {
   const { t } = useLocale();
@@ -505,6 +509,7 @@ export function ResetHarnessCard({
         <p className="rg-reset__boundary">{t("resetHarness.boundary")}</p>
       </div>
       <div className="rg-reset__body">
+        <ResetHarnessReview api={reviewApi} />
         {catalog.problem && (
           <Note tone="warning" role="status">
             {t("resetHarness.catalogUnavailable")}

@@ -10,6 +10,7 @@ from levi.paths import ROOT
 from .deploy_api import person_only
 from .errors import fail
 from .reset_harness import HarnessError, HarnessManager
+from .reset_harness_review import ReviewStore
 
 router = APIRouter(prefix="/api/levi/marvel0/reset-harness", tags=["marvel0"])
 _LOCK = threading.Lock()
@@ -56,6 +57,16 @@ def start(body: RunBody):
 @router.get("/runs/{run_id}")
 def status(run_id: str):
     return _call(manager().get, run_id)
+
+
+@router.get("/reviews")
+def reviews():
+    return _call(ReviewStore(manager().root).catalog)
+
+
+@router.get("/reviews/{review_id}")
+def review(review_id: str):
+    return _call(ReviewStore(manager().root).get, review_id)
 
 
 @router.post("/runs/{run_id}/stop", dependencies=[Depends(person_only)])

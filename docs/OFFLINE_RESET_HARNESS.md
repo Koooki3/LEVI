@@ -242,12 +242,63 @@ forward dispatch validates identity only: it does not simulate forward-task
 physics. This contract is not wired to real policy switching or workstation
 `reset_policy=true` admission.
 
+## Recorded sequences and production-code contract checks
+
+`scripts/offline_reset_contract.py` replaces the fake-role report as the entry
+point for inspecting saved measurements alongside the production switching
+contract. It does not replace the existing seven fake web scenarios. It reads
+complete recorded CSV/video sequences, preserves recording-clock gaps, and
+binds selected model inputs to source rows and decoded image pixels. Commands,
+measured gripper aperture and checkpoint proposals remain separate fields.
+Missing object identity, calibration, capture timestamps and classified grasp
+facts remain unknown; external review claims are file-bound but unauthenticated.
+A new skill request without an execution receipt suspends subsequent phase
+feedback. The original recorded future is not feedback from a proposed action.
+
+```sh
+python scripts/offline_reset_contract.py \
+  --samples /path/to/prepared/samples.json \
+  --predictions /path/to/completed/reports/predictions.json \
+  --output /path/to/new-review \
+  --contracts --review-id recorded-reset-contract \
+  --publish-workspace /path/to/isolated-workspace
+```
+
+The command performs no model calls. Predictions must belong to the completed,
+offline inference manifest, with full sample/seed coverage and matching input
+hashes. Output and publication paths must be separate from source recordings;
+an existing report is never replaced. `sequence.json` retains all measurements
+and selected proposal audits; `contracts.json` records the injected contract
+runs; `review.json` is the bounded summary consumed by the Autonomy card.
+`index.html` is a portable summary. A failed worker preserves a failed completion
+receipt rather than publishing a successful summary.
+
+With `--contracts`, network-disabled children exercise the actual
+`PolicySwitcher`, `SwitchingPolicy`, bridge `Policy` and `Orchestrator` with
+synthetic profiles, jobs, observations, action chunks and injected I/O. Service
+preparation happens at Home without acquiring an execution token. Independent
+re-grasp is followed by chunk clearing and a fresh holding handoff; the existing
+orchestrator allocates the next epoch. Stop, stale holding, identity/epoch
+mismatch and service loss remain refusal paths. The prepared role is checked
+again at acquire, and in-flight inference is checked again before accepting a
+chunk. This is a software contract check, not an installed production re-grasp
+provider or physical holding validation. It does not enable `reset_policy=true`.
+
+The Autonomy offline card lazily reads saved reports only when expanded. It
+shows recorded frame counts, clock gaps, command breakpoints, unknown facts,
+software check outcomes and saved inference duration. Report reads cannot
+start a policy, access an arbitrary path or authorize physical execution.
+Fixtures remain labelled as fixtures. JSON schema validation is not provenance
+authentication; saved reports must come from a trusted local producer.
+
 ## HTTP and persistence
 
 Prefix: `/api/levi/marvel0/reset-harness`.
 
 | Method | Suffix                | Input / result                                        |
 | ------ | --------------------- | ----------------------------------------------------- |
+| GET    | `/reviews`            | Bounded saved review catalog and invalid-entry issues |
+| GET    | `/reviews/{review_id}` | One validated offline review summary                  |
 | GET    | empty                 | Scenarios, latest 50 runs and corrupt-record issues   |
 | POST   | `/runs`               | `{request_id, scenario_id, seed}` → queued run        |
 | GET    | `/runs/{run_id}`      | Latest evidence, including terminal results           |

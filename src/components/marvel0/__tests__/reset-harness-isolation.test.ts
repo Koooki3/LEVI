@@ -14,6 +14,9 @@ const REHEARSAL = [
   "reset-harness-api.ts",
   "reset-harness-card.tsx",
   "reset-harness-doc.ts",
+  "reset-harness-review.tsx",
+  "reset-harness-review-api.ts",
+  "reset-harness-review-doc.ts",
 ];
 // What the rehearsal's own files may import (besides React and the design system).
 const ALLOWED = new Set([
@@ -23,6 +26,9 @@ const ALLOWED = new Set([
   "./use-polled",
   "./reset-harness-api",
   "./reset-harness-doc",
+  "./reset-harness-review",
+  "./reset-harness-review-api",
+  "./reset-harness-review-doc",
   "@/components/ds",
   "@/components/levi-locale",
   "@/components/pages-ui/feedback",

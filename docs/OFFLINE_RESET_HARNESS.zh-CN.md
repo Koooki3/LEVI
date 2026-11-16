@@ -180,7 +180,44 @@ checkpoint 引用和指令。切换要求新观测、递增 epoch 和清除旧�
 原有七个网页场景和请求格式保持不变。fake forward 派发只验证身份，不模拟正向任务
 物理过程；这不代表真实策略切换，也不启用工作站 `reset_policy=true`。
 
+## 连续录制与生产代码契约检查
+
+`scripts/offline_reset_contract.py` 是查看连续测量与生产切换契约的新入口，
+取代该用途下的模拟角色报告；原有网页七种模拟演练保留。它读取完整 CSV／视频序列，
+保留录制时钟断点，将选中的模型输入绑定到原始行和解码图像像素。命令、实测夹爪开度
+与 checkpoint 提议分别记录。缺失的目标身份、标定、采集时间戳和抓取分类事实保持未知；
+外部复核声明仅与文件绑定，并未经过真实性认证。新技能请求没有执行凭据时，后续阶段反馈
+暂停，原录制后续帧不能视作新动作的反馈。
+
+```sh
+python scripts/offline_reset_contract.py \
+  --samples /path/to/prepared/samples.json \
+  --predictions /path/to/completed/reports/predictions.json \
+  --output /path/to/new-review \
+  --contracts --review-id recorded-reset-contract \
+  --publish-workspace /path/to/isolated-workspace
+```
+
+该命令不调用模型。预测须来自已经完成的离线推理，满足完整样本／seed 覆盖和输入哈希绑定。
+输出与发布目录必须与原始录制分离，已有报告不覆盖。`sequence.json` 保存完整测量与选定
+提议审计；`contracts.json` 保存注入契约运行；`review.json` 是 Autonomy 卡片读取的有界摘要；
+`index.html` 可直接查看。worker 失败时保留失败回执，不发布成功摘要。
+
+`--contracts` 在禁用网络的子进程中执行真实 `PolicySwitcher`、`SwitchingPolicy`、
+桥接 `Policy` 和 `Orchestrator`，其 profile、job、观测、动作和 I/O 都是明确的合成输入。
+先在 Home 准备服务而不获取执行令牌，独立 re-grasp 后清除旧块并核验新鲜持物交接；
+下一 epoch 由现有 orchestrator 分配。停止、过期持物、身份／epoch 错配和服务丢失仍拒绝；
+acquire 时重查已准备角色，推理返回后再检查动作块是否可接收。这是软件契约验证，
+尚未接入生产 re-grasp 提供方，也不证明真实抓持，不启用 `reset_policy=true`。
+
+Autonomy 离线卡片展开后才读取已保存报告，显示录制帧数、时钟断点、原命令变化、未知事实、
+软件检查和已保存推理耗时。读取不能启动策略、读取任意路径或授予真机执行权限。
+模拟 fixture 保留明确标签。JSON schema 校验不是真实性认证，报告应由可信本地程序生成。
+
 ## API 与运行恢复
+
+新增只读 `GET /reviews` 和 `GET /reviews/{review_id}`：返回有界摘要与损坏条目问题；固定目录为
+`$LEVI_WORKSPACE/offline-reset-harness/reviews/<review_id>/review.json`，不接受任意路径。
 
 前缀为 `/api/levi/marvel0/reset-harness`。
 
