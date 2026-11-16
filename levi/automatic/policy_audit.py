@@ -12,6 +12,7 @@ from dataclasses import asdict, replace
 
 from . import offline_harness as harness
 from . import regrasp_gate as gate
+from .recorded_evidence import observation_for_sample
 
 
 def require(condition, message):
@@ -23,50 +24,72 @@ def decision_view(decision):
     return dict(decision)
 
 
-def recorded_audit(record, sample):
+def recorded_audit(record, sample, *, recorded_measurements=False, evidence=None):
     """Each row is independent: a saved future action has no new observation."""
     now = round(sample["recorded_wall_time_s"] * 1000)
-    observation = gate.GateObservation(
-        run_id=f"recorded-{record['seed']}",
-        sample_id=sample["sample_id"],
-        policy_epoch=1,
-        seq=sample["frame_index"],
-        captured_ms=now,
-        empty_verified=None,
-        open_measured=sample["measured_gripper_open_fraction"] >= 0.9,
-        closed_measured=None,
-        approach_verified=None,
-        at_grasp_pose=None,
-        holding_verified=None,
-        source="recorded_measurement",
-    )
+    provenance = None
+    if recorded_measurements or evidence is not None:
+        observation, provenance = observation_for_sample(record, sample, evidence)
+    else:
+        observation = gate.GateObservation(
+            run_id=f"recorded-{record['seed']}",
+            sample_id=sample["sample_id"],
+            policy_epoch=1,
+            seq=sample["frame_index"],
+            captured_ms=now,
+            empty_verified=None,
+            open_measured=sample["measured_gripper_open_fraction"] >= 0.9,
+            closed_measured=None,
+            approach_verified=None,
+            at_grasp_pose=None,
+            holding_verified=None,
+            source="recorded_measurement",
+        )
     decisions = []
     for index, action in enumerate(record["actions"]):
         _, result = gate.advance_regrasp(
-            gate.GateState(observation.run_id, observation.sample_id, 1),
+            gate.GateState(
+                observation.run_id,
+                observation.sample_id,
+                observation.policy_epoch,
+                target_object_id=observation.target_object_id,
+                calibration_version=observation.calibration_version,
+            ),
             observation,
             action,
             now_ms=now,
         )
-        require(
-            result["status"] == "unknown" and result["reason"] == "empty_not_verified",
-            "recorded missing evidence must remain unknown",
-        )
+        if provenance is None:
+            require(
+                result["status"] == "unknown"
+                and result["reason"] == "empty_not_verified",
+                "recorded missing evidence must remain unknown",
+            )
         require(
             result["model_proposal_allowed"] is False
             and result["physical_allowed"] is False,
             "recorded raw proposal must not be released",
         )
         decisions.append({"action_row": index, **decision_view(result)})
-    return {
+    audit = {
         "evidence_kind": "recorded_measurement",
         "observation": asdict(observation),
         "scope": "ten_independent_raw_rows_against_same_saved_observation_not_sequential_feedback",
         "clock": "logical_now_equals_saved_timestamp_not_current_sensor_freshness",
-        "aperture_diagnostic_threshold": 0.9,
+        "aperture_diagnostic_threshold": 0.9 if provenance is None else None,
         "closed_measurement_note": "not_inferred_from_not_open_or_command",
         "decisions": decisions,
     }
+    if provenance is not None:
+        audit["recorded_evidence"] = provenance
+        audit["missing_facts"] = [
+            name
+            for name, value in decisions[0]["evidence"]["fact_resolution"][
+                "values"
+            ].items()
+            if value is None
+        ]
+    return audit
 
 
 SCENARIOS = (

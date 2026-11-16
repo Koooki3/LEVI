@@ -150,6 +150,7 @@ Preserve the light and dark themes, keyboard access and responsive layouts when 
 - `src/utils/serviceToken.ts`: the UI token for the loopback API, read from the file the service owns so a Core restart does not strand the frontend. `authHeaders(url)` attaches it only to LEVI's own file service — never to a Hugging Face request.
 
 - Offline reset: `levi/automatic/regrasp_gate.py` binds per-fact provenance; `policy_replay.py` selects saved inputs; `policy_audit.py` and `scripts/render_reset_policy_report.py` check complete cached action chunks. See [Offline reset harness](OFFLINE_RESET_HARNESS.md) for boundaries and commands.
+- `levi/automatic/recorded_evidence.py` reads hash-bound gripper CSV rows and imports explicitly unverified review claims; `offline_roles.py` checks fake forward/reset identities and revoked chunks in the isolated offline matrix. Neither provides a real perception verifier or robot adapter.
 
 ## Testing and CI
 

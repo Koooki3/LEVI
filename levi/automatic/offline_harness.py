@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
 
+from .offline_roles import FakeRoleSession
 from .offline_scenarios import SCENARIOS, scenario_catalog
 from .regrasp_gate import GateObservation, GateState, advance_regrasp
 
@@ -354,8 +355,13 @@ def verify_final_reset(
         "source": observation.source,
         "run_id": observation.run_id,
         "scene_id": observation.scene_id,
+        "object_id": observation.object_id,
+        "frame_id": observation.frame_id,
         "policy_epoch": observation.policy_epoch,
         "observation_seq": observation.seq,
+        "captured_ms": observation.captured_ms,
+        "release_seq": after_seq,
+        "release_captured_ms": after_ms,
         "target_position_xyz": list(target.position_xyz),
         "measured_object_xyz": list(observation.object_xyz)
         if observation.object_xyz is not None
@@ -414,7 +420,7 @@ class ScriptedPlanner:
 class FakeSkillExecutor:
     """Only synthetic state. There is no injectable hardware/backend argument."""
 
-    def __init__(self, run_id: str):
+    def __init__(self, run_id: str, *, role_session: FakeRoleSession | None = None):
         self.run_id = run_id
         self.epoch = 1
         self.seq = 0
@@ -427,6 +433,7 @@ class FakeSkillExecutor:
         self.calls: list[str] = []
         self._reset_admitted = False
         self._placed_target: Target | None = None
+        self.role_session = role_session
 
     def observe(self, *, missing=False, stale=False) -> Observation:
         self.seq += 1
@@ -485,9 +492,34 @@ class FakeSkillExecutor:
     def clear_policy_chunks(self) -> int:
         count = len(self.pending_chunks)
         self.pending_chunks.clear()
+        if self.role_session is not None:
+            self.role_session.clear_chunks()
         return count
 
-    def execute_policy(self, handoff: dict, target: Target) -> None:
+    def execute_forward(
+        self,
+        observation: Observation,
+        *,
+        should_dispatch: Callable[[], bool] | None = None,
+    ) -> bool:
+        if self.role_session is None or self.role_session.role != "forward":
+            raise ValueError("fake forward role required")
+        self.role_session.observe(observation, now_ms=self.time_ms)
+        chunk = self.role_session.propose()
+        if should_dispatch is not None and not should_dispatch():
+            return False
+        self.role_session.dispatch(chunk, now_ms=self.time_ms)
+        self.pending_chunks.append(chunk)
+        self.calls.append("fake_forward_policy")
+        return True
+
+    def execute_policy(
+        self,
+        handoff: dict,
+        target: Target,
+        *,
+        should_dispatch: Callable[[], bool] | None = None,
+    ) -> bool:
         if (
             handoff.get("eligible") is not True
             or handoff.get("physical_allowed") is not False
@@ -495,12 +527,26 @@ class FakeSkillExecutor:
             raise ValueError("offline eligible handoff required")
         if handoff.get("policy_epoch") != self.epoch or self.pending_chunks:
             raise ValueError("policy admission mismatch")
+        chunk = None
+        if self.role_session is not None:
+            if (
+                self.role_session.role != "reset"
+                or self.role_session.epoch != self.epoch
+            ):
+                raise ValueError("fake reset role required")
+            chunk = self.role_session.propose()
+        if should_dispatch is not None and not should_dispatch():
+            return False
+        if chunk is not None:
+            self.role_session.dispatch(chunk, now_ms=self.time_ms)
+            self.pending_chunks.append(chunk)
         self.calls.append("fake_reset_policy")
         self._reset_admitted = True
         try:
             self.execute(SkillProposal(Skill.RESET, target))
         finally:
             self._reset_admitted = False
+        return True
 
 
 def run_scenario(
@@ -510,7 +556,10 @@ def run_scenario(
     *,
     on_event: Callable[[dict], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    role_contract: bool = False,
 ) -> dict:
+    if type(role_contract) is not bool:
+        raise ValueError("role_contract must be a strict boolean")
     if scenario_id not in SCENARIOS:
         raise ValueError("unknown offline scenario")
     if type(seed) is not int or not 0 <= seed <= 2**32 - 1:
@@ -528,7 +577,8 @@ def run_scenario(
     )
     began = time.monotonic()
     planner = ScriptedPlanner()
-    executor = FakeSkillExecutor(run_id)
+    roles = FakeRoleSession(run_id) if role_contract else None
+    executor = FakeSkillExecutor(run_id, role_session=roles)
     # Reproduce the user's failure condition in a labelled synthetic fixture:
     # the empty gripper is closed above the object. No real observation is
     # classified empty from aperture alone.
@@ -570,6 +620,8 @@ def run_scenario(
     }
 
     def emit(stage, status="running", reason="", **evidence):
+        if roles is not None:
+            result["roles"] = roles.public()
         result["stage"] = stage
         result["stage_seq"] += 1
         result["elapsed_ms"] = max(0, int((time.monotonic() - began) * 1000))
@@ -588,6 +640,9 @@ def run_scenario(
 
     def stopped(stage):
         if should_stop is not None and should_stop():
+            if roles is not None:
+                roles.stop()
+                executor.clear_policy_chunks()
             result["status"] = "stopped"
             result["handoff"].update(eligible=False, reason="operator_stop")
             emit(stage, "stopped", "operator_stop")
@@ -595,6 +650,9 @@ def run_scenario(
         return False
 
     def blocked(stage, reason):
+        if roles is not None:
+            roles.stop()
+            executor.clear_policy_chunks()
         result["status"] = "blocked"
         result["handoff"].update(eligible=False, reason=reason)
         emit(stage, "blocked", reason)
@@ -627,6 +685,19 @@ def run_scenario(
     )
     if issue:
         return blocked("observe", issue)
+    if roles is not None:
+        if stopped("forward_policy"):
+            return result
+        executor.pending_chunks.clear()
+        if not executor.execute_forward(
+            initial, should_dispatch=lambda: not stopped("forward_policy")
+        ):
+            return result
+        emit(
+            "forward_policy",
+            reason="fake_forward_identity_dispatched",
+            binding=roles.public()["binding"],
+        )
     if stopped("plan"):
         return result
     emit(
@@ -639,6 +710,9 @@ def run_scenario(
         return blocked("plan", "synthetic_target_unreachable")
     if scenario.stop_before_action:
         result["status"] = "stopped"
+        if roles is not None:
+            roles.stop()
+            executor.clear_policy_chunks()
         emit("regrasp", "stopped", "scenario_stop_before_action")
         return result
     previous_attempt = initial
@@ -802,6 +876,8 @@ def run_scenario(
         return blocked("regrasp", "regrasp_retry_limit")
     if stopped("handoff"):
         return result
+    if roles is not None:
+        roles.observe(after, now_ms=executor.time_ms)
     cleared = executor.clear_policy_chunks()
     previous_epoch = executor.epoch
     executor.epoch += 1
@@ -831,9 +907,19 @@ def run_scenario(
     )
     if not result["handoff"]["eligible"]:
         return blocked("handoff", result["handoff"]["reason"])
+    if roles is not None:
+        roles.switch(
+            "reset",
+            handoff_observation,
+            prerequisite=result["holding"],
+            now_ms=executor.time_ms,
+        )
     if stopped("policy"):
         return result
-    executor.execute_policy(result["handoff"], target)
+    if not executor.execute_policy(
+        result["handoff"], target, should_dispatch=lambda: not stopped("policy")
+    ):
+        return result
     emit(
         "policy",
         reason="fake_reset_policy_placed",
@@ -871,6 +957,34 @@ def run_scenario(
     )
     if result["final_observation"]["status"] != "pass":
         return blocked("final_verify", result["final_observation"]["reason"])
+    if roles is not None:
+        if stopped("return_forward"):
+            return result
+        roles.observe(final_observation, now_ms=executor.time_ms)
+        cleared = executor.clear_policy_chunks()
+        executor.epoch += 1
+        resumed = executor.observe()
+        roles.switch(
+            "forward",
+            resumed,
+            prerequisite=result["final_observation"],
+            now_ms=executor.time_ms,
+        )
+        # switch() already validated this new observation; dispatch it once.
+        chunk = roles.propose()
+        if stopped("return_forward"):
+            return result
+        roles.dispatch(chunk, now_ms=executor.time_ms)
+        executor.pending_chunks.append(chunk)
+        executor.calls.append("fake_forward_policy")
+        emit(
+            "return_forward",
+            reason="fake_forward_role_resumed",
+            cleared_policy_chunks=cleared,
+            observation_seq=resumed.seq,
+            policy_epoch=executor.epoch,
+            binding=roles.public()["binding"],
+        )
     if stopped("complete"):
         return result
     result["status"] = "succeeded"

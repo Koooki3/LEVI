@@ -107,6 +107,27 @@ checkpoint 指令表、伪造的 membership 标记会拒绝生成报告。
 不新增模型调用，`success_rate` 为 null。归档曾被主动搬迁时，可显式加入 `--relocated-inputs`，
 按旧清单相对路径在新的 samples 目录中定位 NPZ；仍检查全部哈希，不重写旧来源元数据。
 
+### 读取原始测量并导入审核声明
+
+报告命令加 `--recorded-measurements` 后，会实际读取原始 `source/gripper_state.csv`，
+读取前后检查保存的哈希，并核对连续帧号、选定行、时间和实测宽度。缺失或变化的 CSV
+会被拒绝，只有归档 NPZ 不足以替代。开度比例和相机映射原样保留，不引入未经验证的
+真机阈值；张开、闭合、空爪、几何与持物分类缺证据时仍为未知。
+
+可选 `--recorded-evidence /new/evidence.json` 同时启用该模式。严格格式为
+`levi.reset_policy.recorded_evidence.v1`，其 `entries` 中每项有
+`context`（由 `recorded_evidence.context_for_sample(sample)` 构造）和 `facts`。
+每项事实包括 `fact`、布尔或 null 的 `value`、规定的 `method` 及
+`proof: {path, sha256}`。证明文件必须使用侧文件目录内的规范相对路径。
+导入核对完整样本、NPZ、目标、观测／帧、逻辑采集时间、epoch 和既有标定；未知字段、
+重复项、路径逃逸和证明字节变化都会被拒绝。外部分类声明要求样本显式给出目标身份；
+缺目标时只为原始测量保留明确标记的样本别名，不把它当作物体身份。几何／持物声明
+还要求样本已有标定上下文。
+
+这些仍是**未经独立验证的外部声明**：哈希只绑定读取了哪些字节，不证明内容或作者真实。
+该适配器不调用相机、感知验证器、控制器或模型。每行动作仍独立使用同一保存观测；
+离线技能请求不会授权真机或模型动作。默认旧报告保持兼容。
+
 ## 自选录制片段与帧
 
 省略选择清单时仍使用原两任务、每任务五片段及三个闭爪相关时间点。可选严格清单支持同一
@@ -147,6 +168,17 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python -B -m levi.automatic.offline_repor
 报告同时检查预期成功和预期拒绝，写入指定 workspace 的 `reset-harness-report.json`，
 并保留每条运行记录。同一 workspace 重复相同请求会返回旧结果；验证新代码版本应换新目录。
 不需要服务器、GPU 或权重；共享机器人主机仍遵守其资源和 CPU 使用规则。
+
+### Fake 正向／复位角色往返
+
+仅 Python 的 `run_scenario(..., role_contract=True)` 额外贯通
+forward → re-grasp → reset → forward，并绑定 fake profile/job、策略身份、
+checkpoint 引用和指令。切换要求新观测、递增 epoch 和清除旧动作块；派发准备完成后
+再次检查停止。`fake://` 引用不会读取权重。常规矩阵报告增加独立禁网子进程生成的
+`fake_roles`，同时保存预期完成与拒绝检查；角色检查失败会保留在报告中。
+
+原有七个网页场景和请求格式保持不变。fake forward 派发只验证身份，不模拟正向任务
+物理过程；这不代表真实策略切换，也不启用工作站 `reset_policy=true`。
 
 ## API 与运行恢复
 

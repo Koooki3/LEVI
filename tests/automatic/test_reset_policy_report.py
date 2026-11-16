@@ -16,9 +16,18 @@ def fixture(
     prompt="Reset: unseen",
     historical_prompt_seen=False,
     current_prompt_seen=False,
+    explicit_target=True,
 ):
     source = tmp_path / "inputs"
     source.mkdir()
+    csv_path = source / "gripper_state.csv"
+    csv_path.write_text(
+        "frame_index,timestamp_sec,gripper_width\n"
+        + "".join(
+            f"{frame},{1000 + (frame - 12) / 10},{0.0008 if frame == 13 else 0.08}\n"
+            for frame in range(1, 14)
+        )
+    )
     samples, records = [], []
     for index, phase in enumerate(("pre_close", "first_close")):
         path = source / f"sample_{index}.npz"
@@ -31,11 +40,12 @@ def fixture(
         )
         sample = {
             "sample_id": f"sample_{index}",
+            "target_object_id": f"declared_fixture_object_{index}",
             "npz_path": str(path),
             "npz_sha256": sha256(path),
             "prompt": prompt,
             "phase": phase,
-            "source": "synthetic-test-recording",
+            "source": str(source),
             "frame_index": 12 + index,
             "recorded_wall_time_s": 1000 + index / 10,
             "recorded_elapsed_s": 1 + index / 10,
@@ -44,9 +54,11 @@ def fixture(
             "measured_gripper_width_m": 0.08 if index == 0 else 0.0008,
             "commanded_gripper_open_fraction": float(state[6]),
             "prompt_in_training": historical_prompt_seen,
-            "source_hashes": {"gripper_state.csv": "test-hash"},
+            "source_hashes": {"gripper_state.csv": sha256(csv_path)},
             "image_mapping": {},
         }
+        if not explicit_target:
+            sample.pop("target_object_id")
         samples.append(sample)
         for seed in (17, 31):
             actions = np.tile(
@@ -466,3 +478,115 @@ def test_cached_report_exposes_synthetic_boundary_and_checks_output_overlap(tmp_
     with pytest.raises(ValueError, match="protected"):
         report.render_report(predictions, samples, samples.parent / "new_report")
     assert not (samples.parent / "new_report").exists()
+
+
+def test_bound_measurement_report_preserves_unknowns_without_threshold(tmp_path):
+    predictions, samples = fixture(tmp_path)
+    analysis, _, _ = report.analyse(predictions, samples, recorded_measurements=True)
+    assert analysis["complete_action_audit"]["recorded_unknown_decisions"] == 40
+    assert analysis["recorded_evidence_independently_verified"] is False
+    for row in analysis["rows"]:
+        recorded = row["recorded"]
+        assert recorded["aperture_diagnostic_threshold"] is None
+        assert recorded["observation"]["open_measured"] is None
+        assert len(recorded["observation"]["facts"]) == 2
+        assert set(recorded["missing_facts"]) == set(report.regrasp_gate.FACT_NAMES)
+        measured = recorded["recorded_evidence"]["automatic_measurement"]
+        assert measured["classification_threshold"] is None
+        assert measured["measurement_location"] == "original_hash_bound_gripper_csv_row"
+        assert measured["source_gripper_csv_sha256"] == sha256(
+            samples.parent / "gripper_state.csv"
+        )
+
+
+def _evidence_fixture(tmp_path, samples):
+    from levi.automatic.recorded_evidence import SCHEMA, context_for_sample
+
+    root = tmp_path / "external_review"
+    root.mkdir()
+    proof = root / "review.json"
+    proof.write_text('{"note":"external claim without independent certification"}')
+    sample = json.loads(samples.read_text())["samples"][0]
+    sidecar = root / "evidence.json"
+    sidecar.write_text(
+        json.dumps(
+            {
+                "schema": SCHEMA,
+                "entries": [
+                    {
+                        "context": context_for_sample(sample),
+                        "facts": [
+                            {
+                                "fact": "empty_verified",
+                                "value": True,
+                                "method": "scene_empty_verifier",
+                                "proof": {"path": proof.name, "sha256": sha256(proof)},
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+    )
+    return sidecar, proof
+
+
+def test_report_consumes_external_claims_and_exposes_missing_facts(tmp_path):
+    predictions, samples = fixture(tmp_path)
+    sidecar, proof = _evidence_fixture(tmp_path, samples)
+    analysis = report.render_report(
+        predictions,
+        samples,
+        tmp_path / "review_report",
+        recorded_evidence_path=sidecar,
+    )
+    assert analysis["complete_action_audit"]["recorded_unknown_decisions"] == 20
+    assert analysis["gate_reasons"]["verified_empty_requires_open_confirmation"] == 20
+    assert analysis["gate_allowed_count"] == 0
+    assert str(sidecar.resolve()) in analysis["input_sha256"]
+    assert str(proof.resolve()) in analysis["input_sha256"]
+    assert analysis["input_sha256"][str(proof.resolve())] == sha256(proof)
+    assert analysis["success_rate"] is None
+    for row in analysis["rows"]:
+        for decision in row["recorded"]["decisions"]:
+            assert decision["model_proposal_allowed"] is False
+            assert decision["physical_allowed"] is False
+            assert decision["evidence"]["holding_verified"] is None
+    page = (tmp_path / "review_report" / "index.html").read_text()
+    assert "external_review_claim" in page
+    assert "外部审核声明不代表独立验证" in page
+    assert "缺失事实：" in page
+    assert "approach_verified" in page
+
+
+def test_report_rejects_changed_external_proof(tmp_path):
+    predictions, samples = fixture(tmp_path)
+    sidecar, proof = _evidence_fixture(tmp_path, samples)
+    proof.write_text("changed external proof")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        report.analyse(predictions, samples, recorded_evidence_path=sidecar)
+
+
+def test_report_missing_object_identity_keeps_measurements_but_rejects_claims(tmp_path):
+    predictions, samples = fixture(tmp_path, explicit_target=False)
+    analysis, _, _ = report.analyse(predictions, samples, recorded_measurements=True)
+    assert analysis["complete_action_audit"]["recorded_unknown_decisions"] == 40
+    assert all(
+        row["recorded"]["recorded_evidence"]["context"]["target_identity_basis"]
+        == "sample_scoped_unknown"
+        for row in analysis["rows"]
+    )
+    sidecar, _ = _evidence_fixture(tmp_path, samples)
+    with pytest.raises(ValueError, match="explicit sample target_object_id"):
+        report.analyse(predictions, samples, recorded_evidence_path=sidecar)
+
+
+def test_measurement_mode_preserves_legacy_report_by_default(tmp_path):
+    predictions, samples = fixture(tmp_path)
+    legacy, _, _ = report.analyse(predictions, samples)
+    measured, _, _ = report.analyse(predictions, samples, recorded_measurements=True)
+    assert legacy["recorded_evidence_mode"] == "legacy_cached_diagnostics"
+    assert legacy["rows"][0]["recorded"]["observation"]["open_measured"] is True
+    assert measured["rows"][0]["recorded"]["observation"]["open_measured"] is None
+    assert legacy["gate_reasons"] == measured["gate_reasons"]
+    assert legacy["rows"][0]["raw_actions"] == measured["rows"][0]["raw_actions"]
