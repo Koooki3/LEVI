@@ -134,6 +134,8 @@ https://huggingface.co/datasets/{org}/{dataset}/resolve/main/{path}
 - `levi/agent/detection.py`：为物体标注提供不依赖模型的候选区域（颜色量化加连通域）。它只测量，不识别。
 - `src/utils/serviceToken.ts`：环回 API 的界面令牌，从服务自己拥有的文件读取，所以 Core 重启不会让前端失联。`authHeaders(url)` 只把它附加到 LEVI 自己的文件服务，绝不附加到 Hugging Face 请求。
 
+- 离线复位：`levi/automatic/regrasp_gate.py` 绑定逐项证据来源，`policy_replay.py` 选择录制输入，`policy_audit.py` 与 `scripts/render_reset_policy_report.py` 检查完整缓存动作块。边界与命令见[离线复位](OFFLINE_RESET_HARNESS.zh-CN.md)。
+
 ## 测试与 CI
 
 - 测试文件放在源码旁边的 `**/__tests__/` 目录里。

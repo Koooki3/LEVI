@@ -67,6 +67,73 @@ harness 的阈值是合成值（张开 ≥ 0.9、闭合 ≤ 0.3），只适用�
 [实测持物事实](AUTOMATIC_PIPELINE.zh-CN.md#实测持物事实leviautomaticholdingpy)里按物体登记的持物带，
 其来源为 `verified_measurement`。
 
+## 逐项证据与完整缓存审计
+
+`FactEvidence` 为每项三态判断绑定目标物体、观测／帧标识、采集时间、策略 epoch、来源和
+provenance 引用。几何和持物证据还要求状态机、观测、事实中的当前标定版本一致。
+这些字段记录提供方的声明，不认证提供方，也不独立证明感知正确；
+`independently_verified` 始终为 false。
+
+| 判断 | 要求的提供方方法 |
+| --- | --- |
+| `empty_verified` | `scene_empty_verifier` |
+| `open_measured`、`closed_measured` | `gripper_measurement` |
+| `approach_verified`、`at_grasp_pose` | `calibrated_geometry_verifier` |
+| `holding_verified` | `object_following_verifier` |
+
+录制／verified 来源的裸布尔值保持未知；旧合成布尔值只作为明确标记的 fixture。
+缺失、过期、未来、重复、矛盾或串到其他对象的事实会拒绝整个证据包，新观测不能刷新旧事实。
+开度或闭爪命令不构成物体随动证据。即使证据包一致，也只请求离线技能，不放行真机或原始模型动作。
+
+正式报告命令现在检查已保存动作块的每一行。`--cached-audit` 额外为每个动作块运行十二种
+明确标为合成的证据序列，替代此前归档目录中的临时审计脚本。完整录制检查保存在
+`rows[].recorded.decisions`；`rows[].gate` 保留为首行兼容摘要。每行动作独立对照同一个
+已保存观测，并不是执行动作后获得的新观测序列。合成检查验证软件行为，不是抓取成功。
+
+```bash
+python scripts/render_reset_policy_report.py \
+  --predictions /saved/inference/reports/predictions.json \
+  --samples /saved/inputs/samples.json \
+  --cached-audit --output /new/review
+```
+
+历史 `sample.prompt_in_training` 来自录制时服务的指令表；
+`record.prompt_seen_in_training` 来自本次所评估 checkpoint 的指令表。报告分别保留两者，
+并使用与推理相同的 `normalized_prompt` 从 `runtime.trained_prompts` 重新核对后者。
+原句与有效指令分别绑定，两份指令表的 membership 可以合理地不同。缺失或非法的
+checkpoint 指令表、伪造的 membership 标记会拒绝生成报告。
+
+命令要求样本 × seed 完整覆盖、checkpoint／指令身份一致、输入哈希匹配，并保留原始输出。
+不新增模型调用，`success_rate` 为 null。归档曾被主动搬迁时，可显式加入 `--relocated-inputs`，
+按旧清单相对路径在新的 samples 目录中定位 NPZ；仍检查全部哈希，不重写旧来源元数据。
+
+## 自选录制片段与帧
+
+省略选择清单时仍使用原两任务、每任务五片段及三个闭爪相关时间点。可选严格清单支持同一
+`reset_r1_pi05`／`reset_r1_step20000` 录制格式的其他任务：
+
+```json
+{
+  "schema": "levi.reset_policy.selection.v1",
+  "episodes": [
+    {"path": "task_name/demo_0017", "frames": [1, 3, 12]},
+    {"path": "another_task/demo_0002", "frames": [7]}
+  ]
+}
+```
+
+```bash
+python scripts/offline_reset_policy.py --prepare-only \
+  --source-root /approved/recordings --selection-manifest /approved/selection.json \
+  --output /new/prepared-inputs
+```
+
+路径相对源目录，帧号从 1 开始。路径穿越、越界软链接、重复片段／帧、非法选择、缺输入和
+CSV 时钟错位都会被拒绝。显式选择也支持没有闭爪事件的短片段，阶段为 `selected_frame`。
+保留原指令和基于命令的模型状态。覆盖统计只描述所选录制；seen／unseen 依据保存的 server
+metadata，不是本次重新检查 checkpoint。输入变化时不会发布最终 `samples.json`；失败目录
+可能保留部分派生文件，不能当作完整输入集使用。
+
 ## 不启动网页即可运行
 
 在此 checkout 中使用已有 Python 环境：

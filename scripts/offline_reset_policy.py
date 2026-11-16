@@ -174,12 +174,12 @@ def local_download_resolver(tokenizer: Path, checkpoint: Path, output: Path):
 
 
 def normalized_prompt(text: str) -> str:
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("nonempty recorded prompt is required")
-    text = text.strip().replace("_", " ").replace("\n", " ")
-    if text.lower().startswith("reset:"):
-        text = text[len("reset:") :].strip()
-    return "Reset: " + text
+    # Keep launcher dependencies lazy until the isolated child is configured.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from levi.automatic.policy_replay import normalized_prompt as normalize
+
+    return normalize(text)
 
 
 def model_identity(checkpoint: Path, snapshot: Path, tokenizer: Path) -> dict:
@@ -522,6 +522,7 @@ def main(argv=None) -> int:
         "--output", "--output-root", dest="output", type=Path, required=True
     )
     parser.add_argument("--source-root", type=Path)
+    parser.add_argument("--selection-manifest", type=Path)
     parser.add_argument("--samples", type=Path)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--openpi-root", type=Path)
@@ -533,6 +534,8 @@ def main(argv=None) -> int:
     output = args.output.resolve()
     if args.prepare_only and args.source_root is None:
         parser.error("--prepare-only requires --source-root")
+    if args.infer and args.selection_manifest is not None:
+        parser.error("--selection-manifest is only valid with --prepare-only")
     if args.infer and any(
         p is None for p in (args.checkpoint, args.openpi_root, args.tokenizer)
     ):
@@ -546,6 +549,8 @@ def main(argv=None) -> int:
             "--tokenizer": args.tokenizer,
         }
     )
+    if args.selection_manifest is not None:
+        readonly["--selection-manifest"] = args.selection_manifest
     # Reject aliases and both containment directions before creating caches or
     # replacing this process. Prepared samples may intentionally live in output.
     for option, path in readonly.items():
@@ -566,7 +571,11 @@ def main(argv=None) -> int:
         sys.path.insert(0, str(ROOT))
         from levi.automatic.policy_replay import prepare_samples
 
-        samples = prepare_samples(output, source_root=args.source_root)
+        samples = prepare_samples(
+            output,
+            source_root=args.source_root,
+            selection_manifest=args.selection_manifest,
+        )
         print(
             json.dumps(
                 {"prepared": len(samples), "manifest": str(output / "samples.json")}

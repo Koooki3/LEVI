@@ -17,7 +17,7 @@ depend on it; the synthetic thresholds must never be used for a real source.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 
 PHASES = frozenset(
     {"verify_empty", "open", "approach", "close", "lift_verify", "handoff"}
@@ -25,6 +25,25 @@ PHASES = frozenset(
 SOURCES = frozenset(
     {"synthetic_measurement", "recorded_measurement", "verified_measurement"}
 )
+FACT_NAMES = (
+    "empty_verified",
+    "open_measured",
+    "closed_measured",
+    "approach_verified",
+    "at_grasp_pose",
+    "holding_verified",
+)
+GEOMETRY_FACTS = frozenset(
+    {"approach_verified", "at_grasp_pose", "holding_verified"}
+)
+FACT_METHODS = {
+    "empty_verified": "scene_empty_verifier",
+    "open_measured": "gripper_measurement",
+    "closed_measured": "gripper_measurement",
+    "approach_verified": "calibrated_geometry_verifier",
+    "at_grasp_pose": "calibrated_geometry_verifier",
+    "holding_verified": "object_following_verifier",
+}
 
 
 def _identity(value: object) -> bool:
@@ -45,6 +64,8 @@ class GateState:
     after_ms: int = -1
     attempts: int = 0
     phase_started_ms: int | None = None
+    target_object_id: str | None = None
+    calibration_version: str | None = None
 
     def __post_init__(self):
         if (
@@ -55,12 +76,57 @@ class GateState:
             or not _integer(self.after_seq)
             or not _integer(self.after_ms, -1)
             or not _integer(self.attempts)
+            or any(
+                value is not None and not _identity(value)
+                for value in (self.target_object_id, self.calibration_version)
+            )
             or (
                 self.phase_started_ms is not None
                 and not _integer(self.phase_started_ms)
             )
         ):
             raise ValueError("invalid re-grasp state")
+
+
+@dataclass(frozen=True)
+class FactEvidence:
+    """One producer's tri-state claim and its observation-bound provenance.
+
+    Metadata is a contract, not an independent verifier. Producers must retain
+    the underlying measurement/proof; this module does not certify its truth.
+    Missing bindings are representable so the offline resolver can reject them.
+    """
+
+    fact: str
+    value: bool | None
+    target_object_id: str | None = None
+    observation_id: str | None = None
+    captured_ms: int | None = None
+    source: str = "recorded_measurement"
+    provenance: str | None = None
+    calibration_version: str | None = None
+    policy_epoch: int | None = None
+    method: str | None = None
+
+    def __post_init__(self):
+        if (
+            self.fact not in FACT_NAMES
+            or (self.value is not None and type(self.value) is not bool)
+            or self.source not in SOURCES
+            or any(
+                value is not None and not _identity(value)
+                for value in (
+                    self.target_object_id,
+                    self.observation_id,
+                    self.provenance,
+                    self.calibration_version,
+                    self.method,
+                )
+            )
+            or (self.captured_ms is not None and not _integer(self.captured_ms))
+            or (self.policy_epoch is not None and not _integer(self.policy_epoch, 1))
+        ):
+            raise ValueError("invalid re-grasp fact evidence")
 
 
 @dataclass(frozen=True)
@@ -77,6 +143,10 @@ class GateObservation:
     holding_verified: bool | None = None
     source: str = "recorded_measurement"
     closed_measured: bool | None = None
+    target_object_id: str | None = None
+    observation_id: str | None = None
+    calibration_version: str | None = None
+    facts: tuple[FactEvidence, ...] = ()
 
     def __post_init__(self):
         if (
@@ -86,6 +156,16 @@ class GateObservation:
             or not _integer(self.seq, 1)
             or not _integer(self.captured_ms)
             or self.source not in SOURCES
+            or any(
+                value is not None and not _identity(value)
+                for value in (
+                    self.target_object_id,
+                    self.observation_id,
+                    self.calibration_version,
+                )
+            )
+            or not isinstance(self.facts, tuple)
+            or any(not isinstance(fact, FactEvidence) for fact in self.facts)
             or any(
                 value is not None and type(value) is not bool
                 for value in (
@@ -99,6 +179,109 @@ class GateObservation:
             )
         ):
             raise ValueError("invalid re-grasp observation")
+
+
+def resolve_gate_evidence(
+    observation: GateObservation,
+    *,
+    now_ms: int,
+    max_age_ms: int = 100,
+    state: GateState | None = None,
+) -> dict:
+    """Resolve facts for offline reports or a gate, retaining rejected claims.
+
+    Legacy synthetic booleans remain fixture inputs. Recorded/verified bare
+    booleans are unknown: source labels alone never supply provenance. A state
+    supplies the gate's target, epoch and current calibration context; without
+    one this function checks only the observation's self-declared context.
+    """
+    if not isinstance(observation, GateObservation) or (
+        state is not None and not isinstance(state, GateState)
+    ):
+        raise TypeError("typed observation and optional state required")
+    if not _integer(now_ms) or not _integer(max_age_ms, 1):
+        raise ValueError("invalid evidence clock or age limit")
+    obs = observation
+    synthetic = obs.source == "synthetic_measurement"
+    values = {
+        name: getattr(obs, name) if synthetic else None for name in FACT_NAMES
+    }
+    errors = []
+    target = (state.target_object_id or state.sample_id) if state else (
+        obs.target_object_id or obs.sample_id
+    )
+    epoch = state.policy_epoch if state else obs.policy_epoch
+    calibration = state.calibration_version if state else obs.calibration_version
+    if (obs.target_object_id or obs.sample_id) != target:
+        errors.append("target_object_mismatch")
+    if state and (obs.run_id, obs.sample_id, obs.policy_epoch) != (
+        state.run_id, state.sample_id, state.policy_epoch
+    ):
+        errors.append("observation_identity_mismatch")
+    if not 0 <= now_ms - obs.captured_ms <= max_age_ms:
+        errors.append("observation_stale")
+    seen = {}
+    facts = []
+    for fact in obs.facts:
+        rejected = []
+        if fact.target_object_id != target:
+            rejected.append("target_object_mismatch")
+        if not obs.observation_id or fact.observation_id != obs.observation_id:
+            rejected.append("observation_id_mismatch")
+        if fact.policy_epoch != epoch:
+            rejected.append("policy_epoch_mismatch")
+        if fact.captured_ms != obs.captured_ms or (
+            fact.captured_ms is None
+            or not 0 <= now_ms - fact.captured_ms <= max_age_ms
+            or (state is not None and fact.captured_ms <= state.after_ms)
+        ):
+            rejected.append("capture_time_mismatch_or_stale")
+        if fact.source != obs.source:
+            rejected.append("source_mismatch")
+        if not fact.provenance:
+            rejected.append("provenance_missing")
+        if fact.method != FACT_METHODS[fact.fact]:
+            rejected.append("verification_method_missing_or_wrong")
+        if fact.fact in GEOMETRY_FACTS and (
+            not calibration
+            or obs.calibration_version != calibration
+            or fact.calibration_version != calibration
+        ):
+            rejected.append("calibration_missing_or_mismatch")
+        if fact.fact in seen:
+            rejected.append(
+                "contradictory_fact"
+                if seen[fact.fact] != fact.value
+                else "duplicate_fact"
+            )
+        seen[fact.fact] = fact.value
+        legacy = getattr(obs, fact.fact)
+        if legacy is not None and fact.value is not None and legacy != fact.value:
+            rejected.append("contradictory_legacy_claim")
+        errors.extend(f"{fact.fact}:{reason}" for reason in rejected)
+        facts.append({**asdict(fact), "errors": rejected})
+        if not rejected:
+            values[fact.fact] = fact.value
+    if values["open_measured"] is True and values["closed_measured"] is True:
+        errors.append("contradictory_gripper_evidence")
+    if values["holding_verified"] is True and (
+        values["empty_verified"] is True or values["open_measured"] is True
+    ):
+        errors.append("contradictory_holding_evidence")
+    if values["at_grasp_pose"] is True and values["approach_verified"] is False:
+        errors.append("contradictory_geometry_evidence")
+    # Any bad supplied claim invalidates the complete envelope. In particular,
+    # a valid positive cannot hide a stale/foreign contradictory negative.
+    if errors:
+        values = dict.fromkeys(FACT_NAMES)
+    return {
+        "values": values,
+        "errors": errors,
+        "facts": facts,
+        "legacy_claims": {name: getattr(obs, name) for name in FACT_NAMES},
+        "evidence_kind": "synthetic" if synthetic else "provenance_bound_claims",
+        "independently_verified": False,
+    }
 
 
 def advance_regrasp(
@@ -140,7 +323,10 @@ def advance_regrasp(
         )
     ):
         raise ValueError("raw policy proposal must be seven finite real numbers")
-    obs = observation
+    resolved = resolve_gate_evidence(
+        observation, now_ms=now_ms, max_age_ms=max_age_ms, state=state
+    )
+    obs = replace(observation, **resolved["values"])
     base = {
         "run_id": obs.run_id,
         "sample_id": obs.sample_id,
@@ -157,9 +343,11 @@ def advance_regrasp(
         "raw_gripper": raw_action[6],
         "raw_proposes_close": raw_action[6] < 0.5,
         "raw_gripper_out_of_range": not 0 <= raw_action[6] <= 1,
-        "evidence_kind": "synthetic"
-        if obs.source == "synthetic_measurement"
-        else "recorded_or_verified",
+        "target_object_id": obs.target_object_id or obs.sample_id,
+        "observation_id": obs.observation_id,
+        "calibration_version": obs.calibration_version,
+        "evidence_kind": resolved["evidence_kind"],
+        "fact_resolution": resolved,
     }
 
     def answer(
@@ -202,6 +390,8 @@ def advance_regrasp(
         return answer("blocked", "observation_not_new", consume=False)
     if not 0 <= now_ms - obs.captured_ms <= max_age_ms:
         return answer("blocked", "observation_stale", consume=False)
+    if resolved["errors"]:
+        return answer("blocked", "fact_evidence_invalid", consume=False)
     if obs.open_measured is True and obs.closed_measured is True:
         return answer("blocked", "contradictory_gripper_evidence")
     if obs.holding_verified is True and (

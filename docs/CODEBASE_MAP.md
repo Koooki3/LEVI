@@ -149,6 +149,8 @@ Preserve the light and dark themes, keyboard access and responsive layouts when 
 - `levi/agent/detection.py`: model-free candidate regions for object annotation (colour quantisation plus connected components). It measures, it does not recognise.
 - `src/utils/serviceToken.ts`: the UI token for the loopback API, read from the file the service owns so a Core restart does not strand the frontend. `authHeaders(url)` attaches it only to LEVI's own file service — never to a Hugging Face request.
 
+- Offline reset: `levi/automatic/regrasp_gate.py` binds per-fact provenance; `policy_replay.py` selects saved inputs; `policy_audit.py` and `scripts/render_reset_policy_report.py` check complete cached action chunks. See [Offline reset harness](OFFLINE_RESET_HARNESS.md) for boundaries and commands.
+
 ## Testing and CI
 
 - Test files live in `**/__tests__/` directories alongside source

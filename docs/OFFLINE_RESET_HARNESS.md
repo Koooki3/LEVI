@@ -100,6 +100,86 @@ Every synthetic harness run contains `execution_mode="offline"`, `adapter="fake"
 eligibility has no connection to real execution admission. No new real reset
 mode is added to the existing AERI dispatcher.
 
+## Recorded evidence and complete cached audits
+
+`FactEvidence` binds each tri-state claim to its target object, observation/frame ID,
+capture time, policy epoch, source and provenance reference. Geometry and holding
+also bind the current calibration version in the gate state, observation and fact.
+The provenance records what a producer asserted; the resolver does not authenticate
+that producer or independently verify perception (`independently_verified=false`).
+
+| Fact | Required producer method |
+| --- | --- |
+| `empty_verified` | `scene_empty_verifier` |
+| `open_measured`, `closed_measured` | `gripper_measurement` |
+| `approach_verified`, `at_grasp_pose` | `calibrated_geometry_verifier` |
+| `holding_verified` | `object_following_verifier` |
+
+Bare recorded/verified booleans remain unknown. Legacy synthetic booleans remain
+explicit fixture inputs. Missing, old, future, repeated, contradictory or foreign
+facts reject the envelope; a fresh observation cannot refresh an old fact. Neither
+aperture nor a close command is object-following evidence. Even a consistent envelope
+only requests an offline skill; physical execution and raw model admission stay false.
+
+The maintained report command now checks every row in each saved action chunk.
+`--cached-audit` additionally runs twelve named synthetic evidence sequences per chunk,
+replacing the earlier unversioned archive audit script. The complete recorded result
+is `rows[].recorded.decisions`; `rows[].gate` remains a first-row compatibility summary.
+Each action row uses the same saved observation independently: this is not a future
+observation sequence produced by those actions. Synthetic sequence checks describe
+software behavior, not successful grasps.
+
+```bash
+python scripts/render_reset_policy_report.py \
+  --predictions /saved/inference/reports/predictions.json \
+  --samples /saved/inputs/samples.json \
+  --cached-audit --output /new/review
+```
+
+Historical `sample.prompt_in_training` describes the recorded server inventory;
+`record.prompt_seen_in_training` describes the evaluated checkpoint inventory. The
+report preserves both and recomputes the latter from `runtime.trained_prompts` with
+the same `normalized_prompt` helper as inference. Original and effective prompts
+are bound separately; different inventories may legitimately disagree. Missing or
+malformed checkpoint inventory and a falsified membership flag refuse reporting.
+
+The command requires the complete sample-by-seed matrix, checkpoint/prompt identity,
+and matching input hashes, and preserves raw predictions. It makes no new model calls;
+`success_rate` remains null. For an intentionally moved archive, `--relocated-inputs`
+explicitly maps the old manifest-relative NPZ paths into the supplied samples directory;
+all hashes are still required and the saved source metadata is not rewritten.
+
+## Select other saved episodes and frames
+
+The legacy selection still uses the original two tasks, five episodes each and three
+close-related timepoints. An optional strict manifest can select other recordings in
+the same `reset_r1_pi05` / `reset_r1_step20000` capture format:
+
+```json
+{
+  "schema": "levi.reset_policy.selection.v1",
+  "episodes": [
+    {"path": "task_name/demo_0017", "frames": [1, 3, 12]},
+    {"path": "another_task/demo_0002", "frames": [7]}
+  ]
+}
+```
+
+```bash
+python scripts/offline_reset_policy.py --prepare-only \
+  --source-root /approved/recordings --selection-manifest /approved/selection.json \
+  --output /new/prepared-inputs
+```
+
+Paths are relative to the source root and frame numbers start at one. Traversal,
+escaping symlinks, duplicate episodes/frames, malformed selectors, missing inputs and
+misaligned CSV clocks are rejected. Explicit selection also permits short recordings
+without a close event and uses phase `selected_frame`. Original prompts and command-based
+model states are preserved. Coverage describes selected recordings only; seen/unseen
+membership comes from saved server metadata, not a new checkpoint inspection. Input
+changes abort publication of `samples.json`; incomplete derived files can remain in a
+failed output directory, which must not be treated as a completed input set.
+
 ## Run without the website
 
 Use the project's existing Python environment, from this checkout:

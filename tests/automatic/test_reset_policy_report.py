@@ -1,15 +1,22 @@
 """A report may describe proposals and unknown evidence, never fake success."""
 
 import json
+import shutil
 
 import numpy as np
 import pytest
 
-from levi.automatic.policy_replay import sha256
+from levi.automatic.policy_replay import normalized_prompt, sha256
 from scripts import render_reset_policy_report as report
 
 
-def fixture(tmp_path, *, prompt="Reset: unseen"):
+def fixture(
+    tmp_path,
+    *,
+    prompt="Reset: unseen",
+    historical_prompt_seen=False,
+    current_prompt_seen=False,
+):
     source = tmp_path / "inputs"
     source.mkdir()
     samples, records = [], []
@@ -36,7 +43,7 @@ def fixture(tmp_path, *, prompt="Reset: unseen"):
             "measured_gripper_open_fraction": 1.0 if index == 0 else 0.01,
             "measured_gripper_width_m": 0.08 if index == 0 else 0.0008,
             "commanded_gripper_open_fraction": float(state[6]),
-            "prompt_in_training": False,
+            "prompt_in_training": historical_prompt_seen,
             "source_hashes": {"gripper_state.csv": "test-hash"},
             "image_mapping": {},
         }
@@ -50,7 +57,8 @@ def fixture(tmp_path, *, prompt="Reset: unseen"):
                     "sample_id": sample["sample_id"],
                     "seed": seed,
                     "prompt": prompt,
-                    "prompt_seen_in_training": False,
+                    "effective_prompt": normalized_prompt(prompt),
+                    "prompt_seen_in_training": current_prompt_seen,
                     "actions": actions.tolist(),
                     "inference_ms": 100.0,
                     "cold_start": not records,
@@ -59,7 +67,14 @@ def fixture(tmp_path, *, prompt="Reset: unseen"):
             )
     samples_path = source / "samples.json"
     samples_path.write_text(
-        json.dumps({"schema": "levi.reset_policy.samples.v1", "samples": samples})
+        json.dumps(
+            {
+                "schema": "levi.reset_policy.samples.v1",
+                "samples": samples,
+                "physical_execution": False,
+                "closed_loop": False,
+            }
+        )
     )
     model = tmp_path / "model"
     model.mkdir()
@@ -68,6 +83,7 @@ def fixture(tmp_path, *, prompt="Reset: unseen"):
         json.dumps(
             {
                 "schema": "levi.reset_policy.predictions.v1",
+                "checkpoint": "fixture/reset_r1_step20000",
                 "physical_execution": False,
                 "closed_loop": False,
                 "records": records,
@@ -76,6 +92,8 @@ def fixture(tmp_path, *, prompt="Reset: unseen"):
     )
     manifest = {
         "schema": "levi.reset_policy.manifest.v1",
+        "checkpoint": "fixture/reset_r1_step20000",
+        "seeds": [17, 31],
         "status": "completed",
         "physical_execution": False,
         "closed_loop": False,
@@ -89,11 +107,105 @@ def fixture(tmp_path, *, prompt="Reset: unseen"):
         "warm_max_ms": 100,
         "load_ms": 50,
         "model": "fixture-reset",
+        "trained_prompts": [
+            normalized_prompt(prompt) if current_prompt_seen else "Reset: fixture known"
+        ],
         "checkpoint_step": 20000,
         "llm_calls": 0,
     }
     (model / "manifest.json").write_text(json.dumps(manifest))
     return predictions, samples_path
+
+
+@pytest.mark.parametrize("historical,current", [(False, True), (True, False)])
+def test_historical_and_checkpoint_prompt_membership_are_independent(
+    tmp_path, historical, current
+):
+    predictions, samples = fixture(
+        tmp_path,
+        historical_prompt_seen=historical,
+        current_prompt_seen=current,
+    )
+    before = {path: path.read_bytes() for path in (predictions, samples)}
+    output = tmp_path / "report"
+    analysis = report.render_report(predictions, samples, output)
+    for row in analysis["rows"]:
+        assert row["historical_server_prompt_in_training"] is historical
+        assert row["current_checkpoint_prompt_in_training"] is current
+    page = (output / "index.html").read_text()
+    assert f"历史录制服务训练清单：<b>{'见过' if historical else '未见过'}</b>" in page
+    assert f"本次 checkpoint 训练清单：<b>{'见过' if current else '未见过'}</b>" in page
+    assert (
+        analysis["prompt_membership_basis"]["model_role_inferred_from_filename"]
+        is False
+    )
+    assert all(path.read_bytes() == content for path, content in before.items())
+
+
+@pytest.mark.parametrize(
+    "original,effective",
+    [
+        (
+            "  reset: pick_the_eggplant\ninto tray  ",
+            "Reset: pick the eggplant into tray",
+        ),
+        ("pick_the_eggplant", "Reset: pick the eggplant"),
+    ],
+)
+def test_effective_prompt_uses_runner_normalization_and_preserves_original(
+    tmp_path, original, effective
+):
+    from scripts import offline_reset_policy as runner
+
+    predictions, samples = fixture(tmp_path, prompt=original, current_prompt_seen=True)
+    analysis, _, _ = report.analyse(predictions, samples)
+    assert runner.normalized_prompt(original) == effective
+    for row in analysis["rows"]:
+        assert row["original_prompt"] == original
+        assert row["effective_prompt"] == effective
+        assert row["current_checkpoint_prompt_in_training"] is True
+
+
+@pytest.mark.parametrize("current", [False, True])
+@pytest.mark.parametrize("tampered", [None, "true", 1, "opposite"])
+def test_checkpoint_prompt_flag_is_recomputed_from_its_own_inventory(
+    tmp_path, current, tampered
+):
+    predictions, samples = fixture(tmp_path, current_prompt_seen=current)
+    doc = json.loads(predictions.read_text())
+    doc["records"][0]["prompt_seen_in_training"] = (
+        not current if tampered == "opposite" else tampered
+    )
+    predictions.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="checkpoint training-prompt label"):
+        report.render_report(predictions, samples, tmp_path / "report")
+    assert not (tmp_path / "report").exists()
+
+
+@pytest.mark.parametrize(
+    "inventory",
+    [
+        None,
+        [],
+        "Reset: unseen",
+        [None],
+        [True],
+        [""],
+        ["  "],
+        ["Reset: "],
+        ["_"],
+        ["Reset: a_b", "Reset: a b"],
+    ],
+)
+def test_checkpoint_prompt_inventory_is_required_and_unambiguous(tmp_path, inventory):
+    predictions, samples = fixture(tmp_path)
+    path = predictions.parent / "manifest.json"
+    runtime = json.loads(path.read_text())
+    runtime["trained_prompts"] = inventory
+    path.write_text(json.dumps(runtime))
+    with pytest.raises(ValueError, match="trained_prompts"):
+        report.render_report(predictions, samples, tmp_path / "report")
+    assert not (tmp_path / "report").exists()
 
 
 def test_gate_keeps_missing_facts_unknown_for_open_and_closed_aperture(tmp_path):
@@ -102,7 +214,8 @@ def test_gate_keeps_missing_facts_unknown_for_open_and_closed_aperture(tmp_path)
     assert analysis["success_rate"] is None
     assert analysis["gate_allowed_count"] == 0
     assert analysis["grasp_improvement_verified"] is False
-    assert analysis["gate_reasons"] == {"empty_not_verified": 4}
+    assert analysis["gate_reasons"] == {"empty_not_verified": 40}
+    assert analysis["complete_action_audit"]["raw_action_rows"] == 40
     assert analysis["by_phase"]["pre_close"]["proposed_close_fraction"] == 0.5
     for row in analysis["rows"]:
         assert row["executed_action"] is None
@@ -111,8 +224,14 @@ def test_gate_keeps_missing_facts_unknown_for_open_and_closed_aperture(tmp_path)
         assert row["gate"]["evidence"]["empty_verified"] is None
         assert row["gate"]["evidence"]["holding_verified"] is None
         assert row["clock"]["real_time_freshness_verified"] is False
-    assert analysis["rows"][0]["gate"]["evidence"]["open_measured"] is True
-    assert analysis["rows"][2]["gate"]["evidence"]["open_measured"] is False
+        assert len(row["recorded"]["decisions"]) == 10
+        assert [d["action_row"] for d in row["recorded"]["decisions"]] == list(
+            range(10)
+        )
+        assert all(d["status"] == "unknown" for d in row["recorded"]["decisions"])
+    # Aperture is a saved diagnostic, without an independent fact binding.
+    assert analysis["rows"][0]["recorded"]["observation"]["open_measured"] is True
+    assert analysis["rows"][2]["recorded"]["observation"]["open_measured"] is False
 
 
 def test_report_has_local_images_raw_outputs_and_explicit_limitations(tmp_path):
@@ -121,8 +240,12 @@ def test_report_has_local_images_raw_outputs_and_explicit_limitations(tmp_path):
     result = report.render_report(predictions, samples, output)
     assert result["prediction_count"] == 4
     page = (output / "index.html").read_text()
+    assert "复用的模型动作块" in page
+    assert "这些数值来自保存的推理记录，不是本次审计耗时" in page
     assert report.BOUNDARY in page
-    assert "未见过（原句保留）" in page
+    assert "历史录制服务训练清单" in page
+    assert "本次 checkpoint 训练清单" in page
+    assert "未见过" in page and "原句保留" in page
     assert "不是优化成功率" in page
     assert "逻辑回放" in page
     assert "命令开度" in page and "实测开度" in page
@@ -203,3 +326,143 @@ def test_prediction_rows_are_bound_and_numeric(tmp_path, mutation):
     predictions.write_text(json.dumps(doc))
     with pytest.raises(ValueError):
         report.analyse(predictions, samples)
+
+
+def test_cached_audit_checks_every_row_and_all_named_synthetic_sequences(tmp_path):
+    predictions, samples = fixture(tmp_path)
+    before = {path: path.read_bytes() for path in (predictions, samples)}
+    analysis, _, _ = report.analyse(predictions, samples, cached_audit=True)
+    counts = analysis["complete_action_audit"]
+    assert counts["raw_chunks"] == 4
+    assert counts["raw_action_rows"] == counts["recorded_unknown_decisions"] == 40
+    assert counts["synthetic_sequences"] == 48
+    assert len(counts["synthetic_scenarios"]) == 12
+    assert analysis["new_model_calls"] == 0
+    assert analysis["closed_loop"] is False
+    assert analysis["success_rate"] is None
+    assert analysis["grasp_improvement_verified"] is False
+    assert analysis["raw_actions_modified"] is False
+    for row in analysis["rows"]:
+        assert [run["scenario"] for run in row["synthetic"]] == list(report.SCENARIOS)
+        for run in row["synthetic"]:
+            assert run["matched"] is True
+            assert run["feedback_from_saved_actions"] is False
+            assert run["independently_verified"] is False
+            for event in run["trace"]:
+                if "decision" in event:
+                    assert event["decision"]["model_proposal_allowed"] is False
+                    assert event["decision"]["physical_allowed"] is False
+                    assert event["observation"]["source"] == "synthetic_measurement"
+            if run["scenario"] == "contradictory_closure":
+                decision = run["trace"][-1]["decision"]
+                assert decision["reason"] == "fact_evidence_invalid"
+                resolution = decision["evidence"]["fact_resolution"]
+                assert "contradictory_gripper_evidence" in resolution["errors"]
+                assert all(value is None for value in resolution["values"].values())
+    assert all(path.read_bytes() == content for path, content in before.items())
+
+
+@pytest.mark.parametrize(
+    "mutation", ["sample", "seed", "unknown_seed", "duplicate_seed"]
+)
+def test_missing_coverage_is_rejected_even_if_runtime_counts_are_adjusted(
+    tmp_path, mutation
+):
+    predictions, samples = fixture(tmp_path)
+    doc = json.loads(predictions.read_text())
+    manifest_path = predictions.parent / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    if mutation == "sample":
+        doc["records"] = doc["records"][:2]
+    elif mutation == "seed":
+        doc["records"] = [r for r in doc["records"] if r["seed"] == 17]
+    elif mutation == "unknown_seed":
+        doc["records"][0]["seed"] = 47
+    else:
+        manifest["seeds"] = [17, 17, 31]
+    manifest["policy_calls"] = manifest["successful_predictions"] = len(doc["records"])
+    manifest_path.write_text(json.dumps(manifest))
+    predictions.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="coverage|seeds"):
+        report.render_report(
+            predictions, samples, tmp_path / "report", cached_audit=True
+        )
+    assert not (tmp_path / "report").exists()
+
+
+@pytest.mark.parametrize("value", [True, "0.2", None])
+def test_raw_action_values_are_not_silently_coerced(tmp_path, value):
+    predictions, samples = fixture(tmp_path)
+    doc = json.loads(predictions.read_text())
+    doc["records"][0]["actions"][9][6] = value
+    predictions.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="numeric"):
+        report.analyse(predictions, samples)
+
+
+@pytest.mark.parametrize("field", ["checkpoint", "effective_prompt"])
+def test_checkpoint_and_effective_prompt_are_bound(tmp_path, field):
+    predictions, samples = fixture(tmp_path)
+    doc = json.loads(predictions.read_text())
+    target = doc if field == "checkpoint" else doc["records"][0]
+    target[field] = "changed"
+    predictions.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="identity|prompt"):
+        report.analyse(predictions, samples)
+
+
+def test_archived_input_relocation_is_explicit_and_hash_bound(tmp_path):
+    predictions, samples = fixture(tmp_path)
+    archive = tmp_path / "archive"
+    shutil.copytree(samples.parent, archive)
+    archived_samples = archive / samples.name
+    # The original saved bytes and absolute paths are deliberately unchanged.
+    assert archived_samples.read_bytes() == samples.read_bytes()
+    with pytest.raises(ValueError, match="identity"):
+        report.analyse(predictions, archived_samples)
+    shutil.rmtree(samples.parent)
+    analysis, _, _ = report.analyse(
+        predictions,
+        archived_samples,
+        relocated_inputs=True,
+        cached_audit=True,
+    )
+    assert analysis["complete_action_audit"]["synthetic_sequences"] == 48
+    assert analysis["relocated_inputs"] is True
+    (archive / "sample_1.npz").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="hash mismatch"):
+        report.analyse(predictions, archived_samples, relocated_inputs=True)
+
+
+def test_selected_frame_is_included_without_silent_drop(tmp_path):
+    predictions, samples = fixture(tmp_path)
+    sample_doc = json.loads(samples.read_text())
+    doc = json.loads(predictions.read_text())
+    sample_doc["samples"][0]["phase"] = "selected_frame"
+    for row in doc["records"][:2]:
+        row["source_sample"]["phase"] = "selected_frame"
+    samples.write_text(json.dumps(sample_doc))
+    predictions.write_text(json.dumps(doc))
+    manifest_path = predictions.parent / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["sample_manifest_sha256"] = sha256(samples)
+    manifest_path.write_text(json.dumps(manifest))
+    analysis, _, _ = report.analyse(predictions, samples)
+    assert analysis["by_phase"]["selected_frame"]["prediction_count"] == 2
+    assert (
+        sum(value["prediction_count"] for value in analysis["by_phase"].values()) == 4
+    )
+
+
+def test_cached_report_exposes_synthetic_boundary_and_checks_output_overlap(tmp_path):
+    predictions, samples = fixture(tmp_path)
+    output = tmp_path / "report"
+    report.render_report(predictions, samples, output, cached_audit=True)
+    page = (output / "index.html").read_text()
+    assert "40 行独立检查" in page
+    assert "显式合成序列 48 例" in page
+    assert "不是原始动作产生的实测效果" in page
+    assert "成功率 null" in page
+    with pytest.raises(ValueError, match="protected"):
+        report.render_report(predictions, samples, samples.parent / "new_report")
+    assert not (samples.parent / "new_report").exists()

@@ -82,6 +82,27 @@ def episode(directory, *, count=12):
     return directory
 
 
+def selection_manifest(path, entries):
+    path.write_text(
+        json.dumps({"schema": "levi.reset_policy.selection.v1", "episodes": entries})
+    )
+    return path
+
+
+def fake_images(path, selected, expected_count):
+    return (
+        {index: np.full((3, 4, 3), index, dtype=np.uint8) for index in selected},
+        {
+            index: {
+                "video_frame_index_zero_based": index,
+                "decoder_pts_s": index / 10,
+                "container_fps": 10.0,
+            }
+            for index in selected
+        },
+    )
+
+
 def test_selection_uses_command_transition_not_measured_aperture(tmp_path):
     data = replay.read_episode(episode(tmp_path / "episode"))
     assert data["selected"] == [1, 2, 10]
@@ -183,6 +204,17 @@ def test_preparation_preserves_sources_and_separates_inputs(tmp_path, monkeypatc
     output = tmp_path / "output"
     samples = replay.prepare_samples(output, source_root=source)
     assert len(samples) == 30
+    assert [row["sample_id"] for row in samples] == [
+        f"{task}__demo_{index:04d}__f{frame:04d}"
+        for task in replay.TASKS
+        for index in range(5)
+        for frame in (2, 3, 11)
+    ]
+    assert [row["phase"] for row in samples] == [
+        "pre_close",
+        "first_close",
+        "post_close_8",
+    ] * 10
     assert all(row["allow_unknown_prompt_required"] for row in samples)
     assert all(row["holding_status"] == "unknown" for row in samples)
     with np.load(samples[1]["npz_path"], allow_pickle=False) as npz:
@@ -193,6 +225,8 @@ def test_preparation_preserves_sources_and_separates_inputs(tmp_path, monkeypatc
     manifest = json.loads((output / "samples.json").read_text())
     assert manifest["source_summary"]["protected_inputs_unchanged"] is True
     assert manifest["closed_loop"] is False
+    assert manifest["selection"]["mode"].startswith("legacy_")
+    assert manifest["selection_coverage"]["selected_sample_count"] == 30
     assert {
         str(path): replay.sha256(path) for path in source.rglob("*") if path.is_file()
     } == before
@@ -200,6 +234,297 @@ def test_preparation_preserves_sources_and_separates_inputs(tmp_path, monkeypatc
         replay.prepare_samples(output, source_root=source)
     with pytest.raises(ValueError, match="disjoint"):
         replay.prepare_samples(source / "derived", source_root=source)
+
+
+def test_manifest_selects_arbitrary_tasks_and_no_close_recording(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    first = episode(source / "arbitrary_task" / "demo_custom")
+    episode(source / "another_task" / "short", count=1)
+    metadata_path = first / "metadata.json"
+    metadata = json.loads(metadata_path.read_text())
+    original_prompt = " Reset: known_task\n "
+    metadata["task_description"] = original_prompt
+    metadata["policy"]["server_metadata"]["trained_prompts"] = ["Reset: known task"]
+    metadata_path.write_text(json.dumps(metadata))
+    entries = [
+        {"path": "arbitrary_task/demo_custom", "frames": [12, 1, 3]},
+        {"path": "another_task/short", "frames": [1]},
+    ]
+    manifest_path = selection_manifest(tmp_path / "selection.json", entries)
+    protected = {
+        path: replay.sha256(path) for path in source.rglob("*") if path.is_file()
+    }
+    monkeypatch.setattr(replay, "_images", fake_images)
+    output = tmp_path / "output"
+    samples = replay.prepare_samples(
+        output, source_root=source, selection_manifest=manifest_path
+    )
+    assert len(samples) == 4
+    assert len({row["sample_id"] for row in samples}) == 4
+    assert [row["frame_index"] for row in samples] == [12, 1, 3, 1]
+    assert all(row["phase"] == "selected_frame" for row in samples)
+    assert [row["prompt"] for row in samples[:3]] == [original_prompt] * 3
+    assert [row["prompt_in_training"] for row in samples] == [True] * 3 + [False]
+    assert samples[0]["commanded_gripper_open_fraction"] == 0
+    assert samples[0]["measured_gripper_open_fraction"] == 0.5
+    assert samples[1]["commanded_gripper_open_fraction"] == 1
+    assert samples[0]["source_hashes"]["metadata.json"] == protected[metadata_path]
+    with np.load(samples[0]["npz_path"], allow_pickle=False) as data:
+        assert data["state7"][6] == 0
+        assert data["image"][0, 0, 0] == 11
+    data = json.loads((output / "samples.json").read_text())
+    assert data["selection"]["manifest_sha256"] == replay.sha256(manifest_path)
+    assert data["selection"]["manifest"]["episodes"] == entries
+    coverage = data["selection_coverage"]
+    assert coverage["selected_episode_count"] == 2
+    assert coverage["selected_task_directory_count"] == 2
+    assert coverage["selected_recording_frame_count"] == 13
+    assert coverage["seen_prompt_episode_count"] == 1
+    assert coverage["unseen_prompt_episode_count"] == 1
+    assert coverage["seen_prompt_sample_count"] == 3
+    assert coverage["unseen_prompt_sample_count"] == 1
+    assert coverage["success_rate"] is None
+    assert data["source_summary"]["episodes"][1]["first_close_frame_index"] is None
+    assert {path: replay.sha256(path) for path in protected} == protected
+
+
+@pytest.mark.parametrize(
+    "frames",
+    [
+        [],
+        [True],
+        [1.0],
+        [float("nan")],
+        [float("inf")],
+        [0],
+        [-1],
+        [13],
+        [1, 1],
+        "1",
+        None,
+        [{"frame": 1}],
+    ],
+)
+def test_manifest_refuses_invalid_frame_selectors_before_writing(tmp_path, frames):
+    source = tmp_path / "source"
+    episode(source / "task" / "demo")
+    manifest = selection_manifest(
+        tmp_path / "selection.json", [{"path": "task/demo", "frames": frames}]
+    )
+    output = tmp_path / "output"
+    with pytest.raises(ValueError):
+        replay.prepare_samples(output, source_root=source, selection_manifest=manifest)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "../outside/demo",
+        "/absolute",
+        "task/../demo",
+        "./task/demo",
+        "task//demo",
+        "task/demo/",
+        "task\\demo",
+        "",
+    ],
+)
+def test_manifest_refuses_noncanonical_paths(tmp_path, relative):
+    source = tmp_path / "source"
+    source.mkdir()
+    manifest = selection_manifest(
+        tmp_path / "selection.json", [{"path": relative, "frames": [1]}]
+    )
+    with pytest.raises(ValueError, match="source-relative"):
+        replay.prepare_samples(
+            tmp_path / "output", source_root=source, selection_manifest=manifest
+        )
+
+
+@pytest.mark.parametrize(
+    "escape", ["directory", "metadata.json", "side_camera.mp4", ".complete"]
+)
+def test_manifest_refuses_symlink_escape(tmp_path, escape):
+    source = tmp_path / "source"
+    directory = episode(source / "task" / "demo")
+    if escape == "directory":
+        outside = episode(tmp_path / "outside")
+        (source / "alias").symlink_to(outside, target_is_directory=True)
+        relative = "alias"
+    else:
+        outside = tmp_path / "outside-file"
+        outside.write_bytes((directory / escape).read_bytes())
+        (directory / escape).unlink()
+        (directory / escape).symlink_to(outside)
+        relative = "task/demo"
+    manifest = selection_manifest(
+        tmp_path / "selection.json", [{"path": relative, "frames": [1]}]
+    )
+    with pytest.raises(ValueError, match="escapes source root"):
+        replay.prepare_samples(
+            tmp_path / "output", source_root=source, selection_manifest=manifest
+        )
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("alias", [False, True])
+def test_manifest_refuses_duplicate_episode_identity(tmp_path, alias):
+    source = tmp_path / "source"
+    directory = episode(source / "task" / "demo")
+    if alias:
+        (source / "alias").symlink_to(directory, target_is_directory=True)
+    entries = [
+        {"path": "task/demo", "frames": [1]},
+        {"path": "alias" if alias else "task/demo", "frames": [2]},
+    ]
+    manifest = selection_manifest(tmp_path / "selection.json", entries)
+    with pytest.raises(ValueError, match="duplicate episode"):
+        replay.prepare_samples(
+            tmp_path / "output", source_root=source, selection_manifest=manifest
+        )
+
+
+@pytest.mark.parametrize("missing", [".complete", *replay.SOURCE_FILES])
+def test_manifest_missing_input_fails_before_writing(tmp_path, missing):
+    source = tmp_path / "source"
+    directory = episode(source / "task" / "demo")
+    (directory / missing).unlink()
+    manifest = selection_manifest(
+        tmp_path / "selection.json", [{"path": "task/demo", "frames": [1]}]
+    )
+    with pytest.raises(ValueError, match="missing complete source input"):
+        replay.prepare_samples(
+            tmp_path / "output", source_root=source, selection_manifest=manifest
+        )
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"schema":"levi.reset_policy.selection.v1","episodes":[],"extra":1}',
+        '{"schema":"levi.reset_policy.selection.v1","episodes":[]}',
+        '{"schema":"wrong","episodes":[{"path":"task/demo","frames":[1]}]}',
+        '{"schema":"levi.reset_policy.selection.v1","episodes":[{"path":"task/demo","frames":[1],"extra":1}]}',
+        '{"schema":"levi.reset_policy.selection.v1","episodes":[{"path":"task/demo"}]}',
+        '{"schema":"levi.reset_policy.selection.v1","episodes":[],"episodes":[]}',
+    ],
+)
+def test_strict_manifest_schema(tmp_path, content):
+    manifest = tmp_path / "selection.json"
+    manifest.write_text(content)
+    with pytest.raises(ValueError):
+        replay.prepare_samples(
+            tmp_path / "output",
+            source_root=tmp_path / "source",
+            selection_manifest=manifest,
+        )
+
+
+def test_manifest_refuses_mismatched_clock_before_writing(tmp_path):
+    source = tmp_path / "source"
+    directory = episode(source / "task" / "demo")
+    path = directory / "end_effector_pose.csv"
+    with path.open() as stream:
+        rows = list(csv.DictReader(stream))
+    rows[0]["timestamp_sec"] = "99.9"
+    write_csv(path, rows)
+    manifest = selection_manifest(
+        tmp_path / "selection.json", [{"path": "task/demo", "frames": [1]}]
+    )
+    with pytest.raises(ValueError, match="CSV clock mismatch"):
+        replay.prepare_samples(
+            tmp_path / "output", source_root=source, selection_manifest=manifest
+        )
+    assert not (tmp_path / "output").exists()
+
+
+def test_manifest_mutation_during_extraction_is_refused(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    episode(source / "task" / "demo")
+    manifest = selection_manifest(
+        tmp_path / "selection.json", [{"path": "task/demo", "frames": [1]}]
+    )
+
+    def mutating_images(*args):
+        manifest.write_text(manifest.read_text() + "\n")
+        return fake_images(*args)
+
+    monkeypatch.setattr(replay, "_images", mutating_images)
+    with pytest.raises(ValueError, match="selection manifest changed"):
+        replay.prepare_samples(
+            tmp_path / "output", source_root=source, selection_manifest=manifest
+        )
+    assert not (tmp_path / "output/samples.json").exists()
+
+
+def test_source_mutation_during_manifest_extraction_is_refused(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    directory = episode(source / "task" / "demo")
+    manifest = selection_manifest(
+        tmp_path / "selection.json", [{"path": "task/demo", "frames": [1]}]
+    )
+
+    def mutating_images(*args):
+        (directory / "events.csv").write_bytes(b"changed")
+        return fake_images(*args)
+
+    monkeypatch.setattr(replay, "_images", mutating_images)
+    with pytest.raises(ValueError, match="source changed"):
+        replay.prepare_samples(
+            tmp_path / "output", source_root=source, selection_manifest=manifest
+        )
+    assert not (tmp_path / "output/samples.json").exists()
+
+
+def test_prepare_cli_passes_selection_manifest(tmp_path, monkeypatch):
+    from scripts import offline_reset_policy as runner
+
+    calls = []
+
+    def prepare(output, **kwargs):
+        calls.append((output, kwargs))
+        return []
+
+    monkeypatch.setenv("LEVI_OFFLINE_POLICY_CHILD", "1")
+    monkeypatch.setattr(runner, "deny_network", lambda: None)
+    monkeypatch.setattr(replay, "prepare_samples", prepare)
+    output, source, selection = (
+        tmp_path / name for name in ("out", "source", "selection.json")
+    )
+    assert (
+        runner.main(
+            [
+                "--prepare-only",
+                "--output",
+                str(output),
+                "--source-root",
+                str(source),
+                "--selection-manifest",
+                str(selection),
+            ]
+        )
+        == 0
+    )
+    assert calls == [(output, {"source_root": source, "selection_manifest": selection})]
+    with pytest.raises(SystemExit):
+        runner.main(
+            ["--infer", "--output", str(output), "--selection-manifest", str(selection)]
+        )
+    with pytest.raises(SystemExit):
+        runner.main(
+            [
+                "--prepare-only",
+                "--output",
+                str(output),
+                "--source-root",
+                str(source),
+                "--selection-manifest",
+                str(output / "selection.json"),
+            ]
+        )
+    assert len(calls) == 1
 
 
 def test_actual_saved_video_mapping_is_rgb_and_zero_based(tmp_path):

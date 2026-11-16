@@ -5,7 +5,13 @@ from dataclasses import replace
 
 import pytest
 
-from levi.automatic.regrasp_gate import GateObservation, GateState, advance_regrasp
+from levi.automatic.regrasp_gate import (
+    FactEvidence,
+    GateObservation,
+    GateState,
+    advance_regrasp,
+    resolve_gate_evidence,
+)
 
 CLOSE = (0.3, 0.0, 0.05, 3.14, 0.0, 0.0, 0.0)
 OPEN = (*CLOSE[:6], 1.0)
@@ -289,3 +295,237 @@ def test_truthy_integer_is_not_verified_evidence(field):
 def test_invalid_observation_identity_clock_or_source(changes):
     with pytest.raises(ValueError):
         measured(1, **changes)
+
+
+def recorded_contract_fixture(seq=1, **values):
+    """Simulate an external evidence envelope; no actual verifier is exercised."""
+    methods = {
+        "empty_verified": "scene_empty_verifier",
+        "open_measured": "gripper_measurement",
+        "closed_measured": "gripper_measurement",
+        "approach_verified": "calibrated_geometry_verifier",
+        "at_grasp_pose": "calibrated_geometry_verifier",
+        "holding_verified": "object_following_verifier",
+    }
+    captured_ms = 1000 + seq * 10
+    frame = f"fixture-frame-{seq}"
+    return GateObservation(
+        "run",
+        "object",
+        1,
+        seq,
+        captured_ms,
+        observation_id=frame,
+        target_object_id="target-object",
+        calibration_version="fixture-calibration-v1",
+        facts=tuple(
+            FactEvidence(
+                fact=name,
+                value=value,
+                target_object_id="target-object",
+                observation_id=frame,
+                captured_ms=captured_ms,
+                source="recorded_measurement",
+                provenance=f"fixture://simulated-verifier/{frame}/{name}",
+                calibration_version="fixture-calibration-v1",
+                policy_epoch=1,
+                method=methods[name],
+            )
+            for name, value in values.items()
+        ),
+    )
+
+
+def recorded_context(**changes):
+    return replace(
+        initial(),
+        target_object_id="target-object",
+        calibration_version="fixture-calibration-v1",
+        **changes,
+    )
+
+
+@pytest.mark.parametrize("source", ["recorded_measurement", "verified_measurement"])
+def test_source_label_and_bare_positive_claims_cannot_unlock_skills(source):
+    observation = replace(measured(1), source=source)
+    updated, answer = step(initial(), observation)
+    assert updated.phase == "verify_empty"
+    assert answer["reason"] == "empty_not_verified"
+    assert answer["required_skill"] is None
+    resolution = answer["evidence"]["fact_resolution"]
+    assert resolution["values"]["empty_verified"] is None
+    assert resolution["legacy_claims"]["empty_verified"] is True
+    assert resolution["independently_verified"] is False
+
+
+def test_legacy_synthetic_facts_are_reported_as_synthetic_not_independently_verified():
+    _, answer = step(initial(), measured(1))
+    resolution = answer["evidence"]["fact_resolution"]
+    assert resolution["evidence_kind"] == "synthetic"
+    assert resolution["independently_verified"] is False
+    assert answer["required_skill"] == "open_gripper"
+
+
+def test_provenance_bound_contract_can_request_full_offline_skill_sequence():
+    state = recorded_context()
+    claims = [
+        {"empty_verified": True},
+        {"empty_verified": True, "open_measured": True, "approach_verified": True},
+        {
+            "empty_verified": True,
+            "open_measured": True,
+            "approach_verified": True,
+            "at_grasp_pose": True,
+        },
+        {"closed_measured": True, "approach_verified": True, "at_grasp_pose": True},
+        {"holding_verified": True, "empty_verified": False},
+    ]
+    skills = []
+    for seq, values in enumerate(claims, 1):
+        state, answer = step(state, recorded_contract_fixture(seq, **values))
+        skills.append(answer["required_skill"])
+        assert answer["evidence"]["fact_resolution"]["errors"] == []
+        assert answer["model_proposal_allowed"] is False
+        assert answer["physical_allowed"] is False
+        assert json.loads(json.dumps(answer, allow_nan=False)) == answer
+    assert skills == [
+        "open_gripper",
+        "approach",
+        "close_gripper",
+        "lift_and_verify",
+        "validate_handoff",
+    ]
+
+
+@pytest.mark.parametrize(
+    "changes,error",
+    [
+        ({"target_object_id": "another-object"}, "target_object_mismatch"),
+        ({"observation_id": "previous-frame"}, "observation_id_mismatch"),
+        ({"captured_ms": 900}, "capture_time_mismatch_or_stale"),
+        ({"captured_ms": None}, "capture_time_mismatch_or_stale"),
+        ({"policy_epoch": 2}, "policy_epoch_mismatch"),
+        ({"source": "synthetic_measurement"}, "source_mismatch"),
+        ({"provenance": None}, "provenance_missing"),
+        ({"method": "model_command"}, "verification_method_missing_or_wrong"),
+    ],
+)
+def test_fresh_envelope_cannot_refresh_or_rebind_an_invalid_fact(changes, error):
+    state = recorded_context()
+    observation = recorded_contract_fixture(empty_verified=True)
+    observation = replace(
+        observation, facts=(replace(observation.facts[0], **changes),)
+    )
+    updated, answer = step(state, observation)
+    assert updated == state
+    assert answer["status"] == "blocked"
+    assert answer["required_skill"] is None
+    assert f"empty_verified:{error}" in answer["evidence"]["fact_resolution"]["errors"]
+
+
+def test_valid_empty_fact_does_not_hide_stale_negative_holding_claim():
+    state = recorded_context()
+    observation = recorded_contract_fixture(empty_verified=True, holding_verified=False)
+    observation = replace(
+        observation,
+        facts=(observation.facts[0], replace(observation.facts[1], captured_ms=100)),
+    )
+    _, answer = step(state, observation)
+    assert answer["status"] == "blocked"
+    assert answer["required_skill"] is None
+
+
+@pytest.mark.parametrize("duplicate_value", [True, False, None])
+def test_duplicate_facts_even_from_different_producers_never_choose_a_winner(
+    duplicate_value,
+):
+    observation = recorded_contract_fixture(empty_verified=True)
+    first = observation.facts[0]
+    second = replace(first, value=duplicate_value, provenance="fixture://other-verifier")
+    observation = replace(observation, facts=(first, second))
+    _, answer = step(recorded_context(), observation)
+    assert answer["status"] == "blocked"
+    assert answer["required_skill"] is None
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"empty_verified": True, "holding_verified": True},
+        {"open_measured": True, "closed_measured": True},
+        {"holding_verified": True, "open_measured": True},
+        {"at_grasp_pose": True, "approach_verified": False},
+    ],
+)
+def test_bound_but_logically_contradictory_facts_are_visible_in_report_and_blocked(claims):
+    observation = recorded_contract_fixture(**claims)
+    resolved = resolve_gate_evidence(
+        observation, now_ms=observation.captured_ms, state=recorded_context()
+    )
+    assert any(error.startswith("contradictory_") for error in resolved["errors"])
+    assert all(value is None for value in resolved["values"].values())
+    _, answer = step(recorded_context(), observation)
+    assert answer["required_skill"] is None
+
+
+def test_bound_fact_cannot_silently_override_opposite_legacy_claim():
+    observation = replace(
+        recorded_contract_fixture(empty_verified=True), empty_verified=False
+    )
+    _, answer = step(recorded_context(), observation)
+    assert answer["status"] == "blocked"
+    assert "empty_verified:contradictory_legacy_claim" in (
+        answer["evidence"]["fact_resolution"]["errors"]
+    )
+
+
+@pytest.mark.parametrize("invalid_calibration", [None, "retired-calibration"])
+@pytest.mark.parametrize("changed_context", ["state", "observation", "fact"])
+def test_geometry_requires_fact_observation_and_current_state_calibration(
+    invalid_calibration, changed_context
+):
+    state = recorded_context(phase="open")
+    observation = recorded_contract_fixture(
+        empty_verified=True, open_measured=True, approach_verified=True
+    )
+    if changed_context == "state":
+        state = replace(state, calibration_version=invalid_calibration)
+    elif changed_context == "observation":
+        observation = replace(observation, calibration_version=invalid_calibration)
+    else:
+        observation = replace(
+            observation,
+            facts=tuple(
+                replace(fact, calibration_version=invalid_calibration)
+                if fact.fact == "approach_verified"
+                else fact
+                for fact in observation.facts
+            ),
+        )
+    updated, answer = step(state, observation)
+    assert updated == state
+    assert answer["status"] == "blocked"
+    assert answer["required_skill"] is None
+
+
+@pytest.mark.parametrize("method", ["gripper_measurement", "model_command", None])
+def test_holding_proof_cannot_be_an_aperture_or_command_measurement(method):
+    observation = recorded_contract_fixture(holding_verified=True)
+    observation = replace(
+        observation, facts=(replace(observation.facts[0], method=method),)
+    )
+    _, answer = step(recorded_context(), observation)
+    assert answer["status"] == "blocked"
+    assert answer["required_skill"] is None
+
+
+def test_fact_captured_before_gate_barrier_is_rejected_even_in_new_envelope():
+    state = recorded_context(after_seq=1, after_ms=1010)
+    observation = recorded_contract_fixture(2, empty_verified=True)
+    observation = replace(
+        observation, facts=(replace(observation.facts[0], captured_ms=1010),)
+    )
+    updated, answer = step(state, observation)
+    assert updated == state
+    assert answer["status"] == "blocked"
+    assert answer["required_skill"] is None
