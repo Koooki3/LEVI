@@ -56,6 +56,9 @@ from . import subtask_vlm
 # --- tuning (uncalibrated: offline replay on real wrist frames sets them) ----------------
 
 CENTER_TOL_PX = 25.0
+# Most keys spent going back over the release pose (x and y; 30 keys of 3 cm is
+# 0.9 m, more than the takeover's travel limit allows).
+MAX_RELEASE_KEYS = 30
 # RELAXED[2026-11-19] (user: "要充分自动化，安全限制要大幅放松"; was: 10.0; the 11-19 replay measured 5-13 degrees of axis error)
 YAW_TOL_DEG = 15.0
 # A frame older than this when it is read is not used (the wrist camera is on USB 2.1
@@ -621,6 +624,30 @@ class AutoGraspGate:
         self._z_grasp = z_grasp
         retries = 0
         matrix = None
+        release = self._view.get("release_pose")
+        if release is not None:
+            # First try where the forward policy put the object down (user
+            # 2026-11-19): the fingers were right above it then. No camera: go
+            # back over it at the current height, turn to its yaw, descend, close.
+            start_z = self._pose_xyz()[2]
+            try:
+                yield from self._go_to_release(release)
+            except Abort as refused:
+                if not refused.reason.startswith("refused_"):
+                    raise
+                # A limit of the takeover (travel, yaw, workspace) said no: the
+                # camera search below starts from here.
+                self._log("release_skipped", why=refused.reason)
+            else:
+                yield from self._descend(z_grasp)
+                yield from self._close_lift_handback(z_grasp)
+                retries += 1
+                if retries > self.assist.auto_max_retries:
+                    raise Abort("grasp_failed", retries=retries - 1)
+                yield from self._act(
+                    "open", "grasp_did_not_hold", retry=retries, at="release_pose"
+                )
+            yield from self._rise(start_z)
         while True:
             start_z = self._pose_xyz()[2]
             look = yield from self._find(obj)
@@ -634,29 +661,77 @@ class AutoGraspGate:
                 matrix, look = yield from self._calibrate(obj, look)
                 look = yield from self._center(obj, matrix, look)
             yield from self._descend(z_grasp)
-            closed = yield from self._act("close", "grasp_height_reached", z=z_grasp)
-            if closed.get("fact") == "holding_candidate":
-                try:
-                    lifted = yield from self._act("lift", "closed_gripper_holds")
-                except Abort as refused:
-                    # The fresh reading before the lift no longer says "holding":
-                    # the grasp slipped, a failed grasp like any other.
-                    if refused.reason != "refused_lift_needs_holding_candidate":
-                        raise
-                    lifted = {}
-                if lifted.get("fact") == "holding_verified":
-                    self._decision("holding_verified")
-                    yield "handback"
-                    # Resumed: the hand-back was refused (the takeover says why). The
-                    # object is lifted: opening the gripper would drop it. Hold, and a
-                    # person decides.
-                    refused = self._outcome_for_plan or {}
-                    raise Abort("handback_refused", code=refused.get("code"))
+            yield from self._close_lift_handback(z_grasp)
             retries += 1
             if retries > self.assist.auto_max_retries:
                 raise Abort("grasp_failed", retries=retries - 1)
             yield from self._act("open", "grasp_did_not_hold", retry=retries)
             yield from self._rise(start_z)
+
+    def _close_lift_handback(self, z_grasp: float):
+        """Close; lift when the closed gripper reads ``holding_candidate``; hand
+        back on ``holding_verified`` (never returns then). Returns when the grasp
+        did not hold: the caller opens and tries again."""
+        closed = yield from self._act("close", "grasp_height_reached", z=z_grasp)
+        if closed.get("fact") != "holding_candidate":
+            return
+        try:
+            lifted = yield from self._act("lift", "closed_gripper_holds")
+        except Abort as refused:
+            # The fresh reading before the lift no longer says "holding":
+            # the grasp slipped, a failed grasp like any other.
+            if refused.reason != "refused_lift_needs_holding_candidate":
+                raise
+            lifted = {}
+        if lifted.get("fact") == "holding_verified":
+            self._decision("holding_verified")
+            yield "handback"
+            # Resumed: the hand-back was refused (the takeover says why). The
+            # object is lifted: opening the gripper would drop it. Hold, and a
+            # person decides.
+            refused = self._outcome_for_plan or {}
+            raise Abort("handback_refused", code=refused.get("code"))
+
+    def _go_to_release(self, release):
+        """Whole keys towards the pose where the forward policy opened the
+        gripper: the yaw first (``r+``/``r-`` until within half a yaw step), then
+        x and y at the current height (the larger error first, until each is
+        within half a step). The descent is the caller's. A malformed pose aborts
+        before anything moves."""
+        try:
+            tx, ty, _ = (float(v) for v in release["xyz"])
+            target_rz = float(release["euler"][2])
+        except (KeyError, TypeError, ValueError, IndexError):
+            raise Abort("release_pose_invalid") from None
+        if not all(math.isfinite(v) for v in (tx, ty, target_rz)):
+            raise Abort("release_pose_invalid")
+        self._log("release_target", xyz=[tx, ty], rz=round(target_rz, 4))
+        if self.assist.yaw_enabled:
+            half = self.assist.yaw_step_rad / 2
+            for _ in range(self.config.max_yaw_keys):
+                rz = float(self.port.observe()["pose"][5])
+                d = math.remainder(target_rz - rz, 2 * math.pi)
+                if abs(d) <= half:
+                    break
+                yield from self._act(
+                    "r+" if d > 0 else "r-",
+                    "turn_to_release_yaw",
+                    error_rad=round(d, 3),
+                )
+        half = self.step_m / 2
+        for _ in range(MAX_RELEASE_KEYS):
+            x, y, _z = self._pose_xyz()
+            ex, ey = tx - x, ty - y
+            if abs(ex) <= half and abs(ey) <= half:
+                return
+            if abs(ex) >= abs(ey):
+                key = "x+" if ex > 0 else "x-"
+            else:
+                key = "y+" if ey > 0 else "y-"
+            yield from self._act(
+                key, "go_to_release_pose", error_m=[round(ex, 4), round(ey, 4)]
+            )
+        raise Abort("release_pose_not_reached")
 
     def _find(self, obj: str):
         raised = 0

@@ -170,6 +170,8 @@ GRIPPER_TRIES = 3
 GRIPPER_RETRY_S = 0.8
 POLL_S = 0.06  # between two readings (holding.DEFAULT_MIN_INTERVAL_MS is 30 ms)
 CLOSE_WAIT_S = 6.0  # most a settled series after a close or open is waited for
+# Most the lift's readings are awaited for the tool to finish rising (2026-11-19).
+LIFT_SETTLE_S = 2.0
 # Orientation of the server pose and of the euler the client reports must agree.
 POSE_AGREE_M = 1e-3
 POSE_AGREE_RAD = 1e-3
@@ -1315,6 +1317,22 @@ class AssistSession:
         first = self.reader.read()
         self._wait(POLL_S)
         second = self.reader.read()
+        # A move counts as done within ``follow_error_m`` of its target (up to 3 cm
+        # in the 11-19 template), so the tool may still be rising when the move
+        # returns: on 2026-11-19 four held grasps read 6-7 mm of a 20 mm lift and
+        # were opened as ``lift_too_small``. Read on until both readings rose by the
+        # lift the fact needs, or ``LIFT_SETTLE_S`` passed (then the fact decides).
+        base_z = candidate.readings[-1].z_m
+        deadline = self.port.clock.now() + int(LIFT_SETTLE_S * 1e9)
+        while (
+            _number(base_z)
+            and _number(first.z_m)
+            and _number(second.z_m)
+            and min(first.z_m, second.z_m) - base_z < self.band.lift_min_m
+            and self.port.clock.now() < deadline
+        ):
+            self._wait(POLL_S)
+            first, second = second, self.reader.read()
         fact = hd.assess_lift(
             candidate, first, second, self.band, now_ms=self._clock_ms()
         )

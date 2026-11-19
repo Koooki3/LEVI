@@ -181,11 +181,11 @@ def gate_for(r, **over):
     return gate
 
 
-def drive(r, gate, *, limit=300, words=OBJECT):
+def drive(r, gate, *, limit=300, words=OBJECT, enter=None):
     """The orchestrator's ``_assist_loop`` over a real session: ``("handback", record)``,
     ``("abort", reason)`` or ``("stop", None)``. Returns the outcome and the session."""
     s = session(r, object_words=words)
-    gate.assist_report("enter", {**s.view(), "episode": "e"})
+    gate.assist_report("enter", {**s.view(), "episode": "e", **(enter or {})})
     for _ in range(limit):
         key = gate.assist_key(s.view())
         if key == "stop":
@@ -1906,3 +1906,88 @@ def test_the_grasp_pixel_is_a_checked_job_setting_given_to_the_gate(tmp_path):
         NS(subtask_grasp_assist=r.cfg), object(), parts, vlm, tmp_path, lambda i: b""
     )
     assert gate.config.aim_px == (330.0, 380.0)
+
+
+# --- 2026-11-19: back to where the forward policy let go; the lift is read once it rose ----------
+
+
+def release_at(r, dx=0.0, dy=0.0, drz=0.0):
+    pose = r.port.observe()["pose"]
+    x, y = r.cam.obj
+    return {"xyz": [x + dx, y + dy, 0.2], "euler": [*pose[3:5], pose[5] + drz]}
+
+
+def test_the_grasp_goes_back_over_the_release_pose_first_without_the_camera():
+    r = rig(max_steps=120)
+    gate = gate_for(r)
+    calls = []
+    real = r.cam.locate
+    r.cam.locate = lambda image, name: (calls.append(name), real(image, name))[1]
+    (kind, record), _ = drive(r, gate, enter={"release_pose": release_at(r, drz=0.3)})
+    assert kind == "handback" and record["by"] == "auto", gate.records[-3:]
+    keys = keys_of(gate)
+    # The yaw first, then x and y, then down, close, lift: no calibration, no locator.
+    assert keys[0] == "r+"
+    assert not calls and not any(x["kind"] == "calibration" for x in gate.records)
+    assert keys.count("close") == 1 and keys[-1] == "handback"
+    settle(r)
+    x, y, _z = tool_xyz(r)
+    assert math.dist((x, y), r.cam.obj) <= 0.02 / 2 * math.sqrt(2) + 1e-6
+
+
+def test_a_release_grasp_that_does_not_hold_falls_back_to_the_camera():
+    r = rig(env_kw={"object_opening": EMPTY}, max_steps=200)
+    flip_after_first_close(r, HELD)  # the second close (the camera's) holds
+    gate = gate_for(r)
+    (kind, record), _ = drive(r, gate, enter={"release_pose": release_at(r, dx=0.06)})
+    assert kind == "handback" and record["by"] == "auto", gate.records[-3:]
+    whys = [x.get("why") for x in gate.records if x["kind"] == "decision"]
+    assert "go_to_release_pose" in whys
+    first_open = whys.index("grasp_did_not_hold")
+    assert "calibrate_image_axes" in whys[first_open:]
+    assert keys_of(gate).count("close") == 2
+
+
+def test_a_malformed_release_pose_aborts_before_anything_moves():
+    r = rig()
+    gate = gate_for(r)
+    before = pose_posts(r)
+    (kind, why), _ = drive(r, gate, enter={"release_pose": {"xyz": [0.4]}})
+    assert (kind, why) == ("abort", "release_pose_invalid")
+    assert pose_posts(r) == before
+
+
+def test_a_release_pose_beyond_the_takeovers_limits_is_skipped_for_the_camera():
+    # The release yaw is past the takeover's total turn: refused at the first key,
+    # before anything moved; the camera grasps an object that needs no turn.
+    r = rig(
+        heading_deg=0.0, mount="turn", max_steps=200, config_kw={"max_yaw_rad": 0.2}
+    )
+    gate = gate_for(r)
+    (kind, _), _ = drive(r, gate, enter={"release_pose": release_at(r, drz=1.0)})
+    assert kind == "handback", gate.records[-3:]
+    skipped = [x for x in gate.records if x["kind"] == "release_skipped"]
+    assert skipped and skipped[0]["why"] == "refused_yaw_exceeded"
+
+
+@pytest.mark.parametrize(
+    "settle_s, expected", [(ga.LIFT_SETTLE_S, "handback"), (0.0, "abort")]
+)
+def test_the_lift_is_judged_once_the_tool_rose_not_when_the_move_returned(
+    monkeypatch, settle_s, expected
+):
+    # A slow arm and the 11-19 template's follow error: the lift move returns when the
+    # tool is 15 mm short of its 20 mm target. Read at once, the lift is 5 mm and the
+    # held object is opened (``lift_too_small``, four times on 2026-11-19).
+    monkeypatch.setattr(ga, "LIFT_SETTLE_S", settle_s)
+    r = rig(
+        max_steps=200,
+        env_kw={"tau": 1.0},
+        config_kw={"follow_error_m": 0.015, "auto_max_retries": 0},
+    )
+    gate = gate_for(r)
+    # Over the release pose: no camera calibration, which a slow arm would fail first.
+    (kind, _), _ = drive(r, gate, enter={"release_pose": release_at(r)})
+    assert kind == expected, gate.records[-4:]
+    if expected == "abort":
+        assert last_why(gate) == "grasp_failed"

@@ -678,6 +678,10 @@ class Orchestrator:
         self.power = vlm_power
         self.gate = gate
         self.sub = st.SubtaskState() if config.subtask_mode else None
+        # Where the forward policy last opened the gripper, per (round, object id):
+        # the automatic grasp first goes back there (``_watch_release``).
+        self._release_poses: dict = {}
+        self._release_watch: tuple = ("", None)
         # subtask.reverse_policy_role reset: the frozen sentences of the reset
         # policy by reverse subtask (None: both loops run the "forward" role).
         self._reset_table = (
@@ -3182,7 +3186,11 @@ class Orchestrator:
                 emit=self._assist_emit,
                 object_words=st.words(task.pick),
             )
-            self._assist_report("enter", {**session.view(), "episode": episode})
+            enter = {**session.view(), "episode": episode}
+            release = self._release_poses.get((self.sub.round_no, task.pick))
+            if release is not None and cfg.grasp_source == "auto":
+                enter["release_pose"] = release
+            self._assist_report("enter", enter)
             outcome = self._assist_loop(session)
         except (ga.AssistFault, ValueError, OSError) as exc:
             self._assist_fault(exc, session)
@@ -3196,6 +3204,34 @@ class Orchestrator:
             self._assist_abort(st.R_VLM_UNAVAILABLE, session)
             return False
         return self._assist_handback(session, outcome[1])
+
+    def _watch_release(self, ctx, obs) -> None:
+        """Remember where the forward policy opened the gripper on the subtask's
+        object: the observed commanded gripper (``pose[6]``, 1 open, 0 closed)
+        going from closed to open. The automatic grasp of the reverse loop goes
+        back there first (user 2026-11-19: the fingers are right above the object
+        when it is put down). Only informs; never moves."""
+        if self.sub is None or ctx.role != "forward":
+            return
+        try:
+            pose = [float(v) for v in obs["pose"]]
+        except (KeyError, TypeError, ValueError):
+            return
+        if len(pose) != 7 or not all(math.isfinite(v) for v in pose):
+            return
+        episode, before = self._release_watch
+        self._release_watch = (ctx.episode_id, pose[6])
+        if episode != ctx.episode_id or before is None:
+            return
+        if before < 0.5 <= pose[6]:
+            try:
+                task = self.sub.current()
+            except (IndexError, TypeError, AttributeError):
+                return
+            self._release_poses[(self.sub.round_no, task.pick)] = {
+                "xyz": [round(v, 5) for v in pose[:3]],
+                "euler": [round(v, 5) for v in pose[3:6]],
+            }
 
     def _assist_loop(self, session):
         """Keys until the operator hands back or aborts: ``("handback", record)`` or
@@ -5144,6 +5180,7 @@ class Orchestrator:
                 self._note(camera_meta.REASON, f"step {step}: {exc}")
                 stop_reason = camera_meta.REASON
                 break
+            self._watch_release(ctx, obs)
             stale = seq_watch.update(obs.get("image_meta"))
             if stale is not None and not seq_repeat:
                 self._note(camera_meta.SEQ_REPEAT, f"step {step}: {stale}")
