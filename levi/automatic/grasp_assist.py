@@ -75,13 +75,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from levi.domain import aeri
 
 from . import holding as hd
-from .fr3_bridge import clip_gripper_reading
+from .fr3_bridge import AssistReleaseGuard, clip_gripper_reading
 
 # --- keys -----------------------------------------------------------------------------
 
@@ -640,11 +640,32 @@ class AssistPort(Protocol):
 
     def window(self, label: str): ...  # context manager, one key's token
 
-    def pose_step(self, xyz, euler, gripper_cmd: float) -> dict: ...
+    def pose_step(
+        self,
+        xyz,
+        euler,
+        gripper_cmd: float,
+        *,
+        release_guard: AssistReleaseGuard | None = None,
+    ) -> dict: ...
 
-    def hold_step(self, xyz, euler, gripper_cmd: float) -> bool: ...  # ignores a stop
+    def hold_step(
+        self,
+        xyz,
+        euler,
+        gripper_cmd: float,
+        *,
+        release_guard: AssistReleaseGuard | None = None,
+    ) -> bool: ...
 
-    def gripper_step(self, command: float, xyz, euler) -> dict: ...
+    def gripper_step(
+        self,
+        command: float,
+        xyz,
+        euler,
+        *,
+        release_guard: AssistReleaseGuard | None = None,
+    ) -> dict: ...
 
 
 @dataclass(frozen=True)
@@ -660,6 +681,26 @@ class AssistRig:
 
 
 @dataclass(frozen=True)
+class ReleaseAlignment:
+    """The remembered placement's planar position and heading for one automatic key."""
+
+    x: float
+    y: float
+    yaw: float
+
+    def __post_init__(self) -> None:
+        if not all(_number(v) for v in (self.x, self.y, self.yaw)):
+            raise ValueError("release alignment needs finite position and yaw")
+
+    def mismatch(self, xyz: tuple, yaw: float, config: GraspAssistConfig) -> str | None:
+        if abs(math.remainder(self.yaw - yaw, 2 * math.pi)) > config.yaw_step_rad / 2:
+            return "release_yaw_not_reached"
+        if max(abs(self.x - xyz[0]), abs(self.y - xyz[1])) > config.step_m / 2:
+            return "release_pose_not_reached"
+        return None
+
+
+@dataclass(frozen=True)
 class Proposal:
     """What a key would do, computed and shown before anything is sent."""
 
@@ -672,6 +713,9 @@ class Proposal:
     # The orientation (Euler angles) the key leaves the tool at: set by a yaw key only
     # (the session's current target orientation otherwise).
     euler: tuple | None = None
+
+    # The measured opening and height immediately before the verified lift.
+    lift_baseline: hd.Reading | None = None
 
     def describe(self) -> dict:
         out = {
@@ -963,14 +1007,15 @@ class AssistSession:
                 "holding_not_verified",
                 "this hand-over needs a holding_verified measured fact",
             )
-        fresh = self._measure_closed("handback")
+        baseline = fact.readings[0] if self.config.grasp_source == "auto" else None
+        fresh = self._measure_closed("handback", baseline=baseline)
         if fresh.status != "holding_candidate":
             raise AssistRefused(
                 f"holding_fact_{fresh.status}",
                 f"the fresh reading before the hand-back says {fresh.status} "
                 f"({fresh.reason})",
             )
-        now = pose_of(self.port.observe())
+        now, _ = self._handback_pose(baseline)
         if self.commanded != 0.0 or now.gripper_cmd != self.commanded:
             raise AssistRefused(
                 "handback_state_mismatch",
@@ -983,6 +1028,7 @@ class AssistSession:
             "handback",
             target=now.xyz,
             base=now.xyz,
+            lift_baseline=baseline,
             checks={
                 "fact": fresh.status,
                 "opening": now.opening,
@@ -993,17 +1039,23 @@ class AssistSession:
 
     # ----------------------------------------------------------------- execute
 
-    def execute(self, proposal: Proposal) -> dict:
+    def execute(
+        self, proposal: Proposal, *, release_alignment: ReleaseAlignment | None = None
+    ) -> dict:
         """Send what ``propose`` returned. A dict with ``ok`` (the key reached what it
         meant to) and the facts; ``AssistFault`` for an anomaly."""
+        if release_alignment is not None and (
+            self.config.grasp_source != "auto" or proposal.key not in ("close", "z-")
+        ):
+            raise AssistRefused("release_alignment_unexpected", proposal.key)
         if proposal.kind in ("handback", "abort"):
             return {"ok": True, "kind": proposal.kind}
         if proposal.key == "lift":
             return self._execute_lift(proposal)
         if proposal.kind in ("move", "yaw"):
-            result = self._move(proposal)
+            result = self._move(proposal, release_alignment=release_alignment)
         elif proposal.kind == "close":
-            result = self._close()
+            result = self._close(release_alignment=release_alignment)
         elif proposal.kind == "open":
             result = self._open()
         else:  # pragma: no cover - propose never builds another kind
@@ -1039,7 +1091,41 @@ class AssistSession:
             },
         )
 
-    def _move(self, proposal: Proposal) -> dict:
+    def _check_release_alignment(
+        self, target: ReleaseAlignment, xyz: tuple, yaw: float
+    ) -> AssistReleaseGuard:
+        began = self.port.clock.now()
+        observation = self.port.observe()
+        if self.port.stopped():
+            raise AssistStopped("release alignment")
+        pose = pose_of(observation)
+        now = self.port.clock.now()
+        if (
+            pose.observed_ns is None
+            or not began <= pose.observed_ns <= now
+            or now - began > self.band.max_age_ms * 1_000_000
+        ):
+            raise AssistRefused("release_alignment_stale")
+        problem = target.mismatch(pose.xyz, pose.euler[2], self.config)
+        if problem:
+            raise AssistRefused(problem)
+        if target.mismatch(xyz, yaw, self.config):
+            # A proposal could have been built while the tool was off target
+            # and reported only after it drifted back. Do not send that setpoint.
+            raise AssistRefused("release_setpoint_mismatch")
+        return AssistReleaseGuard(
+            x=target.x,
+            y=target.y,
+            yaw=target.yaw,
+            xy_tolerance_m=self.config.step_m / 2,
+            yaw_tolerance_rad=self.config.yaw_step_rad / 2,
+            max_age_ms=self.band.max_age_ms,
+            stopped=self.port.stopped,
+        )
+
+    def _move(
+        self, proposal: Proposal, *, release_alignment: ReleaseAlignment | None = None
+    ) -> dict:
         base, target = proposal.base, proposal.target
         turn = proposal.euler is not None and proposal.euler != self.euler
         start_euler = self.euler
@@ -1058,7 +1144,23 @@ class AssistSession:
                             a + (b - a) * k / SUBSTEPS
                             for a, b in zip(start_euler, proposal.euler, strict=True)
                         )
-                    self.port.pose_step(point, euler, self.commanded)
+                    if release_alignment is not None:
+                        try:
+                            guard = self._check_release_alignment(
+                                release_alignment, point, euler[2]
+                            )
+                            self.port.pose_step(
+                                point, euler, self.commanded, release_guard=guard
+                            )
+                        except AssistRefused as exc:
+                            if k == 1:
+                                raise
+                            self._hold_here(guard_measured=True)
+                            raise AssistHeld(
+                                exc.code, "alignment lost during descent"
+                            ) from exc
+                    else:
+                        self.port.pose_step(point, euler, self.commanded)
                     self.held_xyz = point
                     if turn:
                         # What was sent is the target now (a stop part-way leaves
@@ -1075,15 +1177,17 @@ class AssistSession:
             except AssistStopped:
                 # Stopped part-way: what is not sent stays unsent, and the tool is
                 # held where it is, not at a setpoint it has not reached.
-                self._hold_here()
+                self._hold_here(guard_measured=release_alignment is not None)
                 raise
             if not result["ok"]:
                 # Not there: stop pushing. One setpoint where the tool is, in the
                 # same window, so an obstacle is not leaned on at the old target.
                 # Sent whatever a stop says: it is the safe action.
-                self._hold_here()
+                self._hold_here(guard_measured=release_alignment is not None)
         if result["ok"]:
             self.misses = 0
+            if turn:
+                result["yaw_target_rad"] = proposal.euler[2]
         else:
             self.misses += 1
             if self.misses >= self.config.max_follow_misses:
@@ -1094,15 +1198,39 @@ class AssistSession:
                 )
         return result
 
-    def _hold_here(self) -> None:
-        """One setpoint at the measured pose (clamped to the floor and the square),
-        not stop-checked: holding where the tool is can only make it safer. A failure
-        to send it is never hidden by a stop that is already being handled."""
+    def _hold_here(self, *, guard_measured: bool = False) -> None:
+        """Hold at the measured pose. After a guarded descent a stale hold target
+        could pull the tool back, so its own measurement must survive dispatch."""
+        if guard_measured and self.port.stopped():
+            return
         now = pose_of(self.port.observe())
         hold = self._clip(now.xyz)
         if self.yaw_reach > 0:
             self._adopt_measured_yaw(now)
-        if self.port.hold_step(hold, self.euler, self.commanded):
+        if guard_measured:
+            guard = AssistReleaseGuard(
+                x=now.xyz[0],
+                y=now.xyz[1],
+                yaw=now.euler[2],
+                hold_z_m=now.xyz[2],
+                hold_quat=euler_to_quat(*now.euler),
+                xy_tolerance_m=min(self.config.follow_error_m, self.config.step_m / 2),
+                yaw_tolerance_rad=min(
+                    self.config.yaw_step_rad / 2, ORIENTATION_TOL_RAD
+                ),
+                max_age_ms=self.band.max_age_ms,
+                stopped=self.port.stopped,
+            )
+            try:
+                sent = self.port.hold_step(
+                    hold, self.euler, self.commanded, release_guard=guard
+                )
+            except AssistRefused:
+                # Nothing was sent. The assist window closes and ceases issuing commands.
+                return
+        else:
+            sent = self.port.hold_step(hold, self.euler, self.commanded)
+        if sent:
             self.held_xyz = hold
 
     def _adopt_measured_yaw(self, now: Pose) -> None:
@@ -1180,7 +1308,9 @@ class AssistSession:
             }
         return {"ok": True, "follow_error_m": round(error, 5)}
 
-    def _gripper(self, command: float) -> None:
+    def _gripper(
+        self, command: float, *, release_alignment: ReleaseAlignment | None = None
+    ) -> None:
         """Send the command and wait for the client's own confirmation: a fresh
         observation whose ``state[6]`` is the command. A command the client dropped
         (its rate limit does not record it) is sent again; if it is never taken the
@@ -1193,7 +1323,15 @@ class AssistSession:
             if attempt:
                 self._wait(GRIPPER_RETRY_S)
             with self.port.window(label):
-                self.port.gripper_step(command, self.held_xyz, self.euler)
+                if release_alignment is not None:
+                    guard = self._check_release_alignment(
+                        release_alignment, self.held_xyz, self.euler[2]
+                    )
+                    self.port.gripper_step(
+                        command, self.held_xyz, self.euler, release_guard=guard
+                    )
+                else:
+                    self.port.gripper_step(command, self.held_xyz, self.euler)
             seen = pose_of(self.port.observe()).gripper_cmd
             if seen == command:
                 self.commanded = command
@@ -1205,22 +1343,29 @@ class AssistSession:
             "never takes a close: open it, then close",
         )
 
-    def _close(self) -> dict:
+    def _close(self, *, release_alignment: ReleaseAlignment | None = None) -> dict:
         # One reader per grasp: its sequence numbers only grow within it.
-        self.reader = hd.ObservationReader(self.port.observe, self.port.clock)
+        self.reader = hd.ObservationReader(self._holding_observation, self.port.clock)
         before = self.reader.read()
-        self._gripper(0.0)
+        self._gripper(0.0, release_alignment=release_alignment)
         self.close_ack = (before.seq, self._clock_ms())
         fact = self._measure(self.close_ack)
         return {"ok": True, "fact": fact.status}
 
     def _open(self) -> dict:
-        self.reader = hd.ObservationReader(self.port.observe, self.port.clock)
+        self.reader = hd.ObservationReader(self._holding_observation, self.port.clock)
         before = self.reader.read()
         self._gripper(1.0)
         self.candidate = None
         self._measure((before.seq, self._clock_ms()))
         return {"ok": True, "fact": self.last_fact.status}
+
+    def _holding_observation(self) -> dict:
+        if self.config.grasp_source == "auto":
+            read = getattr(self.port, "observe_grasp_feedback", None)
+            if read is not None:
+                return read(max_age_ms=self.band.max_age_ms)
+        return self.port.observe()
 
     @staticmethod
     def _brief(fact: hd.HoldingFact) -> dict:
@@ -1246,13 +1391,17 @@ class AssistSession:
         self._emit("holding_fact", self._brief(fact), fact.record())
         return fact
 
-    def _series(self, ack: tuple[int, int]) -> hd.HoldingFact:
+    def _series(
+        self, ack: tuple[int, int], baseline: hd.Reading | None = None
+    ) -> hd.HoldingFact:
         assert self.reader is not None
         readings: list[hd.Reading] = []
         limit = self.port.clock.now() + int(CLOSE_WAIT_S * 1e9)
         fact = None
         while True:
             readings.append(self.reader.read())
+            if baseline is not None:
+                self._check_retention(baseline, readings[-1])
             # The newest readings that fit one settle window; older ones fall off.
             while (
                 len(readings) > 2
@@ -1285,15 +1434,19 @@ class AssistSession:
                 return fact
             self._wait(POLL_S)
 
-    def _measure_closed(self, label: str) -> hd.HoldingFact:
+    def _measure_closed(
+        self, label: str, *, baseline: hd.Reading | None = None
+    ) -> hd.HoldingFact:
         """A fresh settled series of the closed gripper (the candidate of a lift, the
         proof of a hand-back): readings newer than the last command's
         acknowledgement and than the last reading taken."""
         if self.reader is None or self.close_ack is None:
             raise AssistRefused("no_holding_fact", "close the gripper first")
         before = self.reader.read()
+        if baseline is not None:
+            self._check_retention(baseline, before)
         ack = (before.seq, self._clock_ms())
-        fact = self._series(ack)
+        fact = self._series(ack, baseline)
         self.last_fact = fact
         if fact.status == "holding_candidate":
             self.candidate = fact
@@ -1313,34 +1466,43 @@ class AssistSession:
         if not result["ok"]:
             self._after(proposal, result)
             return result
-        assert self.reader is not None
-        first = self.reader.read()
-        self._wait(POLL_S)
-        second = self.reader.read()
-        # A move counts as done within ``follow_error_m`` of its target (up to 3 cm
-        # in the 11-19 template), so the tool may still be rising when the move
-        # returns: on 2026-11-19 four held grasps read 6-7 mm of a 20 mm lift and
-        # were opened as ``lift_too_small``. Read on until both readings rose by the
-        # lift the fact needs, or ``LIFT_SETTLE_S`` passed (then the fact decides).
-        base_z = candidate.readings[-1].z_m
-        deadline = self.port.clock.now() + int(LIFT_SETTLE_S * 1e9)
-        while (
-            _number(base_z)
-            and _number(first.z_m)
-            and _number(second.z_m)
-            and min(first.z_m, second.z_m) - base_z < self.band.lift_min_m
-            and self.port.clock.now() < deadline
-        ):
-            self._wait(POLL_S)
-            first, second = second, self.reader.read()
-        fact = hd.assess_lift(
-            candidate, first, second, self.band, now_ms=self._clock_ms()
-        )
+        fact = self._measure_after_lift(candidate)
         self.last_fact = fact
         self._emit("holding_fact", self._brief(fact), fact.record())
-        result = {**result, "fact": fact.status}
+        result = {**result, "fact": fact.status, "fact_reason": fact.reason}
         self._after(proposal, result)
         return result
+
+    def _measure_after_lift(self, candidate: hd.HoldingFact) -> hd.HoldingFact:
+        """A slow rise can need more time than the move's follow tolerance allows.
+        Only continue a series of proven, steady openings that lacks height alone.
+        A later pair must never erase an earlier slip or missing measurement."""
+        assert self.reader is not None
+        deadline = self.port.clock.now() + int(LIFT_SETTLE_S * 1e9)
+        first = self.reader.read()
+        while True:
+            self._wait(POLL_S)
+            if self.port.stopped():
+                raise AssistStopped("lift measurement")
+            second = self.reader.read()
+            now = self.port.clock.now()
+            fact = hd.assess_lift(
+                candidate, first, second, self.band, now_ms=now // 1_000_000
+            )
+            if self.port.stopped():
+                raise AssistStopped("lift measurement")
+            if now > deadline and fact.holding_verified:
+                # A blocking observation can return past the deadline, even if
+                # it was requested on time. Retain the readings in the sidecar.
+                return replace(
+                    fact,
+                    status="refused",
+                    reason="lift_measurement_timeout",
+                    holding_verified=False,
+                )
+            if fact.reason != "lift_too_small" or now + int(POLL_S * 1e9) > deadline:
+                return fact
+            first = second
 
     # --------------------------------------------------------------- hand-over
 
@@ -1359,6 +1521,59 @@ class AssistSession:
             return False
         return fact.holding_verified is True
 
+    def _check_retention(self, baseline: hd.Reading, sample: hd.Reading) -> None:
+        """Re-check the original grasp through hand-back, including transient loss."""
+        if not (
+            baseline.proven
+            and sample.proven
+            and sample.generation > baseline.generation
+            and 0 <= self._clock_ms() - sample.captured_ms <= self.band.max_age_ms
+            and _number(sample.gripper)
+            and _number(baseline.gripper)
+        ):
+            raise AssistRefused(
+                "handback_measurement_unproven", "missing fresh gripper feedback"
+            )
+        if (
+            self.band.classify(sample.gripper) != "holding"
+            or abs(sample.gripper - baseline.gripper) > self.band.max_drift
+        ):
+            raise AssistRefused(
+                "handback_opening_mismatch",
+                "opening no longer matches the verified grasp",
+            )
+        if not (
+            _number(sample.z_m)
+            and _number(baseline.z_m)
+            and sample.z_m - baseline.z_m >= self.band.lift_min_m
+        ):
+            raise AssistRefused(
+                "handback_lift_lost", "tool no longer meets the measured lift height"
+            )
+
+    def _handback_pose(self, baseline: hd.Reading | None) -> tuple[Pose, int | None]:
+        if baseline is None:
+            return pose_of(self.port.observe()), None
+        # Match the state command, aperture and height to one device response.
+        last = self.last_fact.readings[-1]
+        pose: Pose
+        state_since_ns = None
+
+        def observe():
+            nonlocal pose, state_since_ns
+            observation = self._holding_observation()
+            pose = pose_of(observation)
+            state_since_ns = observation.get("robot_state_since_ns")
+            return observation
+
+        final = hd.ObservationReader(observe, self.port.clock).read()
+        self._check_retention(baseline, final)
+        if not last.proven or final.generation <= last.generation:
+            raise AssistRefused(
+                "handback_measurement_unproven", "repeated final gripper feedback"
+            )
+        return pose, state_since_ns
+
     def finalize_handback(
         self, proposal: Proposal, *, recheck_holding: bool = False
     ) -> dict:
@@ -1369,14 +1584,19 @@ class AssistSession:
         was already consumed by the proposal; do not demand it a second time or
         relabel this close measurement as a new verified lift.
         ``AssistRefused`` otherwise."""
+        baseline = proposal.lift_baseline
+        if self.config.grasp_source == "auto" and baseline is None:
+            raise AssistRefused(
+                "holding_not_verified", "the original lift reference is missing"
+            )
         if recheck_holding:
-            fresh = self._measure_closed("handback_final")
+            fresh = self._measure_closed("handback_final", baseline=baseline)
             if fresh.status != "holding_candidate":
                 raise AssistRefused(
                     f"holding_fact_{fresh.status}",
                     f"the final hand-back reading says {fresh.status} ({fresh.reason})",
                 )
-        now = pose_of(self.port.observe())
+        now, state_since_ns = self._handback_pose(baseline)
         if recheck_holding and (
             now.opening is None or self.band.classify(now.opening) != "holding"
         ):
@@ -1392,7 +1612,7 @@ class AssistSession:
                 f"{self.commanded!r}",
             )
         checks = {**proposal.checks, "opening": now.opening, "policy_state6": state6}
-        return self.handback_record(
+        record = self.handback_record(
             Proposal(
                 proposal.key,
                 proposal.kind,
@@ -1401,6 +1621,10 @@ class AssistSession:
                 checks=checks,
             )
         )
+        if state_since_ns is not None:
+            record["robot_state_since_ns"] = state_since_ns
+            record["robot_state_clock_domain"] = self.port.clock.domain
+        return record
 
     def handback_record(self, proposal: Proposal) -> dict:
         """The journal's ``grasp_assist_handoff`` facts of this takeover."""

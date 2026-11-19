@@ -1224,12 +1224,12 @@ readable before an Enter, and every re-entry of cbreak would flush them. A comms
 server did not acknowledge) locks the run (`FAULT_LOCKED`, note
 `grasp_assist_fault`, the gate stays closed).
 
-**Automatic grasp (`grasp_source: auto`).** The keys come from the wrist camera instead of a
-person (`levi/automatic/auto_grasp.py`, `AutoGraspGate`, chosen by `fr3_run.auto_grasp_gate`
+**Automatic grasp (`grasp_source: auto`).** The system generates takeover keys from a recorded release
+position or the wrist camera (`levi/automatic/auto_grasp.py`, `AutoGraspGate`, chosen by `fr3_run.auto_grasp_gate`
 around terminal D); the session below it is unchanged, so every limit above, the holding
 facts, the hand-back, the abort (`WAIT_HUMAN`, the arm held) and the stop are the same, and
 nothing it decides can pass a limit a person's key could not. The terminal's banner says the
-keys come from the camera and that only `a` (abandon) and `q` (end the run) act.
+keys are generated automatically and that only `a` (abandon) and `q` (end the run) act.
 
 *Enabling.* `auto` has its own switch, `aeri.UNENABLED_GRASP_SOURCES`, apart from
 `aeri.UNENABLED_HANDOFFS` (`holding_fact`, which `auto` needs). Both are empty since
@@ -1263,9 +1263,45 @@ sign comes from the calibration and the first turn must not make the error grow,
 **descend** `z-` while the next whole step stays within 5 mm of the object's `grasp_height` (never
 more than 5 mm below it; the tool may stop up to a step above it, so register heights with the step
 in mind); **close**, **lift** when the closed gripper reads `holding_candidate`, **hand back** on a
-`holding_verified` lift fact (`handback_record.by` is `auto`); otherwise **open**, `z+` back to
-where the attempt began, and again up to `auto_max_retries` times, then abort. A hand-back the
+`holding_verified` lift fact (`handback_record.by` is `auto`). A failed close or a lift with a confirmed empty or open
+gripper can be retried up to `auto_max_retries` times. If the lift was issued and holding
+remains uncertain, the automatic sequence stops with the gripper as it is. A hand-back the
 takeover refuses is an abort, not a retry: the object is lifted and opening would drop it.
+
+*Where to re-grasp.* After the final forward subtask succeeds, its last observed opening
+of the gripper can provide a starting position for the reverse grasp. Only a
+committed close-to-open transition from the accepted attempt can supply a pose.
+A new close invalidates that position. An early task check can split one attempt
+into several episodes. An opening seen in an earlier episode of that same
+attempt can remain valid, but a new episode starting open supplies no opening
+event on its own. Recorded steps carry the command observed before the action.
+After the final action, while the arm is held and before Home, the orchestrator
+checks both the open command and a fresh measured aperture. For an FR3, the
+automatic grasp uses the device reply from that observation's own thread.
+A reported robot-state age counts towards the measurement time budget. The evidence and
+decision are saved under `subtask_release_check`. If that confirmation is
+unavailable, the wrist camera locates the object.
+The reverse grasp checks measured XY and yaw before lowering towards that position
+and again before closing. On an FR3 the same limits follow each descent or close
+command into the bridge. It checks current tool feedback before sending a pose
+or gripper request, including after each intervening acknowledgement. When a descent
+has to stop partway through, a recovery hold also checks height and full orientation.
+If a check fails after a write may already have reached the device, the bridge
+records the outcome as unknown and locks motion.
+A recorded opening is a gripper command. Only a fresh,
+stable opening and sufficient measured rise can establish holding. If height alone
+is still short, the lift can wait up to two seconds for fresh readings. Missing or
+contradictory evidence ends the wait. At hand-back the arm must still meet the
+original lift height, and the opening must stay within `max_drift` of the
+pre-lift measurement. Before the reset policy acquires the episode, the orchestrator
+checks that the hand-back observation is still fresh. After first inference, it
+checks retention at the bridge, after any pending gripper acknowledgement and
+before the first pose or gripper command. A slow policy can proceed if the
+object is still held. After that first command is admitted, the policy can
+lower the arm and release the object. The journal records the pending first step
+and its delivery confirmation by episode and policy epoch. If the run ends
+before confirmation, the gate closes and a new run is required, including
+after a process restart.
 
 *The aim point.* The target is brought to `grasp_pixel`, the midpoint between the fingertips in the
 wrist image with the tool at the registered grasp height, **to be measured offline on real wrist

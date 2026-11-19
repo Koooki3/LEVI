@@ -477,6 +477,7 @@ class AutoGraspGate:
         self._detail: dict = {}
         self._frame_count = 0
         self._decision_frame_ns: int | None = None
+        self.release_alignment: ga.ReleaseAlignment | None = None
         self._xyz: tuple = (0.0, 0.0, 0.0)
 
     def __getattr__(self, name):
@@ -493,6 +494,7 @@ class AutoGraspGate:
         a refusal) and passed on to the terminal's display."""
         if kind == "enter":
             self._gen, self._outcome, self._moved_ns = None, None, None
+            self.release_alignment = None
             self._view = dict(data)
             self._log("enter", object=data.get("object"), xyz=data.get("xyz"))
         elif kind == "result":
@@ -541,6 +543,7 @@ class AutoGraspGate:
         # Only a look consumed to decide this key: later height-only keys use
         # measured pose, rather than pretending to take a new wrist frame.
         self._decision_frame_ns = None
+        self.release_alignment = None
         found = self._interrupted()
         if found is not None:
             self._log("interrupted", key=found)
@@ -591,12 +594,20 @@ class AutoGraspGate:
             self._decision(stop.reason, **stop.detail)
             yield "abort"
 
-    def _act(self, key: str, why: str, **detail):
+    def _act(
+        self,
+        key: str,
+        why: str,
+        *,
+        release: ga.ReleaseAlignment | None = None,
+        **detail,
+    ):
         """Send ``key`` and return its result; a refusal or a key that did not arrive
         is an abort (the takeover's own limits are not argued with)."""
         if self._view.get("steps", 0) >= self._view.get("max_steps", 10**9):
             raise Abort("max_steps_reached", steps=self._view.get("steps"))
         self._decision(why, **detail)
+        self.release_alignment = release
         yield key
         out = self._outcome_for_plan
         if out is None:
@@ -631,7 +642,7 @@ class AutoGraspGate:
             # back over it at the current height, turn to its yaw, descend, close.
             start_z = self._pose_xyz()[2]
             try:
-                yield from self._go_to_release(release)
+                target = yield from self._go_to_release(release)
             except Abort as refused:
                 if not refused.reason.startswith("refused_"):
                     raise
@@ -639,8 +650,8 @@ class AutoGraspGate:
                 # camera search below starts from here.
                 self._log("release_skipped", why=refused.reason)
             else:
-                yield from self._descend(z_grasp)
-                yield from self._close_lift_handback(z_grasp)
+                yield from self._descend(z_grasp, release=target)
+                yield from self._close_lift_handback(z_grasp, release=target)
                 retries += 1
                 if retries > self.assist.auto_max_retries:
                     raise Abort("grasp_failed", retries=retries - 1)
@@ -668,11 +679,15 @@ class AutoGraspGate:
             yield from self._act("open", "grasp_did_not_hold", retry=retries)
             yield from self._rise(start_z)
 
-    def _close_lift_handback(self, z_grasp: float):
+    def _close_lift_handback(
+        self, z_grasp: float, *, release: ga.ReleaseAlignment | None = None
+    ):
         """Close; lift when the closed gripper reads ``holding_candidate``; hand
         back on ``holding_verified`` (never returns then). Returns when the grasp
         did not hold: the caller opens and tries again."""
-        closed = yield from self._act("close", "grasp_height_reached", z=z_grasp)
+        closed = yield from self._act(
+            "close", "grasp_height_reached", z=z_grasp, release=release
+        )
         if closed.get("fact") != "holding_candidate":
             return
         try:
@@ -682,7 +697,7 @@ class AutoGraspGate:
             # the grasp slipped, a failed grasp like any other.
             if refused.reason != "refused_lift_needs_holding_candidate":
                 raise
-            lifted = {}
+            return
         if lifted.get("fact") == "holding_verified":
             self._decision("holding_verified")
             yield "handback"
@@ -691,6 +706,10 @@ class AutoGraspGate:
             # person decides.
             refused = self._outcome_for_plan or {}
             raise Abort("handback_refused", code=refused.get("code"))
+        if lifted.get("fact") not in ("empty", "open"):
+            # The tool has risen. An inconclusive reading cannot justify opening
+            # the fingers above the table; leave the gripper as it is.
+            raise Abort("lift_unverified", fact_reason=lifted.get("fact_reason"))
 
     def _go_to_release(self, release):
         """Whole keys towards the pose where the forward policy opened the
@@ -699,31 +718,60 @@ class AutoGraspGate:
         within half a step). The descent is the caller's. A malformed pose aborts
         before anything moves."""
         try:
-            tx, ty, _ = (float(v) for v in release["xyz"])
-            target_rz = float(release["euler"][2])
-        except (KeyError, TypeError, ValueError, IndexError):
+            xyz, euler = release["xyz"], release["euler"]
+            if any(
+                not isinstance(values, (tuple, list))
+                or len(values) != 3
+                or not all(ga._number(v) for v in values)
+                for values in (xyz, euler)
+            ):
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
             raise Abort("release_pose_invalid") from None
-        if not all(math.isfinite(v) for v in (tx, ty, target_rz)):
-            raise Abort("release_pose_invalid")
+        tx, ty, _ = xyz
+        target_rz = euler[2]
         self._log("release_target", xyz=[tx, ty], rz=round(target_rz, 4))
-        if self.assist.yaw_enabled:
-            half = self.assist.yaw_step_rad / 2
-            for _ in range(self.config.max_yaw_keys):
-                rz = float(self.port.observe()["pose"][5])
-                d = math.remainder(target_rz - rz, 2 * math.pi)
-                if abs(d) <= half:
-                    break
-                yield from self._act(
-                    "r+" if d > 0 else "r-",
-                    "turn_to_release_yaw",
-                    error_rad=round(d, 3),
-                )
+        commanded_rz = ga.pose_of(self.port.observe()).euler[2]
+        for used in range(self.config.max_yaw_keys + 1):
+            # The session increments its last setpoint. The measured tool can
+            # still be turning when a key returns. Using that lag to request
+            # another increment would overshoot a reachable release heading.
+            d = math.remainder(target_rz - commanded_rz, 2 * math.pi)
+            if abs(d) <= self.assist.yaw_step_rad / 2:
+                break
+            if not self.assist.yaw_enabled:
+                raise Abort("refused_release_yaw_disabled")
+            if used == self.config.max_yaw_keys:
+                raise Abort("release_yaw_not_reached", command_error_rad=round(d, 3))
+            turned = yield from self._act(
+                "r+" if d > 0 else "r-",
+                "turn_to_release_yaw",
+                error_rad=round(d, 3),
+            )
+            commanded_rz = turned["yaw_target_rad"]
+        deadline = self.port.clock.now() + int(ga.SETTLE_S * 1e9)
+        while True:
+            interrupted = self._interrupted()
+            if interrupted is not None:
+                self._decision("interrupted")
+                yield interrupted
+                raise Abort("interrupted")
+            pose = ga.pose_of(self.port.observe())
+            yaw_error = math.remainder(target_rz - pose.euler[2], 2 * math.pi)
+            now = self.port.clock.now()
+            if abs(yaw_error) <= self.assist.yaw_step_rad / 2 and now <= deadline:
+                break
+            if now >= deadline:
+                raise Abort("release_yaw_not_reached", error_rad=round(yaw_error, 3))
+            self.port.clock.advance(min(deadline - now, int(ga.POLL_S * 1e9)))
         half = self.step_m / 2
-        for _ in range(MAX_RELEASE_KEYS):
-            x, y, _z = self._pose_xyz()
+        for used in range(MAX_RELEASE_KEYS + 1):
+            x, y, _z = ga.pose_of(self.port.observe()).xyz
             ex, ey = tx - x, ty - y
             if abs(ex) <= half and abs(ey) <= half:
-                return
+                return ga.ReleaseAlignment(tx, ty, target_rz)
+            if used == MAX_RELEASE_KEYS:
+                raise Abort("release_pose_not_reached")
             if abs(ex) >= abs(ey):
                 key = "x+" if ex > 0 else "x-"
             else:
@@ -731,7 +779,6 @@ class AutoGraspGate:
             yield from self._act(
                 key, "go_to_release_pose", error_m=[round(ex, 4), round(ey, 4)]
             )
-        raise Abort("release_pose_not_reached")
 
     def _find(self, obj: str):
         raised = 0
@@ -879,11 +926,20 @@ class AutoGraspGate:
                 return True, look
         raise Abort("yaw_did_not_converge", error_deg=round(delta, 1))
 
-    def _descend(self, z_grasp: float):
+    def _descend(self, z_grasp: float, *, release: ga.ReleaseAlignment | None = None):
         # Never more than ``DESCENT_TOL_M`` below the registered height (the keys are
         # whole steps, so the tool may stop up to a step above it).
-        while self._pose_xyz()[2] - self.step_m >= z_grasp - DESCENT_TOL_M:
-            yield from self._act("z-", "descend_to_grasp_height", z_grasp=z_grasp)
+        while True:
+            pose = ga.pose_of(self.port.observe())
+            if release is not None:
+                problem = release.mismatch(pose.xyz, pose.euler[2], self.assist)
+                if problem:
+                    raise Abort(problem)
+            if pose.xyz[2] - self.step_m < z_grasp - DESCENT_TOL_M:
+                return
+            yield from self._act(
+                "z-", "descend_to_grasp_height", z_grasp=z_grasp, release=release
+            )
 
     def _rise(self, z_start: float):
         while self._pose_xyz()[2] + self.step_m / 2 < z_start:

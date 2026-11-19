@@ -11,6 +11,7 @@ from assist_rig import (
     EULER,
     HELD,
     START,
+    AssistEnv,
     K,
     build,
     matrix_to_quat_xyzw,
@@ -297,6 +298,68 @@ def test_lift_without_a_close_or_on_an_empty_gripper_moves_nothing():
     assert len(posts(r)) == n  # nothing was lifted
 
 
+@pytest.mark.parametrize(
+    "opening,expected",
+    [
+        (0.009, "gripper_not_steady"),
+        (1.0, "gripper_not_steady"),
+        (None, "source_changed_between_stages"),
+    ],
+)
+def test_a_transient_loss_during_a_slow_lift_cannot_be_replaced_by_later_good_readings(
+    monkeypatch, opening, expected
+):
+    r = build()
+    s = session(r)
+    press(s, "c")
+    candidate = s.last_fact
+    z = candidate.readings[-1].z_m
+    r.clock.advance(50_000_000)
+    readings = []
+    observe = s.reader._observe
+
+    def sample():
+        index = len(readings)
+        # The tool first rises too little with a steady grasp, then the grasp or
+        # its proof disappears. Later readings would look good in isolation.
+        rise = 0.006 if index < 3 else 0.02
+        value = opening if index == 2 else HELD
+        monkeypatch.setattr(r.env, "_xyz", lambda: [*START[:2], z + rise])
+        monkeypatch.setattr(r.env, "_opening", lambda: HELD if value is None else value)
+        item = observe()
+        if value is None:
+            item.pop("gripper_measurement")
+        readings.append(item)
+        return item
+
+    monkeypatch.setattr(s.reader, "_observe", sample)
+    fact = s._measure_after_lift(candidate)
+    assert fact.status == "unknown" and fact.reason == expected
+    assert len(readings) == 3 and not fact.holding_verified
+
+
+def test_a_verified_height_returned_after_the_lift_deadline_is_refused(monkeypatch):
+    r = build()
+    s = session(r)
+    press(s, "c")
+    candidate = s.last_fact
+    r.clock.advance(50_000_000)
+    z = candidate.readings[-1].z_m + 0.02
+    monkeypatch.setattr(r.env, "_xyz", lambda: [*START[:2], z])
+    # The second observe returns late, while the first sample is still fresh.
+    monkeypatch.setattr(ga, "LIFT_SETTLE_S", ga.POLL_S + 0.015)
+    observe = s.reader._observe
+
+    def slow_sample():
+        r.clock.advance(10_000_000)
+        return observe()
+
+    monkeypatch.setattr(s.reader, "_observe", slow_sample)
+    fact = s._measure_after_lift(candidate)
+    assert (fact.status, fact.reason) == ("refused", "lift_measurement_timeout")
+    assert fact.lift_m >= s.band.lift_min_m and fact.holding_verified is False
+
+
 def test_the_measured_opening_is_shown_and_the_fact_status_with_it():
     r = build()
     s = session(r)
@@ -522,3 +585,439 @@ def test_the_entry_builds_the_port_only_for_an_enabled_takeover():
         R.grasp_assist_parts(
             cfg, r.robot, r.fence, r.clock, {"min_z": 0, "max_xy": 0.85}, lambda: orch
         )
+
+
+@pytest.mark.parametrize("phase", ["proposal", "before_reopen"])
+@pytest.mark.parametrize(
+    "change, reason",
+    [
+        ("height", "handback_lift_lost"),
+        ("opening", "handback_opening_mismatch"),
+    ],
+)
+def test_auto_handback_must_retain_height_and_original_aperture(
+    monkeypatch, phase, change, reason
+):
+    rig = build(
+        band="eggplant|0.15|0.50",
+        config_kw={
+            "grasp_source": "auto",
+            "grasp_height": ("eggplant|0.065",),
+            "handoff": "holding_fact",
+        },
+    )
+    takeover = session(rig, object_words="eggplant")
+    press(takeover, "c")
+    press(takeover, "u")
+    assert takeover.auto_ready()
+    baseline = takeover.last_fact.readings[0]
+    if phase == "before_reopen":
+        handback = takeover.propose("handback")
+
+    if change == "height":
+        monkeypatch.setattr(rig.env, "_xyz", lambda: [*START[:2], baseline.z_m])
+    else:
+        monkeypatch.setattr(rig.env, "_opening", lambda: 0.48)
+
+    with pytest.raises(ga.AssistRefused) as refused:
+        if phase == "proposal":
+            takeover.propose("handback")
+        else:
+            rig.port.end(
+                reopen=True,
+                before_reopen=lambda: bool(
+                    takeover.finalize_handback(handback, recheck_holding=True)
+                ),
+            )
+    assert refused.value.code == reason
+    assert rig.robot.admission_snapshot().mode == "closed"
+
+
+@pytest.mark.parametrize(
+    "delay", ["health", "handoff_sidecar", "handback_report", "subtask_started"]
+)
+def test_expired_final_holding_feedback_blocks_reset_acquisition(tmp_path, delay):
+    from subtask_rig import notes
+    from test_auto_grasp import auto_run
+
+    rig, arm, _, terminal, *_ = auto_run(tmp_path)
+    sidecar, health = rig.orch._sidecar, rig.robot.health
+    report, note = terminal.assist_report, rig.orch._sub_note
+    delayed = []
+
+    def expire():
+        delayed.append(True)
+        arm.clock.advance((arm.band.max_age_ms + 100) * 1_000_000)
+
+    def delayed_health():
+        status = health()
+        if not delayed and any(
+            row.get("check") == "handback_final"
+            for row in notes(rig.orch, "holding_fact")
+        ):
+            expire()
+        return status
+
+    def delayed_sidecar(name, value):
+        receipt = sidecar(name, value)
+        if name == "grasp_assist_handoff":
+            expire()
+        return receipt
+
+    def delayed_report(kind, data):
+        report(kind, data)
+        if kind == "handback":
+            expire()
+
+    def delayed_note(code, data, **kwargs):
+        note(code, data, **kwargs)
+        if code == "subtask_started" and data["loop"] == "reverse":
+            expire()
+
+    if delay == "health":
+        rig.robot.health = delayed_health
+    elif delay == "handoff_sidecar":
+        rig.orch._sidecar = delayed_sidecar
+    elif delay == "handback_report":
+        terminal.assist_report = delayed_report
+    else:
+        rig.orch._sub_note = delayed_note
+    assert rig.orch.run() == "WAIT_HUMAN"
+    assert delayed == [True]
+    assert arm.robot.admission_snapshot().mode == "closed"
+    assert not any(e[0] == "acquire" and e[1].startswith("Reset:") for e in rig.trace)
+    assert (
+        notes(rig.orch, "grasp_assist_step")[-1]["why"]
+        == "handback_measurement_unproven"
+    )
+
+
+@pytest.mark.parametrize("delay", ["acquire", "first_inference", "first_send"])
+@pytest.mark.parametrize("retained", [True, False])
+def test_first_reset_action_rechecks_retention_after_policy_wait(
+    tmp_path, delay, retained
+):
+    from subtask_rig import notes
+    from test_auto_grasp import auto_run
+
+    rig, arm, *_ = auto_run(tmp_path)
+    acquire, collect = rig.policy.acquire, rig.policy.collect
+    first_reset_step = rig.robot.first_reset_step
+    delayed = []
+
+    def wait_for_policy():
+        if not delayed:
+            delayed.append(True)
+            arm.clock.advance(350_000_000)
+            if not retained:
+                arm.env._opening = lambda: 0.01
+
+    def delayed_acquire(role, **kwargs):
+        handle = acquire(role, **kwargs)
+        if role == "reset":
+            wait_for_policy()
+        return handle
+
+    def delayed_inference(ticket, **kwargs):
+        answer = collect(ticket, **kwargs)
+        if rig.policy.active == "reset":
+            wait_for_policy()
+        return answer
+
+    def delayed_send(action, **kwargs):
+        wait_for_policy()
+        return first_reset_step(action, **kwargs)
+
+    if delay == "acquire":
+        rig.policy.acquire = delayed_acquire
+    elif delay == "first_inference":
+        rig.policy.collect = delayed_inference
+    else:
+        rig.robot.first_reset_step = delayed_send
+    assert rig.orch.run() == ("COMPLETED" if retained else "WAIT_HUMAN")
+    assert delayed == [True]
+    reset = next(h for h in rig.policy.acquired if h["role"] == "reset")
+    rollouts = [r for r in rig.recorder.rollouts.values() if ".reset." in r.episode_id]
+    sent = [
+        m for m in rig.robot.motions if m[0] == "policy_steps" and ".reset." in m[1]
+    ]
+    assert bool(sent) is retained
+    if retained:
+        assert rollouts[0].written > 0
+        assert notes(rig.orch, "grasp_assist_first_reset_sent") == notes(
+            rig.orch, "grasp_assist_first_reset_pending"
+        )
+        assert not rig.orch._assist_aborted()
+    else:
+        assert len(rollouts) == 1
+        assert rollouts[0].written == 0 and rollouts[0].state == "incomplete"
+        assert ("quiesce", reset["policy_epoch"]) in rig.trace
+        assert arm.robot.admission_snapshot().mode == "closed"
+        assert "handback_opening_mismatch" in notes(rig.orch, "motion_refused")[-1]
+        assert_reset_needs_new_run(rig.orch)
+
+
+def assert_reset_needs_new_run(orch):
+    state = orch.state
+    found = orch.resume(
+        "resume-without-regrasp",
+        expected_seq=orch.journal.next_seq,
+        environment_handled=True,
+        health_rechecked=True,
+    )
+    assert (found.ok, found.code, orch.state) == (
+        False,
+        "grasp_assist_new_run_required",
+        state,
+    )
+
+
+@pytest.mark.parametrize(
+    "failure,expected_state",
+    [
+        ("camera", "WAIT_HUMAN"),
+        ("timeout", "WAIT_HUMAN"),
+        ("stop", "WAIT_HUMAN"),
+        ("exception", "FAULT_LOCKED"),
+        ("recorder", "FAULT_LOCKED"),
+    ],
+)
+def test_unstarted_reset_keeps_gate_closed_through_failure_and_restart(
+    tmp_path, failure, expected_state
+):
+    from subtask_rig import notes
+    from test_auto_grasp import auto_run
+
+    from levi.automatic import camera_meta
+
+    rig, arm, *_ = auto_run(tmp_path)
+    orch = rig.orch
+    observe, collect, stage = rig.robot.observe, rig.policy.collect, rig.recorder.stage
+
+    def camera():
+        if failure == "camera" and orch.state == "RESET_ACTIVE":
+            raise camera_meta.CameraStale("stale side frame")
+        return observe()
+
+    def policy(ticket, **kwargs):
+        if orch.state == "RESET_ACTIVE":
+            if failure == "timeout":
+                return None
+            if failure == "exception":
+                raise RuntimeError("offline reset inference failure")
+            if failure == "stop":
+                orch.stop("stop-first-chunk")
+        return collect(ticket, **kwargs)
+
+    def recorder(rollout, obs):
+        if failure == "recorder" and orch.state == "RESET_ACTIVE":
+            raise OSError("offline recorder failure")
+        return stage(rollout, obs)
+
+    rig.robot.observe, rig.policy.collect, rig.recorder.stage = camera, policy, recorder
+    # Check the state of the actual shared gate at the moment a person is
+    # notified, before run() returns or any later cleanup could hide the race.
+    notifications = []
+    tell = orch._tell
+
+    def at_notification(state, *args):
+        if state in ("FAULT_LOCKED", "WAIT_HUMAN"):
+            notifications.append(arm.robot.admission_snapshot().mode)
+        return tell(state, *args)
+
+    orch._tell = at_notification
+    if failure == "exception":
+        with pytest.raises(RuntimeError, match="offline reset inference failure"):
+            orch.run()
+    else:
+        orch.run()
+    assert orch.state == expected_state
+    assert notifications == ["closed"]
+    assert not [m for m in rig.robot.motions if ".reset." in m[1]]
+    assert sum(t[0] == "home" for t in rig.trace) == 1  # only the prior forward home
+    pending = notes(orch, "grasp_assist_first_reset_pending")
+    assert len(pending) == 1 and not notes(orch, "grasp_assist_first_reset_sent")
+    assert_reset_needs_new_run(orch)
+    if failure == "timeout":
+        results = [
+            e.episode_result
+            for e in orch.journal.events
+            if e.episode_id == pending[0]["episode_id"] and e.episode_result is not None
+        ]
+        assert results[-1].stop_reason == "policy_error"
+        assert results[-1].robot_home == "not_attempted"
+        assert notes(orch, "chunk_timeout")
+
+
+@pytest.mark.parametrize("pending", [True, False])
+def test_restore_rebuilds_only_an_unfinished_grasp_gate_on_fresh_hardware(
+    tmp_path, pending
+):
+    from assist_rig import build
+    from test_auto_grasp import auto_run
+    from test_fr3_assist_gate import assist_token
+
+    from levi.automatic.orchestrator import Orchestrator
+
+    rig, _, *_ = auto_run(tmp_path)
+    if pending:
+        collect = rig.policy.collect
+
+        def timeout_on_reset(ticket, **kwargs):
+            return None if rig.policy.active == "reset" else collect(ticket, **kwargs)
+
+        rig.policy.collect = timeout_on_reset
+    assert rig.orch.run() == ("WAIT_HUMAN" if pending else "COMPLETED")
+    rig.orch.close()
+
+    arm = build(clock=rig.clock)  # a new process on the same monotonic host clock
+    assert arm.robot.admission_snapshot().mode == "open"
+    if pending:
+        assist_token(arm, kind="policy_steps")
+    published = []
+
+    def listen(state, data):
+        published.append(
+            (
+                state,
+                arm.robot.admission_snapshot().mode,
+                arm.robot.held,
+                arm.fence.current,
+            )
+        )
+
+    restored = Orchestrator.restore(
+        rig.directory,
+        rig.orch.config,
+        robot=arm.robot,
+        policy=rig.policy,
+        recorder=rig.recorder,
+        events=rig.orch.events,
+        verifier=rig.orch.verifier,
+        scene=rig.orch.scene,
+        clock=arm.clock,
+        fence=arm.fence,
+        subtask_vlm=rig.vlm,
+        vlm_power=rig.power,
+        gate=rig.gate,
+        grasp_assist=ga.AssistRig(arm.port, arm.limits),
+        listener=listen,
+    )
+    try:
+        if pending:
+            assert published == [("FAULT_LOCKED", "closed", True, None)]
+            assert_reset_needs_new_run(restored)
+        else:
+            assert published == [("COMPLETED", "open", False, None)]
+            assert not restored._assist_aborted()
+        assert not arm.env.posts and arm.robot.steps == 0
+    finally:
+        restored.close()
+
+
+def test_auto_handback_requires_a_guarded_first_reset_step(tmp_path):
+    from subtask_rig import notes
+    from test_auto_grasp import auto_run
+
+    rig, arm, *_ = auto_run(tmp_path)
+    rig.robot.first_reset_step = None
+    assert rig.orch.run() == "WAIT_HUMAN"
+    assert not any(h["role"] == "reset" for h in rig.policy.acquired)
+    assert (
+        notes(rig.orch, "grasp_assist_step")[-1]["why"] == "handback_guard_unavailable"
+    )
+    assert arm.robot.admission_snapshot().mode == "closed"
+
+
+@pytest.mark.parametrize("reported_age,accepted", [(0.24, False), (0.02, True)])
+def test_handback_retains_the_reported_robot_state_age_until_acquire(
+    tmp_path, monkeypatch, reported_age, accepted
+):
+    from test_auto_grasp import auto_run
+
+    post = AssistEnv._post
+
+    def reply(env, route, payload=None):
+        state = post(env, route, payload)
+        if route == "getstate":
+            state["state_age_sec"] = reported_age
+        return state
+
+    monkeypatch.setattr(AssistEnv, "_post", reply)
+    rig, arm, _, terminal, *_ = auto_run(tmp_path)
+    report = terminal.assist_report
+    reported = []
+
+    def delayed_report(kind, record):
+        report(kind, record)
+        if kind == "handback":
+            assert record["robot_state_clock_domain"] == arm.clock.domain
+            reported.append(arm.clock.now() - record["robot_state_since_ns"])
+            arm.clock.advance(40_000_000)
+
+    terminal.assist_report = delayed_report
+    assert rig.orch.run() == ("COMPLETED" if accepted else "WAIT_HUMAN")
+    assert reported == [round(reported_age * 1e9)]
+    assert any(h["role"] == "reset" for h in rig.policy.acquired) is accepted
+    if not accepted:
+        assert arm.robot.admission_snapshot().mode == "closed"
+
+
+def test_dispatch_failure_after_reopening_before_reset_start_closes_the_gate(tmp_path):
+    from test_auto_grasp import auto_run
+
+    rig, arm, *_ = auto_run(tmp_path)
+    note = rig.orch._sub_note
+
+    def dispatch(code, detail, **kwargs):
+        if code == "subtask_started" and detail["loop"] == "reverse":
+            assert arm.robot.admission_snapshot().mode == "open"
+            raise RuntimeError("offline dispatch failure")
+        return note(code, detail, **kwargs)
+
+    rig.orch._sub_note = dispatch
+    with pytest.raises(RuntimeError, match="offline dispatch failure"):
+        rig.orch.run()
+    assert (
+        rig.orch.state == "FAULT_LOCKED"
+        and arm.robot.admission_snapshot().mode == "closed"
+    )
+    assert_reset_needs_new_run(rig.orch)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("state_fresh", None), ("state_fresh", 0), ("state_fresh", "false"), ("ok", 0)],
+)
+def test_auto_grasp_cannot_hand_back_on_unproven_device_feedback(
+    monkeypatch, field, value
+):
+    original = AssistEnv._post
+    change = False
+
+    def reply(env, route, payload=None):
+        result = original(env, route, payload)
+        if change and route == "getstate":
+            if value is None:
+                result.pop(field)
+            else:
+                result[field] = value
+        return result
+
+    monkeypatch.setattr(AssistEnv, "_post", reply)
+    rig = build(
+        config_kw={
+            "grasp_source": "auto",
+            "handoff": "holding_fact",
+            "grasp_height": ("purple eggplant|0.065",),
+        }
+    )
+    takeover = session(rig, object_words="purple eggplant")
+    press(takeover, "c")
+    press(takeover, "u")
+    assert takeover.auto_ready()
+    change = True
+    with pytest.raises(ga.AssistRefused) as refused:
+        takeover.propose("handback")
+    assert refused.value.code == "handback_measurement_unproven"
+    assert rig.robot.admission_snapshot().mode == "closed"

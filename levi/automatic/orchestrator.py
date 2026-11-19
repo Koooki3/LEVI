@@ -70,7 +70,7 @@ from dataclasses import dataclass, field
 
 from levi.domain import aeri
 
-from . import camera_meta
+from . import camera_meta, holding
 from . import grasp_assist as ga
 from . import reset_manager as rm
 from . import scene_assessment as sa
@@ -78,6 +78,7 @@ from . import state_machine as sm
 from . import subtask_loop as st
 from .adapters import events as ev
 from .adapters.owned_calls import OwnedCalls
+from .fr3_bridge import AssistHoldingGuard
 from .intervention import InferenceCycle, InterventionStopped, InterventionUnproven
 from .journal import Journal, JournalRefused, process_identity
 from .recorder import EvidenceStore
@@ -539,6 +540,46 @@ class RunConfig:
         )
 
 
+@dataclass(frozen=True)
+class AutoHandback:
+    """The measured grasp handed to one particular reset episode."""
+
+    session: ga.AssistSession
+    proposal: ga.Proposal
+    episode_id: str
+    policy_epoch: int
+    captured_ms: int
+    robot_state_since_ns: int | None = None
+
+    def require_fresh(self) -> None:
+        now = self.session.port.clock.now()
+        limit = self.session.band.max_age_ms
+        age = now // 1_000_000 - self.captured_ms
+        if not 0 <= age <= limit or (
+            self.robot_state_since_ns is not None
+            and not 0 <= now - self.robot_state_since_ns <= limit * 1_000_000
+        ):
+            raise ga.AssistRefused(
+                "handback_measurement_unproven",
+                "holding evidence expired before hand-back",
+            )
+
+    def holding_guard(self) -> AssistHoldingGuard:
+        baseline = self.proposal.lift_baseline
+        if baseline is None or not baseline.proven:
+            raise ga.AssistRefused("handback_measurement_unproven")
+        band = self.session.band
+        return AssistHoldingGuard(
+            baseline_opening=baseline.gripper,
+            minimum_z_m=baseline.z_m + band.lift_min_m,
+            opening_tolerance=band.max_drift,
+            opening_min=band.lo,
+            opening_max=band.hi,
+            max_age_ms=band.max_age_ms,
+            stopped=self.session.port.stopped,
+        )
+
+
 @dataclass
 class Episode:
     role: str
@@ -570,6 +611,10 @@ class Episode:
     # ``subtask_early_check``); steps on the attempt's scale.
     early_pending: dict | None = None
     early_trigger: dict | None = None
+    # Adjacent committed observations only; an episode boundary is not a release.
+    release_gripper: float | None = None
+    release_observed_step: int | None = None
+    first_reset_pending: bool = False
 
 
 @dataclass
@@ -678,10 +723,9 @@ class Orchestrator:
         self.power = vlm_power
         self.gate = gate
         self.sub = st.SubtaskState() if config.subtask_mode else None
-        # Where the forward policy last opened the gripper, per (round, object id):
-        # the automatic grasp first goes back there (``_watch_release``).
+        # A release is provisional until that forward subtask attempt passes.
+        self._pending_release: tuple | None = None
         self._release_poses: dict = {}
-        self._release_watch: tuple = ("", None)
         # subtask.reverse_policy_role reset: the frozen sentences of the reset
         # policy by reverse subtask (None: both loops run the "forward" role).
         self._reset_table = (
@@ -923,6 +967,14 @@ class Orchestrator:
             **orchestrator._crash_result(),
         )
         orchestrator.recovery = found
+        if journal.corrupt is None and orchestrator._assist_aborted():
+            # A new bridge starts with admission open. Re-establish this
+            # run's closed gate on the current adapter before exposing state.
+            try:
+                orchestrator._assist_close_gate(required=True)
+            except Exception:
+                journal.close()
+                raise
         orchestrator._restore_home_wait()
         orchestrator._recover_rollouts()
         orchestrator._tell(orchestrator.state)
@@ -1331,6 +1383,12 @@ class Orchestrator:
     ) -> None:
         """Lock the run. An episode still open gets its result (unknown,
         stopped by ``reason``)."""
+        if (self.ctx is not None and self.ctx.first_reset_pending) or (
+            self.state == "GRASP_ASSIST"
+            and self.assist is not None
+            and self.config.subtask_grasp_assist.grasp_source == "auto"
+        ):
+            self._assist_close_gate()
         self._close_reverse_window()
         self.fault_reason = reason
         # A verdict registered for the episode the fault ends is never taken
@@ -2872,6 +2930,8 @@ class Orchestrator:
 
     def _plan_forward(self) -> None:
         sub, cfg = self.sub, self.config
+        self._release_poses.clear()
+        self._pending_release = None
         why = self._vlm_wake()
         if why is not None:
             self._sub_wait(why)
@@ -3059,8 +3119,11 @@ class Orchestrator:
             return
         if not self._policy_ready(policy_role):
             return
-        if self._assist_due(role, policy_role) and not self._grasp_assist(task):
-            return
+        handback = None
+        if self._assist_due(role, policy_role):
+            handback = self._grasp_assist(task)
+            if not handback:
+                return
         number = self.numbers[role] + 1
         info = {
             "round": sub.round_no,
@@ -3090,6 +3153,7 @@ class Orchestrator:
             st.R_DISPATCHED,
             prompt=prompt,
             policy_role=policy_role,
+            handback=handback if isinstance(handback, AutoHandback) else None,
             subtask={
                 **info,
                 "task": sub.task,
@@ -3140,10 +3204,8 @@ class Orchestrator:
         self._assist_report("fault", {"code": str(code), "detail": str(exc)[:200]})
         self._fault("safety_stop")
 
-    def _grasp_assist(self, task) -> bool:
-        """GRASP_ASSIST: True once the operator handed the arm to the reset policy
-        (the state is still GRASP_ASSIST; the first reset episode starts from it),
-        False after an abort (WAIT_HUMAN) or a fault (FAULT_LOCKED)."""
+    def _grasp_assist(self, task) -> bool | AutoHandback:
+        """Return the automatic grasp proof or a manual acknowledgement on hand-back."""
         cfg = self.config.subtask_grasp_assist
         band = self._assist_band(task)
         if band is None:
@@ -3187,7 +3249,7 @@ class Orchestrator:
                 object_words=st.words(task.pick),
             )
             enter = {**session.view(), "episode": episode}
-            release = self._release_poses.get((self.sub.round_no, task.pick))
+            release = self._release_poses.get((self.sub.round_id, task.pick))
             if release is not None and cfg.grasp_source == "auto":
                 enter["release_pose"] = release
             self._assist_report("enter", enter)
@@ -3203,35 +3265,156 @@ class Orchestrator:
             # the arm holds the object where it is and a person decides.
             self._assist_abort(st.R_VLM_UNAVAILABLE, session)
             return False
-        return self._assist_handback(session, outcome[1])
+        return self._assist_handback(session, outcome[1], episode)
 
-    def _watch_release(self, ctx, obs) -> None:
-        """Remember where the forward policy opened the gripper on the subtask's
-        object: the observed commanded gripper (``pose[6]``, 1 open, 0 closed)
-        going from closed to open. The automatic grasp of the reverse loop goes
-        back there first (user 2026-11-19: the fingers are right above the object
-        when it is put down). Only informs; never moves."""
-        if self.sub is None or ctx.role != "forward":
+    def _watch_release(self, ctx: Episode, obs: dict, *, fresh: bool = True) -> None:
+        """Track the observed gripper command in committed forward rows. A new
+        close or a gap can mean the object moved again."""
+        sub = self.sub
+        if sub is None or sub.phase != "forward" or ctx.role != "forward":
             return
+        before = ctx.release_gripper
+        expected_step = (
+            0 if ctx.release_observed_step is None else ctx.release_observed_step + 1
+        )
+        if ctx.last_step != expected_step:
+            self._pending_release = None
+            before = None
+        ctx.release_observed_step = ctx.last_step
         try:
             pose = [float(v) for v in obs["pose"]]
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, OverflowError, ValueError):
+            pose = []
+        if (
+            not fresh
+            or not ctx.evidence_ok
+            or obs.get("state_fresh") is not True
+            or len(pose) != 7
+            or not all(math.isfinite(v) for v in pose)
+            or pose[6] not in (0.0, 1.0)
+        ):
+            ctx.release_gripper = None
+            self._pending_release = None
             return
-        if len(pose) != 7 or not all(math.isfinite(v) for v in pose):
+        ctx.release_gripper = pose[6]
+        if pose[6] < 0.5:
+            self._pending_release = None
+        elif before is not None and before < 0.5:
+            self._pending_release = (
+                (sub.round_id, sub.index, sub.attempt, sub.current().pick),
+                {
+                    "xyz": [round(v, 5) for v in pose[:3]],
+                    "euler": [round(v, 5) for v in pose[3:6]],
+                },
+            )
+
+    def _eligible_release(self, ctx: Episode, value) -> dict | None:
+        """Only the final accepted forward placement can locate a reverse pick.
+        An intervening subtask might have moved even the object's support."""
+        sub = self.sub
+        pending = self._pending_release
+        if (
+            value is True
+            and sub.phase == "forward"
+            and ctx.role == "forward"
+            and sub.index == len(sub.plan) - 1
+            and sub.round_id is not None
+            and ctx.sealed == "complete"
+            and ctx.evidence_ok
+            and ctx.release_gripper == 1.0
+            and pending is not None
+            and pending[0] == (sub.round_id, sub.index, sub.attempt, sub.current().pick)
+        ):
+            return pending[1]
+        return None
+
+    def _finish_release_attempt(self, ctx: Episode, value) -> None:
+        candidate = self._eligible_release(ctx, value)
+        self._release_poses.clear()
+        self._pending_release = None
+        if (
+            candidate is None
+            or not self._assist_on()
+            or self.config.subtask_grasp_assist.grasp_source != "auto"
+            or self._operator() is not None
+        ):
             return
-        episode, before = self._release_watch
-        self._release_watch = (ctx.episode_id, pose[6])
-        if episode != ctx.episode_id or before is None:
+        task = self.sub.current()
+        band = self._assist_band(task)
+        if band is None:
             return
-        if before < 0.5 <= pose[6]:
-            try:
-                task = self.sub.current()
-            except (IndexError, TypeError, AttributeError):
-                return
-            self._release_poses[(self.sub.round_no, task.pick)] = {
-                "xyz": [round(v, 5) for v in pose[:3]],
-                "euler": [round(v, 5) for v in pose[3:6]],
-            }
+
+        command = None
+
+        def observe_with_command():
+            nonlocal command
+            read = getattr(self.robot, "observe_grasp_feedback", None)
+            obs = (
+                self.robot.observe()
+                if read is None
+                else read(max_age_ms=band.max_age_ms)
+            )
+            command = ga.pose_of(obs).gripper_cmd
+            return obs
+
+        # The recorded policy row precedes its action. Recheck the command
+        # and measured aperture together after hold/quiesce, before Home.
+        began = self._now()
+        measured = None
+        try:
+            measured = holding.ObservationReader(
+                observe_with_command, self.clock
+            ).read()
+        except Exception:  # noqa: BLE001 - unreadable feedback leaves visual localization
+            reason = "observation_unavailable"
+        else:
+            reason = "confirmed_open"
+            if command != 1.0:
+                reason = "final_command_not_open"
+            elif measured.gripper is None:
+                reason = "opening_unproven"
+            elif band.classify(measured.gripper) != "open":
+                reason = "measured_not_open"
+        ended = self._now()
+        if not 0 <= ended - began <= band.max_age_ms * 1_000_000:
+            reason = "observation_timed_out"
+        if self._operator() is not None:
+            reason = "operator_stop"
+        proof = self._sidecar(
+            "subtask_release_check",
+            {
+                "episode_id": ctx.episode_id,
+                "round_id": self.sub.round_id,
+                "index": self.sub.index,
+                "attempt": self.sub.attempt,
+                "pick": task.pick,
+                "candidate": candidate,
+                "reason": reason,
+                "clock_domain": self.clock.domain,
+                "began_ns": began,
+                "ended_ns": ended,
+                "command": command,
+                "captured_ms": measured.captured_ms
+                if measured and measured.generation is not None
+                else None,
+                "generation": measured.generation if measured is not None else None,
+                "opening": measured.gripper if measured is not None else None,
+            },
+        )
+        if not proof.get("file_sha256"):
+            reason = "evidence_write_failed"
+        accepted = reason == "confirmed_open"
+        self._sub_note(
+            "subtask_release_check",
+            {
+                "episode_id": ctx.episode_id,
+                "accepted": accepted,
+                "reason": reason,
+                **proof,
+            },
+        )
+        if accepted:
+            self._release_poses[(self.sub.round_id, task.pick)] = candidate
 
     def _assist_loop(self, session):
         """Keys until the operator hands back or aborts: ``("handback", record)`` or
@@ -3242,6 +3425,12 @@ class Orchestrator:
             if self.robot.latch_state() or self.robot.health()["state"] == "red":
                 raise ga.AssistFault("robot_latched", str(self.robot.latch_state()))
             key = self.gate.assist_key(session.view())
+            release_alignment = (
+                getattr(self.gate, "release_alignment", None)
+                if self.config.subtask_grasp_assist.grasp_source == "auto"
+                and key in ("z-", "close")
+                else None
+            )
             if key == "stop" or self._assist_stop_seen():
                 # A stop registered while the key was awaited (a page or API stop
                 # the terminal cannot see) ends the takeover before anything moves.
@@ -3257,7 +3446,7 @@ class Orchestrator:
                 if proposal.kind == "handback":
                     record = session.finalize_handback(proposal)
                     return "handback", (proposal, record)
-                result = session.execute(proposal)
+                result = session.execute(proposal, release_alignment=release_alignment)
             except ga.AssistStopped:
                 return "abort", "operator_stop"
             except ga.AssistHeld as exc:
@@ -3305,26 +3494,40 @@ class Orchestrator:
             return False
         return True
 
-    def _assist_close_gate(self) -> None:
+    def _assist_close_gate(self, *, required=False) -> None:
         """After a hand-back that did not lead to the first reset episode: the gate
         is closed again and the arm held, so nothing moves on the reopened gate."""
         self.fence.revoke()
-        with contextlib.suppress(Exception):
-            self.assist.port.begin()
-        with contextlib.suppress(Exception):
-            self.robot.hold()
+        with contextlib.nullcontext() if required else contextlib.suppress(Exception):
+            try:
+                self.assist.port.begin()
+                snapshot = getattr(self.robot, "admission_snapshot", None)
+                if required and callable(snapshot) and snapshot().closed is not True:
+                    raise OrchestratorHalted("grasp assist recovery gate is still open")
+            finally:
+                self.robot.hold()
 
     def _assist_aborted(self) -> bool:
         """The journal holds a takeover that ended in a person or a lock (an abort, a
         stop or a failed start after the hand-back, a fault, a restart): its gate was
         left closed and nothing in the subtask flow reopens it, so this run cannot
         go on."""
-        return any(
-            e.record == "committed"
-            and e.from_state == "GRASP_ASSIST"
-            and e.to_state in ("WAIT_HUMAN", "FAULT_LOCKED")
-            for e in self.journal.events
-        )
+        pending = set()
+        for event in self.journal.events:
+            if (
+                event.record == "committed"
+                and event.from_state == "GRASP_ASSIST"
+                and event.to_state in ("WAIT_HUMAN", "FAULT_LOCKED")
+            ):
+                return True
+            if event.note is not None:
+                # Both notes name the same episode and epoch. A crash or unknown
+                # delivery cannot substitute for the first action's acknowledgement.
+                if event.note.code == "grasp_assist_first_reset_pending":
+                    pending.add(event.note.detail)
+                elif event.note.code == "grasp_assist_first_reset_sent":
+                    pending.discard(event.note.detail)
+        return bool(pending)
 
     def _assist_abort(self, why: str, session) -> None:
         """Hold where the arm stands, no home, and wait for a person."""
@@ -3344,7 +3547,7 @@ class Orchestrator:
         # _sub_wait holds (again) and moves to WAIT_HUMAN: no home command.
         self._sub_wait("grasp_assist_aborted")
 
-    def _assist_handback(self, session, found) -> bool:
+    def _assist_handback(self, session, found, episode_id: str) -> bool | AutoHandback:
         """The operator's hand-back: the old policy chunk is cleared, the gate
         reopens (the closed interval the takeover left), a note says what was
         proven, and the caller's ``_start`` takes policy_epoch + 1 with a fresh
@@ -3373,12 +3576,14 @@ class Orchestrator:
             "chunk_cleared": True,
             "policy_epoch_next": self.policy_epoch + 1,
         }
+
+        handback = None
         try:
             if self.config.subtask_grasp_assist.grasp_source == "auto":
                 validated = False
 
                 def before_reopen():
-                    nonlocal record, validated
+                    nonlocal record, validated, handback
                     # end() holds first, which can itself block on I/O. Do not
                     # reuse readings from before that hold or sleep/quiesce,
                     # or consume the lift's verification a second time.
@@ -3390,6 +3595,16 @@ class Orchestrator:
                         "policy_epoch_next": self.policy_epoch + 1,
                     }
                     validated = self._assist_handback_guard(session)
+                    if validated:
+                        handback = AutoHandback(
+                            session,
+                            proposal,
+                            episode_id,
+                            record["policy_epoch_next"],
+                            record["fact_captured_ms"],
+                            record.get("robot_state_since_ns"),
+                        )
+                        handback.require_fresh()
                     return validated
 
                 self.fence.revoke()
@@ -3444,12 +3659,18 @@ class Orchestrator:
             if not self._assist_handback_guard(session, close_on_interrupt=True):
                 self._assist_close_gate()
                 return False
+            if handback is not None:
+                handback.require_fresh()
+        except ga.AssistRefused as exc:
+            self._assist_close_gate()
+            self._assist_abort(exc.code, session)
+            return False
         except Exception as exc:  # noqa: BLE001 - withdraw the reopened admission first
             self._assist_close_gate()
             self._assist_fault(exc, session)
             return False
         self._assist_report("handback", record)
-        return True
+        return handback or True
 
     def _subtask_policy(self, role: str, task) -> tuple:
         """``(policy role, prompt)`` of this subtask's episode. The forward loop
@@ -3659,6 +3880,8 @@ class Orchestrator:
         value = self._check_subtask(ctx, early=early)
         if self.state == "FAULT_LOCKED":
             return
+        if early is None or value is True:
+            self._finish_release_attempt(ctx, value)
         operator = self._operator()
         if operator is not None:
             # R8: a stop during the check wins: home, then the stop waits there.
@@ -3743,6 +3966,10 @@ class Orchestrator:
         """The forward loop ended (all done, or the operator's s/f/d): home
         (R11), the round counts (a ``d`` is replaced), the reverse loop next."""
         sub = self.sub
+        if outcome != "done":
+            # Operator verdicts bypass the individual subtask checks.
+            self._release_poses.clear()
+            self._pending_release = None
         replaced = outcome == "discard" and self.discarded_forward < self.discard_limit
         if not self._home_after_subtask(ctx, st.R_FORWARD_DONE):
             return
@@ -3852,7 +4079,7 @@ class Orchestrator:
             self._close_episode()
             self.ctx = None
             return
-        if reason in sm.HOLD_TO_HUMAN:
+        if reason in sm.HOLD_TO_HUMAN or ctx.first_reset_pending:
             # No VLM check on frozen frames (or after a refused action) and no
             # home: a person first.
             self._close_reverse_window()
@@ -3861,7 +4088,10 @@ class Orchestrator:
             # The arm was not homed and a person may move it: the next resume
             # verifies the start pose first (see ``_restore_home_wait``).
             self._check_start_pose = True
-            self._tx("WAIT_HUMAN", reason, ctx=ctx, result=result)
+            # Keep the actual policy/camera stop in the episode result. The
+            # transition's action_refused reason leaves the arm holding in place.
+            wait_reason = reason if reason in sm.HOLD_TO_HUMAN else sm.ACTION_REFUSED
+            self._tx("WAIT_HUMAN", wait_reason, ctx=ctx, result=result)
             self._close_episode()
             self.ctx = None
             return
@@ -4184,6 +4414,7 @@ class Orchestrator:
         prompt: str | None = None,
         subtask=None,
         policy_role: str = "forward",
+        handback: AutoHandback | None = None,
     ) -> None:
         number = self.numbers[role] + 1
         self.numbers[role] = number
@@ -4192,6 +4423,12 @@ class Orchestrator:
             role, f"{self.config.run_id}.{role}.{number:04d}", number, self.policy_epoch
         )
         self.ctx = ctx
+        if handback is not None:
+            ctx.first_reset_pending = True
+            self._sub_note(
+                "grasp_assist_first_reset_pending",
+                {"episode_id": ctx.episode_id, "policy_epoch": ctx.policy_epoch},
+            )
         if role == "reset" and self.sub is not None and self.intervention is None:
             with self._stop_lock:
                 self._reverse_window = {
@@ -4233,6 +4470,24 @@ class Orchestrator:
                     is not True
                 ):
                     raise InterventionUnproven("initial policy admission unproven")
+            if handback is not None:
+                # The hand-back display, subtask note and transaction prepare
+                # can all block before acquisition.
+                if handback.session.port.stopped():
+                    problem["handback"] = "operator_stop"
+                    return "no", "none", "operator_stop"
+                try:
+                    if not callable(getattr(self.robot, "first_reset_step", None)):
+                        raise ga.AssistRefused("handback_guard_unavailable")
+                    if (ctx.episode_id, ctx.policy_epoch) != (
+                        handback.episode_id,
+                        handback.policy_epoch,
+                    ):
+                        raise ga.AssistRefused("handback_episode_mismatch")
+                    handback.require_fresh()
+                except ga.AssistRefused as exc:
+                    problem["handback"] = exc.code
+                    return "no", "none", exc.code
             if prompt is None:
                 handle = self.policy.acquire(role, policy_epoch=ctx.policy_epoch)
             else:
@@ -4277,7 +4532,9 @@ class Orchestrator:
             if self.state == "GRASP_ASSIST":
                 # The hand-back opened the gate; this episode will not start.
                 self._assist_close_gate()
-            if problem.get("what") == "recorder":
+            if "handback" in problem:
+                self._assist_abort(problem["handback"], handback.session)
+            elif problem.get("what") == "recorder":
                 self._fault("recorder_failed")
             elif problem.get("what") == "policy_fault":
                 self._fault("policy_error")
@@ -4304,7 +4561,7 @@ class Orchestrator:
                     + (max_steps + 10) * self.config.control_period_ns * 4,
                 )
             )
-        self._drive(ctx)
+        self._drive(ctx, handback=handback)
 
     def _preceding(self) -> dict:
         """What put the scene back since the previous forward episode
@@ -5118,7 +5375,7 @@ class Orchestrator:
             self._note("intervention_unproven", str(exc))
             self._intervention_stop(ctx, exc)
 
-    def _drive(self, ctx: Episode) -> None:
+    def _drive(self, ctx: Episode, *, handback: AutoHandback | None = None) -> None:
         if self.intervention is not None:
             self._drive_intervention(ctx)
             return
@@ -5180,7 +5437,6 @@ class Orchestrator:
                 self._note(camera_meta.REASON, f"step {step}: {exc}")
                 stop_reason = camera_meta.REASON
                 break
-            self._watch_release(ctx, obs)
             stale = seq_watch.update(obs.get("image_meta"))
             if stale is not None and not seq_repeat:
                 self._note(camera_meta.SEQ_REPEAT, f"step {step}: {stale}")
@@ -5308,7 +5564,14 @@ class Orchestrator:
                     stop_reason, ctx.stop_authority = "operator_stop", self._operator()
                     break
             action = buffer.pop(0)
-            result = self.robot.step(action, token=ctx.token)
+            if handback is None:
+                result = self.robot.step(action, token=ctx.token)
+            else:
+                # The first policy chunk and the adapter's pending gripper reply may
+                # both block. The adapter checks retention at its physical send boundary.
+                result = self.robot.first_reset_step(
+                    action, token=ctx.token, holding_guard=handback.holding_guard()
+                )
             self._result_notes(result)
             if result.executed == "unknown":
                 self._note("motion_unacknowledged", f"step {step}: {result.detail}")
@@ -5319,6 +5582,14 @@ class Orchestrator:
                 if self.robot.latch_state():
                     self._fault("safety_stop", guard=True)
                     return
+                if handback is not None:
+                    # The first reset action was withheld. Keep holding through
+                    # quiesce and the zero-step recorder abort; never home here.
+                    ctx.stop_authority = self._operator()
+                    stop_reason = (
+                        "operator_stop" if ctx.stop_authority else sm.ACTION_REFUSED
+                    )
+                    break
                 # The action guard refused this step before anything was sent
                 # (RELAXED[2026-11-17], was: latched, FAULT_LOCKED): the episode
                 # ends, the arm is held and NOT homed (a home's first step opens
@@ -5334,6 +5605,13 @@ class Orchestrator:
                     else "policy_error"
                 )
                 break
+            if handback is not None:
+                self._sub_note(
+                    "grasp_assist_first_reset_sent",
+                    {"episode_id": ctx.episode_id, "policy_epoch": ctx.policy_epoch},
+                )
+                ctx.first_reset_pending = False
+                handback = None
             ctx.steps_done += 1
             try:
                 self.recorder.commit(ctx.rollout, result)
@@ -5341,6 +5619,7 @@ class Orchestrator:
                 self._note("recorder_error", str(exc))
                 self._fault("recorder_failed")
                 return
+            self._watch_release(ctx, obs, fresh=not seq_repeat)
             next_index += 1
             self.clock.advance(cfg.control_period_ns)
         else:
@@ -5349,6 +5628,8 @@ class Orchestrator:
                 if ctx.role == "forward"
                 else "reset_horizon_exhausted"
             )
+        if handback is not None:
+            self._assist_close_gate()
         for request_id, ticket in tickets.items():
             self.verifier.cancel(ticket, "episode_ended")
             arbiter.withdraw(request_id)

@@ -13,7 +13,10 @@ import os
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from itertools import count
+from numbers import Real
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -148,6 +151,346 @@ def _small_workspace_clamp(expected, fixed, notes) -> bool:
 
 class AdmissionRefused(ValueError):
     """A pose/gripper POST was refused locally because admission is closed."""
+
+
+@dataclass(frozen=True)
+class AssistReleaseGuard:
+    """Placement reference and time budget for one historical re-grasp command."""
+
+    x: float
+    y: float
+    yaw: float
+    xy_tolerance_m: float
+    yaw_tolerance_rad: float
+    max_age_ms: int
+    stopped: Callable[[], bool] | None = None
+    hold_z_m: float | None = None
+    hold_quat: tuple[float, float, float, float] | None = None
+
+    def __post_init__(self):
+        if (
+            not all(
+                type(v) in (int, float) and math.isfinite(v)
+                for v in (
+                    self.x,
+                    self.y,
+                    self.yaw,
+                    self.xy_tolerance_m,
+                    self.yaw_tolerance_rad,
+                )
+            )
+            or self.xy_tolerance_m <= 0
+            or self.yaw_tolerance_rad <= 0
+            or type(self.max_age_ms) is not int
+            or self.max_age_ms < 1
+            or (self.stopped is not None and not callable(self.stopped))
+            or (
+                self.hold_z_m is not None
+                and (
+                    type(self.hold_z_m) not in (int, float)
+                    or not math.isfinite(self.hold_z_m)
+                )
+            )
+        ):
+            raise ValueError("invalid release alignment guard")
+        if self.hold_quat is not None and not (
+            isinstance(self.hold_quat, tuple)
+            and len(self.hold_quat) == 4
+            and all(
+                type(v) in (int, float) and math.isfinite(v) for v in self.hold_quat
+            )
+            and math.isclose(math.hypot(*self.hold_quat), 1.0, abs_tol=1e-6)
+        ):
+            raise ValueError("invalid measured hold quaternion")
+
+    def mismatch(self, x, y, yaw, *, z=None):
+        if abs(_wrapped(yaw - self.yaw)) > self.yaw_tolerance_rad:
+            return "release_yaw_not_reached"
+        if max(abs(x - self.x), abs(y - self.y)) > self.xy_tolerance_m:
+            return "release_pose_not_reached"
+        if self.hold_z_m is not None and (
+            z is None or abs(z - self.hold_z_m) > self.xy_tolerance_m
+        ):
+            return "release_height_not_reached"
+        return None
+
+    def server_mismatch(self, pose):
+        # getstate and /pose both use x,y,z,qx,qy,qz,qw (the scalar last).
+        if not (
+            isinstance(pose, (list, tuple))
+            and len(pose) == 7
+            and all(
+                isinstance(v, (float, int))
+                and not isinstance(v, bool)
+                and math.isfinite(v)
+                for v in pose
+            )
+        ):
+            return "release_pose_unproven"
+        x, y, z, qx, qy, qz, qw = pose
+        norm2 = qx * qx + qy * qy + qz * qz + qw * qw
+        if not 0.99**2 < norm2 < 1.01**2:
+            return "release_pose_unproven"
+        if self.hold_quat is not None:
+            from .grasp_assist import quat_angle
+
+            unit = tuple(v / math.sqrt(norm2) for v in (qx, qy, qz, qw))
+            if quat_angle(self.hold_quat, unit) > self.yaw_tolerance_rad:
+                return "release_hold_orientation_changed"
+        yaw = math.atan2(2 * (qw * qz + qx * qy), norm2 - 2 * (qy * qy + qz * qz))
+        return self.mismatch(x, y, yaw, z=z)
+
+
+class _ReleaseRefused(ValueError):
+    """A placement or timing check failed locally before the next POST."""
+
+
+def _fresh_state_since_ns(reply, began_ns, now_ns, max_age_ms):
+    """Conservative host-clock bound for the returned robot state, including read latency."""
+    if (
+        not isinstance(reply, dict)
+        or reply.get("state_fresh") is not True
+        or reply.get("ok", True) is not True
+    ):
+        return None
+    # Older servers have no age field; a provided age must fit the same budget.
+    age = reply.get("state_age_sec", 0)
+    if type(age) not in (int, float) or not 0 <= age <= max_age_ms / 1000:
+        return None
+    since = began_ns - math.ceil(age * 1_000_000_000)
+    if now_ns < began_ns or now_ns - since > max_age_ms * 1_000_000:
+        return None
+    return since
+
+
+@dataclass
+class _ReleaseDispatch:
+    guard: AssistReleaseGuard
+    began_ns: int
+    thread: int
+    own_reads: int = 0
+    own_pose: tuple | None = None
+    own_state_since_ns: int | None = None
+    problem: str | None = None
+    posted: bool = False
+    evidence_lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def record_state(self, reply, read_from_ns, now_ns):
+        pose = reply.get("pose") if isinstance(reply, dict) else None
+        since = _fresh_state_since_ns(
+            reply, read_from_ns, now_ns, self.guard.max_age_ms
+        )
+        if threading.get_ident() == self.thread and read_from_ns >= self.began_ns:
+            self.own_reads += 1
+            self.own_pose = tuple(pose) if isinstance(pose, (tuple, list)) else None
+            self.own_state_since_ns = since
+        problem = self.guard.server_mismatch(pose)
+        if since is None:
+            problem = "release_pose_unproven"
+        if problem:
+            with self.evidence_lock:
+                if self.problem is None:
+                    self.problem = problem
+
+    def check(self, robot):
+        if robot.stopped() or (self.guard.stopped is not None and self.guard.stopped()):
+            raise _ReleaseRefused("operator_stop")
+        self.check_time(robot.clock.now())
+        self.check_evidence()
+
+    def check_time(self, now):
+        if not 0 <= now - self.began_ns <= self.guard.max_age_ms * 1_000_000:
+            raise _ReleaseRefused("release_alignment_stale")
+        if (
+            self.own_state_since_ns is not None
+            and now - self.own_state_since_ns > self.guard.max_age_ms * 1_000_000
+        ):
+            raise _ReleaseRefused("release_alignment_stale")
+
+    def check_evidence(self, *, admitting_post=False):
+        # Read-only observers can report a contrary measurement during any
+        # blocking operation. Order its publication against the send decision.
+        with self.evidence_lock:
+            if self.problem:
+                raise _ReleaseRefused(self.problem)
+            if admitting_post:
+                self.posted = True
+
+    def refresh(self, robot):
+        self.check(robot)
+        before = self.own_reads
+        # This calls only the read branch of fenced_post (no camera or motion).
+        robot.env._post("getstate")
+        self.check(robot)
+        if self.own_reads == before:
+            raise _ReleaseRefused("release_pose_unproven")
+
+    def check_euler(self, pose, *, setpoint=False):
+        try:
+            values = tuple(float(v) for v in pose)
+        except (TypeError, ValueError, OverflowError):
+            values = ()
+        if len(values) != 7 or not all(math.isfinite(v) for v in values):
+            raise _ReleaseRefused(
+                "release_setpoint_mismatch" if setpoint else "release_pose_unproven"
+            )
+        problem = self.guard.mismatch(values[0], values[1], values[5], z=values[2])
+        if problem:
+            raise _ReleaseRefused("release_setpoint_mismatch" if setpoint else problem)
+        if not setpoint:
+            # The takeover already defines the agreement test for a server TCP
+            # quaternion and the client's Euler angles. Keep this dependency on
+            # the assist-only path; ordinary robot construction does not need it.
+            from .grasp_assist import AssistFault, pose_of
+
+            try:
+                pose_of(
+                    {"pose": values, "state_fresh": True, "server_pose": self.own_pose}
+                )
+            except AssistFault:
+                raise _ReleaseRefused("release_pose_unproven") from None
+
+
+@dataclass(frozen=True)
+class AssistHoldingGuard:
+    """Original close/lift evidence for the first effective reset-policy action."""
+
+    baseline_opening: float
+    minimum_z_m: float
+    opening_tolerance: float
+    opening_min: float
+    opening_max: float
+    max_age_ms: int
+    stopped: Callable[[], bool] | None = None
+
+    def __post_init__(self):
+        values = (
+            self.baseline_opening,
+            self.minimum_z_m,
+            self.opening_tolerance,
+            self.opening_min,
+            self.opening_max,
+        )
+        if not (
+            all(type(v) in (float, int) and math.isfinite(v) for v in values)
+            and 0 < self.opening_min <= self.baseline_opening <= self.opening_max < 1
+            and self.opening_min < self.opening_max
+            and self.minimum_z_m > 0
+            and 0 < self.opening_tolerance <= 0.1
+            and type(self.max_age_ms) is int
+            and 1 <= self.max_age_ms <= 250
+            and (self.stopped is None or callable(self.stopped))
+        ):
+            raise ValueError("invalid first-reset holding guard")
+
+    def mismatch(self, opening, z_m, gripper_command):
+        if not all(
+            type(v) in (int, float) and math.isfinite(v)
+            for v in (opening, z_m, gripper_command)
+        ):
+            return "handback_measurement_unproven"
+        if gripper_command != 0:
+            return "handback_state_mismatch"
+        if not self.opening_min <= opening <= self.opening_max or (
+            abs(opening - self.baseline_opening) > self.opening_tolerance
+        ):
+            return "handback_opening_mismatch"
+        if z_m < self.minimum_z_m:
+            return "handback_lift_lost"
+        return None
+
+
+@dataclass
+class _FirstResetDispatch:
+    guard: AssistHoldingGuard
+    token: object
+    owner: int
+    sample: tuple | None = None
+    problem: str | None = None
+    admitted: bool = False
+    reading: bool = False
+    evidence_lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def record_state(self, reply, began, now_ns):
+        if self.admitted:
+            return
+        since = _fresh_state_since_ns(reply, began, now_ns, self.guard.max_age_ms)
+        pose = reply.get("pose") if isinstance(reply, dict) else None
+        problem = "handback_measurement_unproven"
+        if (
+            isinstance(pose, (tuple, list))
+            and len(pose) == 7
+            and all(type(v) in (int, float) and math.isfinite(v) for v in pose)
+            and 0.99**2 < sum(q * q for q in pose[3:]) < 1.01**2
+            and since is not None
+            and type(reply.get("gripper_pos")) in (int, float)
+        ):
+            opening = clip_gripper_reading(reply["gripper_pos"])
+            # The command channel comes from the policy client. Here the raw
+            # reply can already contradict its measured height or aperture.
+            problem = self.guard.mismatch(opening, pose[2], 0.0)
+            if problem is None and self.reading and threading.get_ident() == self.owner:
+                if self.sample is None:
+                    self.sample = (since, tuple(pose), opening)
+                else:
+                    problem = "handback_measurement_unproven"
+        if problem:
+            with self.evidence_lock:
+                self.problem = self.problem or problem
+
+    def observe(self, robot):
+        if self.reading:
+            raise _ReleaseRefused("handback_measurement_unproven")
+        self.reading = True
+        self.sample = None
+        try:
+            raw = robot.env.get_observation()
+            if self.problem or self.sample is None:
+                raise _ReleaseRefused(self.problem or "handback_measurement_unproven")
+            _, server, opening = self.sample
+            state = raw["robot_state"]
+            from .grasp_assist import pose_of
+
+            pose = pose_of(
+                {
+                    "pose": state["cartesian_position"],
+                    "server_pose": server,
+                    "robot_state": state,
+                    "state_fresh": True,
+                }
+            )
+            # Only accept the command channel that belongs to this measured
+            # observation. Read the raw command to avoid clipping it to zero.
+            command = state["cartesian_position"][6]
+            if not isinstance(command, Real) or isinstance(command, bool):
+                raise _ReleaseRefused("handback_measurement_unproven")
+            mismatch = self.guard.mismatch(opening, server[2], float(command))
+            if mismatch:
+                raise _ReleaseRefused(mismatch)
+            if pose.opening != opening:
+                raise _ReleaseRefused("handback_measurement_unproven")
+            self.check_time(robot.clock.now())
+            return raw
+        except _ReleaseRefused:
+            raise
+        except Exception as exc:
+            raise _ReleaseRefused("handback_measurement_unproven") from exc
+        finally:
+            self.reading = False
+
+    def check_time(self, now):
+        if (
+            self.sample is None
+            or not 0 <= now - self.sample[0] <= self.guard.max_age_ms * 1_000_000
+        ):
+            raise _ReleaseRefused("handback_measurement_unproven")
+
+    def admit(self, route):
+        with self.evidence_lock:
+            if self.problem:
+                raise _ReleaseRefused(self.problem)
+            if route != "clearerr":
+                self.admitted = True
 
 
 class ActionGuardRefused(ValueError):
@@ -404,6 +747,8 @@ class Robot:
         self._motion = None
         self._http_acks = []
         self._state_generation = 0
+        self._state_generations = count(1)
+        self._grasp_feedback = threading.local()
         self._gripper_measurement = None
         self._server_pose = None  # the server's own pose of the latest getstate
         # Admission gate (opt-in): open by default, so legacy behaviour is
@@ -432,10 +777,13 @@ class Robot:
         self._assist_thread = None
         self._assist_active = False
         self._assist_marker = None
+        self._release_dispatch = None
+        self._first_reset_dispatch = None
         self._assist_counts = {"pose": 0, "gripper": 0, "rejected": 0}
         original_post = env._post
 
         def fenced_post(route, payload=None):
+            release = None
             family = ADMISSION_FAMILY.get(route)
             if family is not None:
                 with self._admission_lock:
@@ -453,7 +801,9 @@ class Robot:
                         # Only the four assist routes, only while the window's own
                         # send path holds the key's assist token.
                         if route in ASSIST_ROUTES and self._assist_motion_current():
-                            self._assist_counts[family] += 1
+                            release = self._release_dispatch
+                            if release is None:
+                                self._assist_counts[family] += 1
                         else:
                             self._assist_counts["rejected"] += 1
                             raise AdmissionRefused(
@@ -475,10 +825,38 @@ class Robot:
                 "move_gripper",
                 "clearerr",
             ):
+                if release is not None and self.stopped():
+                    raise _ReleaseRefused("operator_stop")
                 if self._motion is None or self.stopped() or self.latch_state():
                     raise ValueError("motion HTTP route has no authority")
                 token, kind = self._motion
                 self.fence.check(token, kind, self.clock.now())
+                holding = self._first_reset_dispatch
+                if holding is not None:
+                    if (
+                        kind != "policy_steps"
+                        or token != holding.token
+                        or threading.get_ident() != holding.owner
+                    ):
+                        raise AdmissionRefused("handback_guard_outside_policy_step")
+                    if not holding.admitted:
+                        holding.observe(self)
+                        self._admit_guarded_post(holding, token, kind, route, family)
+                if release is not None:
+                    try:
+                        if route == "pose" and release.guard.server_mismatch(
+                            payload.get("arr") if isinstance(payload, dict) else None
+                        ):
+                            raise _ReleaseRefused("release_setpoint_mismatch")
+                        # The client's clearerr, pose and gripper writes each
+                        # wait for replies. Sample again after the previous
+                        # reply, before admitting this particular write.
+                        release.refresh(self)
+                        self._admit_guarded_post(release, token, kind, route, family)
+                    except _ReleaseRefused:
+                        with self._admission_lock:
+                            self._assist_counts["rejected"] += 1
+                        raise
                 # Not under the admission lock: a concurrent step() can only make the
                 # count lag or make a home look as if it had sent (the safe side).
                 self._motion_posts += 1  # the command may now reach the server
@@ -492,9 +870,18 @@ class Robot:
             read_from = self.clock.now() if route == "getstate" else None
             response = original_post(route, payload)
             if route == "getstate":
-                self._state_generation += 1
-                self._gripper_measurement = None
-                self._server_pose = None
+                read_through = self.clock.now()
+                holding = self._first_reset_dispatch
+                if holding is not None:
+                    holding.record_state(response, read_from, read_through)
+                dispatch = self._release_dispatch
+                if dispatch is not None:
+                    # Retain contradictory feedback even if a later read returns
+                    # to the target before the client's next pose/gripper POST.
+                    dispatch.record_state(response, read_from, read_through)
+                generation = next(self._state_generations)
+                self._state_generation = generation
+                proof = server = None
                 pose7 = response.get("pose") if isinstance(response, dict) else None
                 if (
                     isinstance(pose7, (list, tuple))
@@ -502,8 +889,8 @@ class Robot:
                     and all(type(v) in (float, int) and math.isfinite(v) for v in pose7)
                 ):
                     # [x, y, z, qx, qy, qz, qw]: the quaternion is (x, y, z, w).
-                    self._server_pose = {
-                        "generation": self._state_generation,
+                    server = {
+                        "generation": generation,
                         "value": [float(v) for v in pose7],
                     }
                 value = (
@@ -512,15 +899,31 @@ class Robot:
                 if type(value) in (float, int):
                     value = clip_gripper_reading(value)  # None when invalid
                 if value is not None:
-                    self._gripper_measurement = {
+                    proof = {
                         "route": "getstate",
                         "field": "gripper_pos",
-                        "generation": self._state_generation,
+                        "generation": generation,
                         "read_from_ns": read_from,
-                        "read_through_ns": self.clock.now(),
+                        "read_through_ns": read_through,
                         "clock_domain": self.clock.domain,
                         "value": value,
                     }
+                self._gripper_measurement, self._server_pose = proof, server
+                capture = getattr(self._grasp_feedback, "capture", None)
+                if capture is not None:
+                    limit, reads = capture
+                    since = _fresh_state_since_ns(
+                        response, read_from, read_through, limit
+                    )
+                    if since is None or type(response.get("gripper_pos")) not in (
+                        int,
+                        float,
+                    ):
+                        proof = None
+                    reported_age = (
+                        isinstance(response, dict) and "state_age_sec" in response
+                    )
+                    reads.append((proof, server, since, reported_age))
             if route in (
                 "clearerr",
                 "pose",
@@ -557,6 +960,60 @@ class Robot:
             return response
 
         env._post = fenced_post
+
+    def _admit_guarded_post(self, dispatch, token, kind, route, family):
+        release = isinstance(dispatch, _ReleaseDispatch)
+        reason = (
+            "release_guard_outside_assist_command"
+            if release
+            else "handback_guard_outside_policy_step"
+        )
+        while True:
+            with self._admission_lock:
+                generation = self._admission_generation
+                if release:
+                    valid = (
+                        self._admission_mode == GATE_ASSIST_ONLY
+                        and self._release_dispatch is dispatch
+                        and self._assist_motion_current()
+                    )
+                else:
+                    valid = (
+                        self._admission_mode == GATE_OPEN
+                        and self._first_reset_dispatch is dispatch
+                    )
+                if not valid:
+                    raise _ReleaseRefused(reason)
+            # The run's stop registry may synchronously inspect gate status.
+            # Never call it under admission. If acquiring admission would wait
+            # after this probe, take another snapshot and poll stop again.
+            stopped = dispatch.guard.stopped
+            if self.stopped() or (stopped is not None and stopped()):
+                raise _ReleaseRefused("operator_stop")
+            if self._admission_lock.acquire(blocking=False):
+                break
+        try:
+            if self._admission_generation != generation or self._motion != (
+                token,
+                kind,
+            ):
+                raise _ReleaseRefused(reason)
+            now = self.clock.now()
+            dispatch.check_time(now)
+            if self.stop_event.is_set():
+                raise _ReleaseRefused("operator_stop")
+            if self.latch_state():
+                raise _ReleaseRefused(
+                    "release_guard_fault_locked" if release else "handback_fault_locked"
+                )
+            self.fence.check(token, kind, now)
+            if release:
+                dispatch.check_evidence(admitting_post=True)
+                self._assist_counts[family] += 1
+            else:
+                dispatch.admit(route)
+        finally:
+            self._admission_lock.release()
 
     def admission_snapshot(self):
         with self._admission_lock:
@@ -822,6 +1279,53 @@ class Robot:
             found["server_pose"] = list(server["value"])
         return found
 
+    def observe_grasp_feedback(self, observe=None, *, max_age_ms=250):
+        """Attach only this call's own explicitly fresh device pose and aperture."""
+        from .grasp_assist import AssistFault, pose_of
+        from .holding import MAX_AGE_MS
+
+        if type(max_age_ms) is not int or not 1 <= max_age_ms <= MAX_AGE_MS:
+            raise ValueError("invalid grasp feedback age limit")
+        if getattr(self._grasp_feedback, "capture", None) is not None:
+            raise ValueError("nested grasp-feedback observation")
+        reads = []
+        self._grasp_feedback.capture = (max_age_ms, reads)
+        try:
+            found = dict((observe or self.observe)())
+        finally:
+            del self._grasp_feedback.capture
+        # The ordinary observation's global cache can reflect a different thread.
+        # Use the returned client pose and command with this getstate receipt only.
+        found.pop("server_pose", None)
+        found.pop("robot_state_since_ns", None)
+        found["gripper_measurement"] = None
+        proof, server, since, reported_age = (
+            reads[0] if len(reads) == 1 else (None, None, None, False)
+        )
+        if (
+            proof is not None
+            and server is not None
+            and found.get("state_fresh") is True
+            and since is not None
+            and 0 <= self.clock.now() - since <= max_age_ms * 1_000_000
+        ):
+            found["server_pose"] = server["value"]
+            try:
+                pose = pose_of(found)
+            except AssistFault:
+                pass
+            else:
+                if pose.opening == proof["value"] and all(
+                    abs(a - b) <= 1e-5 for a, b in zip(pose.xyz, server["value"][:3])
+                ):
+                    found["gripper_measurement"] = proof
+                    if reported_age:
+                        found["robot_state_since_ns"] = since
+                    return found
+        found.pop("server_pose", None)
+        found["state_fresh"] = False
+        return found
+
     def recent_frames(self, view, n):
         """Up to ``n`` most recent frames of one view (oldest first) as
         ``{"seq", "t_capture_ns", "t_arrival_ns", "image"}``; empty when this
@@ -853,14 +1357,33 @@ class Robot:
         self.stop_event.set()
         self.hold()
 
-    def _send(self, action, token, kind, gated=False):
+    def _send(self, action, token, kind, gated=False, *, release=None, holding=None):
         self._require_admission(token, kind, gated)
         self.fence.check(token, kind, self.clock.now())
+        if release is not None:
+            release.check(self)
         if self.stopped() or self.latch_state() or self.health()["state"] != "ok":
             raise ValueError("motion is stopped or fault locked")
         self._confirm_gripper()
-        state = self.env.get_observation()["robot_state"]
+        if release is not None:
+            release.check(self)
+            own_reads = release.own_reads
+        raw = (
+            holding.observe(self) if holding is not None else self.env.get_observation()
+        )
+        if release is not None:
+            release.check(self)
+            if (
+                release.own_reads == own_reads
+                or not isinstance(raw, dict)
+                or not isinstance(raw.get("robot_state"), dict)
+                or "cartesian_position" not in raw["robot_state"]
+            ):
+                raise _ReleaseRefused("release_pose_unproven")
+        state = raw["robot_state"]
         current = state["cartesian_position"]
+        if release is not None:
+            release.check_euler(current)
         before = state["gripper_position"]
         original = [float(x) for x in action]
         fixed, notes = self.client._clamp_action(action, current, self.args)
@@ -973,6 +1496,9 @@ class Robot:
                 )
             )
         self.fence.check(token, kind, self.clock.now())
+        if release is not None:
+            release.check_euler(fixed, setpoint=True)
+            release.check(self)
         if self.stopped():
             raise ValueError("operator stop")
         self.held = False
@@ -986,6 +1512,10 @@ class Robot:
             result = self.env.step(fixed)
         finally:
             self._motion = None
+        if release is not None:
+            # A completed client step may contain a trailing measurement, or
+            # a final acknowledgement during which the arm moved again.
+            release.refresh(self)
         if not isinstance(result, dict) or any(
             name not in result
             for name in ("clearerr_response", "pose_response", "gripper_response")
@@ -1019,6 +1549,11 @@ class Robot:
             or reply_status(gripper["command"], gripper.get("response")) == "bad"
         ):
             raise RuntimeError("guarded step nested gripper acknowledgement is unknown")
+        if release is not None:
+            release.check(self)
+            if self.latch_state():
+                raise _ReleaseRefused("release_guard_fault_locked")
+            self.fence.check(token, kind, self.clock.now())
         self._sending = False
         self.steps += 1
         if self._grip_queued is not None:
@@ -1125,23 +1660,62 @@ class Robot:
         return tuple(self._step_notes[before:])
 
     def step(self, action, *, token):
+        if self._first_reset_dispatch is not None:
+            return StepResult("no", "handback_guard_command_in_progress", self.steps)
+        return self._policy_step(action, token)
+
+    def first_reset_step(self, action, *, token, holding_guard):
+        """Check the original grasp up to the first pose or gripper write."""
+        with self._admission_lock:
+            if (
+                not isinstance(holding_guard, AssistHoldingGuard)
+                or self._first_reset_dispatch is not None
+                or self._admission_mode != GATE_OPEN
+                or self._motion is not None
+                or self._sending
+            ):
+                return StepResult("no", "handback_guard_unavailable", self.steps)
+            holding = _FirstResetDispatch(holding_guard, token, threading.get_ident())
+            self._first_reset_dispatch = holding
+        try:
+            return self._policy_step(action, token, holding=holding)
+        finally:
+            with self._admission_lock:
+                self._first_reset_dispatch = None
+
+    def _policy_step(self, action, token, *, holding=None):
         self._sending = False
         self._step_notes = []
         try:
-            self._send(action, token, "policy_steps")
+            if holding is None:
+                self._send(action, token, "policy_steps")
+            else:
+                self._send(action, token, "policy_steps", holding=holding)
+                if not holding.admitted:
+                    raise _ReleaseRefused("handback_guard_unavailable")
+        except _ReleaseRefused as exc:
+            self._sending = False
+            self.hold()
+            return StepResult("no", str(exc), self.steps, tuple(self._step_notes))
         except ActionGuardRefused as exc:
             # Nothing was sent: no lock. The orchestrator ends the episode with
             # policy_error (home, then a person) and the notes carry the detail.
             return StepResult("no", str(exc), self.steps, tuple(self._step_notes))
         except AdmissionRefused as exc:
-            if not self._sending:  # refused before any HTTP: nothing to latch
+            if holding is not None:
+                self.hold()
+            if not (self._sending if holding is None else holding.admitted):
                 return StepResult("no", str(exc), self.steps)
             self.latched = str(exc)
             return StepResult("unknown", str(exc), self.steps)
         except Exception as exc:  # noqa: BLE001 - hardware failure must lock motion
             self.latched = str(exc)
+            if holding is not None:
+                self.hold()
             return StepResult(
-                "unknown" if self._sending else "no",
+                "unknown"
+                if (self._sending if holding is None else holding.admitted)
+                else "no",
                 str(exc),
                 self.steps,
                 tuple(self._step_notes),
@@ -1280,7 +1854,9 @@ class Robot:
             refusal = self._enter_assist_only(token, marker)
             if refusal is not None:
                 raise AdmissionRefused("assist-only entry refused: " + refusal)
-            yield lambda action: self._assist_step(action, token)
+            yield lambda action, *, release_guard=None: self._assist_step(
+                action, token, release_guard=release_guard
+            )
         finally:
             # Only the call that opened the window closes it: a refused or nested
             # call holds no marker.
@@ -1359,32 +1935,65 @@ class Robot:
         if interrupt is not None:
             raise interrupt
 
-    def _assist_step(self, action, token):
+    def _assist_step(self, action, token, *, release_guard=None):
         """One pose (and gripper) command of an assist window. Like ``step``: a
         refusal before any HTTP latches nothing; anything after the first POST
         locks motion and is reported ``unknown``."""
+        release = None
+        if self._release_dispatch is not None:
+            return StepResult("no", "release_guard_command_in_progress", self.steps)
+        if release_guard is not None:
+            with self._admission_lock:
+                if (
+                    not isinstance(release_guard, AssistReleaseGuard)
+                    or self._admission_mode != GATE_ASSIST_ONLY
+                    or self._assist_gate_token != token
+                    or self._assist_thread != threading.get_ident()
+                    or self._release_dispatch is not None
+                ):
+                    return StepResult(
+                        "no", "release_guard_outside_assist_command", self.steps
+                    )
+                release = _ReleaseDispatch(
+                    release_guard, self.clock.now(), threading.get_ident()
+                )
+                self._release_dispatch = release
         self._sending = False
         self._step_notes = []
         try:
-            self._send(action, token, "assist", True)
-        except AdmissionRefused as exc:
-            if not self._sending:
+            if release is None:
+                self._send(action, token, "assist", True)
+            else:
+                self._send(action, token, "assist", True, release=release)
+        except _ReleaseRefused as exc:
+            self._sending = False
+            self.hold()
+            if release.posted:
+                self.latched = str(exc)
+                return StepResult("unknown", str(exc), self.steps)
+            return StepResult("no", str(exc), self.steps)
+        except (AdmissionRefused, MotionRefused) as exc:
+            posted = self._sending if release is None else release.posted
+            if not posted:
                 return StepResult("no", str(exc), self.steps)
-            self.latched = str(exc)
-            return StepResult("unknown", str(exc), self.steps)
-        except MotionRefused as exc:
-            if not self._sending:
-                return StepResult("no", str(exc), self.steps)
+            if release is not None:
+                self.hold()
             self.latched = str(exc)
             return StepResult("unknown", str(exc), self.steps)
         except Exception as exc:  # noqa: BLE001 - hardware failure must lock motion
             self.latched = str(exc)
+            posted = self._sending if release is None else release.posted
+            if release is not None and posted:
+                self.hold()
             return StepResult(
-                "unknown" if self._sending else "no",
+                "unknown" if posted else "no",
                 str(exc),
                 self.steps,
                 tuple(self._step_notes),
             )
+        finally:
+            if release is not None:
+                self._release_dispatch = None
         return StepResult("yes", "guarded_step", self.steps, tuple(self._step_notes))
 
     def _run_home(self, token, *, gated):

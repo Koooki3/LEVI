@@ -122,6 +122,7 @@ Preserve the light and dark themes, keyboard access and responsive layouts when 
 
 ## Built-in conversion and service
 
+- Reverse grasp in `levi/automatic/`: `orchestrator.py` selects a forward release position, `auto_grasp.py` checks alignment, `fr3_assist.py` carries the target to the send checks in `fr3_bridge.py`, and `grasp_assist.py` verifies measured holding during the lift. See [Automatic pipeline](AUTOMATIC_PIPELINE.md).
 - `levi/conversion/`: modular conversion. `registry.py` lists input formats (`inputs/`: `robot_capture`, `image_sequence`, `lerobot`) and export targets (`outputs/`: `lerobot_v21`, `recap_value`); `pipeline.py` is the single-pass converter (parent plans from CSVs, spawn pool does one decode + one encode per camera, or a lossless remux in `retime` mode), `report.py` the inspection/compatibility models the Workbench renders. `raw.py`/`media.py`/`dataset.py` are the tested primitives. Timestamps are always `frame_index / fps`. See docs/CONVERSION.md and docs/RECAP.md.
 - `levi/annotations/sidecar.py`: object annotations. Parquet stores the mask flat (`rle_size`/`rle_counts`); `read_annotations`/`read_episode` return the `mask_rle` shape that `ObjectAnnotation` and the viewer both expect. Do not convert at a call site — that duplication is what once left the overlay with no mask.
 - `levi/views.py`: browsing views of raw captures; `levi/annotations/carryover.py` moves annotations into conversions by `source_demo`; `levi/annotations/outcomes.py` stores human success/failure labels.

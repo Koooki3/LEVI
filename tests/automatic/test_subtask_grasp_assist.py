@@ -10,8 +10,10 @@ from subtask_rig import FORWARD, REVERSE, build, committed, notes, sub_config
 from test_subtask_reset_role import ENTRIES, SwitchPolicy
 
 from levi.automatic import grasp_assist as ga
+from levi.automatic import holding
 from levi.automatic import state_machine as sm
 from levi.automatic import subtask_loop as st
+from levi.automatic.fr3_bridge import StepResult
 from levi.automatic.orchestrator import ConfigError
 
 BAND = "pink plate|0.15|0.4"  # the first reverse subtask picks the pink plate
@@ -48,6 +50,31 @@ def share_gate(r, rig):
     says open), so the gate is tested end to end, not on two robots."""
 
     class Shared(type(r.robot)):
+        def first_reset_step(self, action, *, token, holding_guard):
+            # The fake policy robot records sends. The attached FR3 fake owns
+            # the tool height, gripper command and proven aperture of the grasp.
+            command = None
+
+            def observe():
+                nonlocal command
+                observation = rig.port.observe()
+                command = observation["pose"][6]
+                return observation
+
+            began = rig.clock.now()
+            sample = holding.ObservationReader(observe, rig.clock).read()
+            if holding_guard.stopped():
+                return StepResult("no", "operator_stop")
+            if (
+                not sample.proven
+                or rig.clock.now() - began > holding_guard.max_age_ms * 1_000_000
+            ):
+                return StepResult("no", "handback_measurement_unproven")
+            reason = holding_guard.mismatch(sample.gripper, sample.z_m, command)
+            if reason is not None:
+                return StepResult("no", reason)
+            return self.step(action, token=token)
+
         @property
         def admission(self):
             return "open" if rig.robot.admission_snapshot().mode == "open" else "closed"

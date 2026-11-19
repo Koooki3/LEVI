@@ -188,6 +188,7 @@ def drive(r, gate, *, limit=300, words=OBJECT, enter=None):
     gate.assist_report("enter", {**s.view(), "episode": "e", **(enter or {})})
     for _ in range(limit):
         key = gate.assist_key(s.view())
+        alignment = gate.release_alignment if key in ("z-", "close") else None
         if key == "stop":
             return ("stop", None), s
         try:
@@ -197,7 +198,7 @@ def drive(r, gate, *, limit=300, words=OBJECT, enter=None):
                 return ("abort", last_why(gate)), s
             if proposal.kind == "handback":
                 return ("handback", s.finalize_handback(proposal)), s
-            result = s.execute(proposal)
+            result = s.execute(proposal, release_alignment=alignment)
         except ga.AssistRefused as exc:
             gate.assist_report(
                 "refused", {"key": key, "code": exc.code, "detail": exc.detail}
@@ -1957,6 +1958,167 @@ def test_a_malformed_release_pose_aborts_before_anything_moves():
     assert pose_posts(r) == before
 
 
+def test_release_yaw_budget_exhaustion_aborts_before_translation_or_descent():
+    r = rig()
+    gate = gate_for(r, config=ag.AutoGraspConfig(max_yaw_keys=1))
+    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r, drz=0.8)})
+    assert outcome == ("abort", "release_yaw_not_reached")
+    assert keys_of(gate) == ["r+", "abort"]
+
+
+def test_release_waits_for_the_tool_angle_even_after_the_last_setpoint_was_accepted():
+    # The whole 0.09 rad turn fits the move controller's follow tolerance.
+    # A key therefore succeeds even when the tool never actually turns.
+    r = rig(config_kw={"yaw_step_rad": 0.09})
+    r.env.stuck_yaw = True
+    gate = gate_for(r, config=ag.AutoGraspConfig(max_yaw_keys=1))
+    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r, drz=0.09)})
+    assert outcome == ("abort", "release_yaw_not_reached")
+    assert keys_of(gate) == ["r+", "abort"]
+    accepted = next(x for x in gate.records if x["kind"] == "outcome")
+    assert (
+        accepted["ok"]
+        and gate.records[-1]["t_ns"] - accepted["t_ns"] >= ga.SETTLE_S * 1e9
+    )
+
+
+def test_release_accepts_alignment_measured_after_the_last_allowed_keys(monkeypatch):
+    r = rig(obj_xy=(START[0] + 0.02, START[1]))
+    gate = gate_for(r, config=ag.AutoGraspConfig(max_yaw_keys=1))
+    monkeypatch.setattr(ag, "MAX_RELEASE_KEYS", 1)
+    target = release_at(r, drz=r.cfg.yaw_step_rad)
+    (kind, _), _ = drive(r, gate, enter={"release_pose": target})
+    assert kind == "handback" and keys_of(gate)[:2] == ["r+", "x+"]
+    assert not r.cam.calls
+
+
+def test_release_requiring_a_disabled_yaw_uses_the_camera_without_turning():
+    r = rig(config_kw={"yaw_enabled": False})
+    gate = gate_for(r)
+    (kind, _), _ = drive(r, gate, enter={"release_pose": release_at(r, drz=0.8)})
+    assert kind == "handback" and r.cam.calls
+    assert {"r+", "r-"}.isdisjoint(keys_of(gate))
+    skipped = [x for x in gate.records if x["kind"] == "release_skipped"]
+    assert skipped[0]["why"] == "refused_release_yaw_disabled"
+
+
+@pytest.mark.parametrize(
+    "drift,reason",
+    [("yaw", "release_yaw_not_reached"), ("x", "release_pose_not_reached")],
+)
+def test_release_drift_before_descent_does_not_close(drift, reason):
+    r = rig(obj_xy=START[:2])
+    gate = gate_for(r)
+    approach = gate._go_to_release
+
+    def drifting(release):
+        target = yield from approach(release)
+        if drift == "yaw":
+            rx, ry, rz = ga.quat_to_euler(r.env._quat_now())
+            r.env.target_quat = ga.euler_to_quat(rx, ry, rz + 0.4)
+        else:
+            r.env.from_xyz[0] += 0.03
+        return target
+
+    gate._go_to_release = drifting
+    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r)})
+    assert outcome == ("abort", reason)
+    assert keys_of(gate) == ["abort"]
+
+
+@pytest.mark.parametrize(
+    "key,delay",
+    [("z-", "decision"), ("close", "proposal"), ("z-", "drift_then_return")],
+)
+def test_orchestrator_refuses_release_key_when_alignment_changes_while_reporting(
+    tmp_path, monkeypatch, key, delay
+):
+    r, rig_, _, _, gate, _ = auto_run(tmp_path)
+    original_log = gate._log
+    original_report = gate.assist_report
+    xyz = rig_.env._xyz
+    sends = []
+
+    def shift():
+        if not sends:
+            sends.append(len(rig_.env.pose_targets))
+            monkeypatch.setattr(rig_.env, "_xyz", lambda: [xyz()[0] + 0.04, *xyz()[1:]])
+
+    def log(kind, **fields):
+        original_log(kind, **fields)
+        if (
+            delay in ("decision", "drift_then_return")
+            and kind == "decision"
+            and fields.get("key") == key
+        ):
+            shift()
+
+    def report(kind, data):
+        if kind == "enter":
+            pose = rig_.port.observe()["pose"]
+            data = {**data, "release_pose": {"xyz": pose[:3], "euler": pose[3:6]}}
+        original_report(kind, data)
+        if delay == "proposal" and kind == "proposal" and data["key"] == key:
+            shift()
+        if delay == "drift_then_return" and kind == "proposal" and data["key"] == key:
+            monkeypatch.setattr(rig_.env, "_xyz", xyz)
+
+    monkeypatch.setattr(gate, "_log", log)
+    monkeypatch.setattr(gate, "assist_report", report)
+    r.orch.run()
+    why = (
+        "release_setpoint_mismatch"
+        if delay == "drift_then_return"
+        else "release_pose_not_reached"
+    )
+    assert last_why(gate) == f"refused_{why}"
+    assert sends == [len(rig_.env.pose_targets)]
+    assert not routes(rig_, "close_gripper") and "handback" not in keys_of(gate)
+
+
+def test_release_descent_holds_if_the_tool_drifts_between_its_substeps(monkeypatch):
+    r = rig(obj_xy=START[:2])
+    gate = gate_for(r)
+    pose_step = r.port.pose_step
+    sent = []
+
+    def drift_after_first(xyz, euler, command, *, release_guard=None):
+        sent.append(xyz)
+        result = pose_step(xyz, euler, command, release_guard=release_guard)
+        r.env.from_xyz[0] += 0.04
+        r.env.target_xyz[0] += 0.04
+        return result
+
+    monkeypatch.setattr(r.port, "pose_step", drift_after_first)
+    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r)})
+    assert outcome == ("abort", "release_pose_not_reached")
+    assert len(sent) == 1
+    assert (
+        len(r.env.pose_targets) == 2
+    )  # the first requested substep and a measured hold
+    assert r.env.pose_targets[-1][0] == pytest.approx(START[0] + 0.04)
+    assert "close" not in keys_of(gate) and r.fence.current is None
+
+
+def test_release_close_rechecks_alignment_before_resending_a_dropped_command(
+    monkeypatch,
+):
+    r = rig(obj_xy=START[:2])
+    gate = gate_for(r)
+    attempts = []
+
+    def drop_and_shift(command, xyz, euler, *, release_guard=None):
+        assert release_guard is not None
+        attempts.append(command)
+        r.env.short_x = -0.04
+        return {}  # no acknowledgement in state[6], so the session will retry
+
+    monkeypatch.setattr(r.port, "gripper_step", drop_and_shift)
+    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r)})
+    assert outcome == ("abort", "refused_release_pose_not_reached")
+    assert attempts == [0.0] and not routes(r, "close_gripper")
+
+
 def test_a_release_pose_beyond_the_takeovers_limits_is_skipped_for_the_camera():
     # The release yaw is past the takeover's total turn: refused at the first key,
     # before anything moved; the camera grasps an object that needs no turn.
@@ -1983,11 +2145,57 @@ def test_the_lift_is_judged_once_the_tool_rose_not_when_the_move_returned(
     r = rig(
         max_steps=200,
         env_kw={"tau": 1.0},
-        config_kw={"follow_error_m": 0.015, "auto_max_retries": 0},
+        config_kw={"follow_error_m": 0.015, "auto_max_retries": 2},
     )
     gate = gate_for(r)
     # Over the release pose: no camera calibration, which a slow arm would fail first.
     (kind, _), _ = drive(r, gate, enter={"release_pose": release_at(r)})
     assert kind == expected, gate.records[-4:]
     if expected == "abort":
-        assert last_why(gate) == "grasp_failed"
+        assert last_why(gate) == "lift_unverified"
+        assert "open" not in keys_of(gate) and "handback" not in keys_of(gate)
+
+
+@pytest.mark.parametrize("second_axis", ["x", "z", "roll", "pitch"])
+def test_recovery_hold_does_not_pull_back_to_an_outdated_pose(monkeypatch, second_axis):
+    r = rig(obj_xy=START[:2])
+    gate = gate_for(r)
+    send_step, send_hold = r.port.pose_step, r.port.hold_step
+    attempted, after = [], []
+
+    def first_substep(xyz, euler, command, *, release_guard=None):
+        result = send_step(xyz, euler, command, release_guard=release_guard)
+        # Now the wrist is off the release position. Next descent step should stop.
+        r.env.from_xyz[0] += 0.04
+        r.env.target_xyz[0] += 0.04
+        return result
+
+    def hold_after_late_drift(xyz, euler, command, *, release_guard=None):
+        attempted.append(tuple(xyz))
+        assert release_guard is not None
+        confirm = r.robot._confirm_gripper
+
+        def drift_during_confirmation():
+            confirm()
+            if second_axis in ("x", "z"):
+                axis = 0 if second_axis == "x" else 2
+                r.env.from_xyz[axis] += 0.04
+                r.env.target_xyz[axis] += 0.04
+            else:
+                euler = list(ga.quat_to_euler(r.env._quat_now()))
+                euler[0 if second_axis == "roll" else 1] += 0.2
+                moved = ga.euler_to_quat(*euler)
+                r.env.from_quat, r.env.target_quat = list(moved), list(moved)
+            after.append(len(r.env.posts))
+            monkeypatch.setattr(r.robot, "_confirm_gripper", confirm)
+
+        monkeypatch.setattr(r.robot, "_confirm_gripper", drift_during_confirmation)
+        return send_hold(xyz, euler, command, release_guard=release_guard)
+
+    monkeypatch.setattr(r.port, "pose_step", first_substep)
+    monkeypatch.setattr(r.port, "hold_step", hold_after_late_drift)
+    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r)})
+    assert outcome == ("abort", "release_pose_not_reached")
+    assert len(attempted) == len(after) == 1
+    assert not [p for p in r.env.posts[after[0] :] if p[0] != "getstate"]
+    assert r.robot.admission_snapshot().mode == "closed"
