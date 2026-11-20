@@ -172,6 +172,20 @@ POLL_S = 0.06  # between two readings (holding.DEFAULT_MIN_INTERVAL_MS is 30 ms)
 CLOSE_WAIT_S = 6.0  # most a settled series after a close or open is waited for
 # Most the lift's readings are awaited for the tool to finish rising (2026-11-19).
 LIFT_SETTLE_S = 2.0
+# The release heading is reached by whole yaw keys, so the commanded heading may be
+# up to half a key off it; the measured tool then lags or overshoots that by its
+# tracking error. 2026-11-20 r04: commanded 0.125 rad off, measured 0.136 rad, refused.
+RELEASE_YAW_TRACK_SLACK_RAD = 0.05
+
+
+def release_yaw_tolerance(config: "GraspAssistConfig") -> float:
+    """How far the measured heading may be from the release heading: half a yaw key
+    (whole keys) plus the tool's tracking slack. One value for the auto grasp's
+    check, the session's alignment and the bridge's guard, so none refuses what
+    another accepted."""
+    return config.yaw_step_rad / 2 + RELEASE_YAW_TRACK_SLACK_RAD
+
+
 # Orientation of the server pose and of the euler the client reports must agree.
 POSE_AGREE_M = 1e-3
 POSE_AGREE_RAD = 1e-3
@@ -693,7 +707,9 @@ class ReleaseAlignment:
             raise ValueError("release alignment needs finite position and yaw")
 
     def mismatch(self, xyz: tuple, yaw: float, config: GraspAssistConfig) -> str | None:
-        if abs(math.remainder(self.yaw - yaw, 2 * math.pi)) > config.yaw_step_rad / 2:
+        if abs(math.remainder(self.yaw - yaw, 2 * math.pi)) > release_yaw_tolerance(
+            config
+        ):
             return "release_yaw_not_reached"
         if max(abs(self.x - xyz[0]), abs(self.y - xyz[1])) > config.step_m / 2:
             return "release_pose_not_reached"
@@ -1118,7 +1134,7 @@ class AssistSession:
             y=target.y,
             yaw=target.yaw,
             xy_tolerance_m=self.config.step_m / 2,
-            yaw_tolerance_rad=self.config.yaw_step_rad / 2,
+            yaw_tolerance_rad=release_yaw_tolerance(self.config),
             max_age_ms=self.band.max_age_ms,
             stopped=self.port.stopped,
         )

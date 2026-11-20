@@ -59,6 +59,9 @@ CENTER_TOL_PX = 25.0
 # Most keys spent going back over the release pose (x and y; 30 keys of 3 cm is
 # 0.9 m, more than the takeover's travel limit allows).
 MAX_RELEASE_KEYS = 30
+# The release pose was not reached: the camera search takes over instead of
+# ending the takeover (2026-11-20).
+RELEASE_FALLBACK_REASONS = ("release_yaw_not_reached", "release_pose_not_reached")
 # RELAXED[2026-11-19] (user: "要充分自动化，安全限制要大幅放松"; was: 10.0; the 11-19 replay measured 5-13 degrees of axis error)
 YAW_TOL_DEG = 15.0
 # A frame older than this when it is read is not used (the wrist camera is on USB 2.1
@@ -479,6 +482,7 @@ class AutoGraspGate:
         self._decision_frame_ns: int | None = None
         self.release_alignment: ga.ReleaseAlignment | None = None
         self._xyz: tuple = (0.0, 0.0, 0.0)
+        self._abort_why: str | None = None
 
     def __getattr__(self, name):
         # Only reached for what this class does not define: the terminal's methods.
@@ -494,6 +498,7 @@ class AutoGraspGate:
         a refusal) and passed on to the terminal's display."""
         if kind == "enter":
             self._gen, self._outcome, self._moved_ns = None, None, None
+            self._abort_why = None
             self.release_alignment = None
             self._view = dict(data)
             self._log("enter", object=data.get("object"), xyz=data.get("xyz"))
@@ -587,11 +592,17 @@ class AutoGraspGate:
 
     # ------------------------------------------------------------------------ the plan
 
+    def abort_reason(self) -> str | None:
+        """Why the plan gave up, when its last key was ``abort``; None when the
+        abort was typed or registered by a person."""
+        return self._abort_why
+
     def _run(self):
         try:
             yield from self._plan()
         except Abort as stop:
             self._decision(stop.reason, **stop.detail)
+            self._abort_why = stop.reason
             yield "abort"
 
     def _act(
@@ -644,10 +655,14 @@ class AutoGraspGate:
             try:
                 target = yield from self._go_to_release(release)
             except Abort as refused:
-                if not refused.reason.startswith("refused_"):
+                if not (
+                    refused.reason.startswith("refused_")
+                    or refused.reason in RELEASE_FALLBACK_REASONS
+                ):
                     raise
-                # A limit of the takeover (travel, yaw, workspace) said no: the
-                # camera search below starts from here.
+                # A limit of the takeover (travel, yaw, workspace) said no, or the
+                # tool did not settle over the release pose: the camera search
+                # below starts from here (2026-11-20 r04 aborted the takeover).
                 self._log("release_skipped", why=refused.reason)
             else:
                 yield from self._descend(z_grasp, release=target)
@@ -759,7 +774,10 @@ class AutoGraspGate:
             pose = ga.pose_of(self.port.observe())
             yaw_error = math.remainder(target_rz - pose.euler[2], 2 * math.pi)
             now = self.port.clock.now()
-            if abs(yaw_error) <= self.assist.yaw_step_rad / 2 and now <= deadline:
+            if (
+                abs(yaw_error) <= ga.release_yaw_tolerance(self.assist)
+                and now <= deadline
+            ):
                 break
             if now >= deadline:
                 raise Abort("release_yaw_not_reached", error_rad=round(yaw_error, 3))

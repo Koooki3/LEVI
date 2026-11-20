@@ -3439,7 +3439,15 @@ class Orchestrator:
                 proposal = session.propose(key)
                 self._assist_report("proposal", proposal.describe())
                 if proposal.kind == "abort":
-                    return "abort", "operator_abort"
+                    # The automatic gate names its own reason (2026-11-20: the
+                    # terminal said operator_abort for release_yaw_not_reached).
+                    reason = getattr(self.gate, "abort_reason", None)
+                    why = reason() if callable(reason) else None
+                    return "abort", (
+                        f"auto:{why}"
+                        if isinstance(why, str) and why
+                        else "operator_abort"
+                    )
                 if self._assist_stop_seen():
                     # And again right before it is carried out.
                     return "abort", "operator_stop"

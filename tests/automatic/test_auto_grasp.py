@@ -1958,28 +1958,38 @@ def test_a_malformed_release_pose_aborts_before_anything_moves():
     assert pose_posts(r) == before
 
 
-def test_release_yaw_budget_exhaustion_aborts_before_translation_or_descent():
+def test_release_yaw_budget_exhaustion_falls_back_to_the_camera_without_descending():
+    # 2026-11-20 r04: the takeover ended here; the camera search now takes over.
     r = rig()
     gate = gate_for(r, config=ag.AutoGraspConfig(max_yaw_keys=1))
-    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r, drz=0.8)})
-    assert outcome == ("abort", "release_yaw_not_reached")
-    assert keys_of(gate) == ["r+", "abort"]
+    drive(r, gate, enter={"release_pose": release_at(r, drz=0.8)})
+    keys = keys_of(gate)
+    assert keys[0] == "r+"
+    skipped = [x for x in gate.records if x["kind"] == "release_skipped"]
+    assert skipped and skipped[0]["why"] == "release_yaw_not_reached"
+    first_skip = gate.records.index(skipped[0])
+    before = [
+        x.get("key") for x in gate.records[:first_skip] if x["kind"] == "decision"
+    ]
+    assert not {"x+", "x-", "y+", "y-", "z-", "close"} & set(before)
+    assert r.cam.calls
 
 
 def test_release_waits_for_the_tool_angle_even_after_the_last_setpoint_was_accepted():
-    # The whole 0.09 rad turn fits the move controller's follow tolerance.
+    # The whole 0.11 rad turn fits the move controller's follow tolerance (0.12 rad);
+    # a tool stuck 0.11 rad off is past the release tolerance (0.055 + 0.05 rad).
     # A key therefore succeeds even when the tool never actually turns.
-    r = rig(config_kw={"yaw_step_rad": 0.09})
+    r = rig(config_kw={"yaw_step_rad": 0.11})
     r.env.stuck_yaw = True
     gate = gate_for(r, config=ag.AutoGraspConfig(max_yaw_keys=1))
-    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r, drz=0.09)})
-    assert outcome == ("abort", "release_yaw_not_reached")
-    assert keys_of(gate) == ["r+", "abort"]
+    drive(r, gate, enter={"release_pose": release_at(r, drz=0.11)})
+    assert keys_of(gate)[0] == "r+"
     accepted = next(x for x in gate.records if x["kind"] == "outcome")
-    assert (
-        accepted["ok"]
-        and gate.records[-1]["t_ns"] - accepted["t_ns"] >= ga.SETTLE_S * 1e9
-    )
+    skipped = next(x for x in gate.records if x["kind"] == "release_skipped")
+    # It waited the whole settle time for the tool, then gave the camera the job
+    # (nothing descended or closed over the release pose).
+    assert skipped["why"] == "release_yaw_not_reached"
+    assert accepted["ok"] and skipped["t_ns"] - accepted["t_ns"] >= ga.SETTLE_S * 1e9
 
 
 def test_release_accepts_alignment_measured_after_the_last_allowed_keys(monkeypatch):
@@ -2199,3 +2209,28 @@ def test_recovery_hold_does_not_pull_back_to_an_outdated_pose(monkeypatch, secon
     assert len(attempted) == len(after) == 1
     assert not [p for p in r.env.posts[after[0] :] if p[0] != "getstate"]
     assert r.robot.admission_snapshot().mode == "closed"
+
+
+# --- 2026-11-20 r04: a heading 4.5 keys away settles 0.011 rad past the half key ---------
+
+
+def test_one_release_yaw_tolerance_for_the_check_the_alignment_and_the_guard():
+    cfg = assist_cfg(yaw_step_rad=0.25)
+    tol = ga.release_yaw_tolerance(cfg)
+    assert tol == pytest.approx(0.125 + ga.RELEASE_YAW_TRACK_SLACK_RAD)
+    target = ga.ReleaseAlignment(0.4, 0.0, 0.5)
+    # r04: commanded 0.125 rad off (4.5 keys), measured 0.136 rad: now aligned.
+    assert target.mismatch((0.4, 0.0, 0.1), 0.5 - 0.136, cfg) is None
+    assert target.mismatch((0.4, 0.0, 0.1), 0.5 - (tol + 0.01), cfg) == (
+        "release_yaw_not_reached"
+    )
+
+
+def test_the_gate_names_its_own_abort_reason_and_a_typed_abort_has_none():
+    r = rig()
+    gate = gate_for(r)
+    drive(r, gate, enter={"release_pose": {"xyz": [0.4]}})
+    assert gate.abort_reason() == "release_pose_invalid"
+    s = session(r, object_words=OBJECT)
+    gate.assist_report("enter", {**s.view(), "episode": "e2"})
+    assert gate.abort_reason() is None
