@@ -1836,7 +1836,7 @@ def test_without_the_first_close_cap_the_command_is_the_one_it_always_was(tmp_pa
         assert form.chunk_accel_first_close_cap is None
         preview = rendered(tmp_path, body)
         assert not any(t.startswith("--phase-first-close-cap") for t in preview.argv)
-        assert "first_close_cap" not in preview.note
+        assert "first_close_cap" not in form.note
         assert "first_close_cap" not in preview.control["chunk_accel"]
         assert not any(
             "first_close_cap" in w.get("params", {}) for w in preview.warnings
@@ -1857,9 +1857,14 @@ def test_a_first_close_cap_is_one_flag_after_the_alpha(tmp_path, value):
     assert f"first_close_cap={cap}" in form.note
     warning = {w["code"]: w for w in preview.warnings}["chunk_accel_v3"]
     assert warning["params"]["first_close_cap"] == cap
-    # the rest of the command is the one without the field
+    # the rest of the command is the one without the field, but for the note that names it
     plain = rendered(tmp_path, v3()).argv
-    assert [t for t in preview.argv if t != f"--phase-first-close-cap={cap}"] == plain
+    rest = [
+        t.replace(f" first_close_cap={cap}", "")
+        for t in preview.argv
+        if t != f"--phase-first-close-cap={cap}"
+    ]
+    assert rest == plain
 
 
 def test_a_first_close_cap_is_recorded_in_the_note_only_when_set(tmp_path):
