@@ -2016,7 +2016,9 @@ def test_release_requiring_a_disabled_yaw_uses_the_camera_without_turning():
     "drift,reason",
     [("yaw", "release_yaw_not_reached"), ("x", "release_pose_not_reached")],
 )
-def test_release_drift_before_descent_does_not_close(drift, reason):
+def test_release_drift_before_descent_is_waited_out_or_handed_to_the_camera(
+    drift, reason
+):
     r = rig(obj_xy=START[:2])
     gate = gate_for(r)
     approach = gate._go_to_release
@@ -2027,13 +2029,35 @@ def test_release_drift_before_descent_does_not_close(drift, reason):
             rx, ry, rz = ga.quat_to_euler(r.env._quat_now())
             r.env.target_quat = ga.euler_to_quat(rx, ry, rz + 0.4)
         else:
-            r.env.from_xyz[0] += 0.03
+            # Thrown 3 cm sideways, converging back over the arm's time constant
+            # (the r05 arm returned keys 13 mm short and kept converging).
+            here = list(r.env._xyz())
+            r.env.target_xyz = here
+            r.env.from_xyz = [here[0] + 0.03, *here[1:]]
+            r.env.cmd_ns = r.clock.now()
         return target
 
     gate._go_to_release = drifting
-    outcome, _ = drive(r, gate, enter={"release_pose": release_at(r)})
-    assert outcome == ("abort", reason)
-    assert keys_of(gate) == ["abort"]
+    (kind, _), _ = drive(r, gate, enter={"release_pose": release_at(r)})
+    keys = keys_of(gate)
+    if drift == "x":
+        # 2026-11-20 r05: a sideways error that converges back is waited out; the
+        # grasp happens over the release pose, without the camera.
+        assert kind == "handback" and not r.cam.calls
+        assert not [x for x in gate.records if x["kind"] == "release_skipped"]
+        assert keys[0] == "z-" and "close" in keys
+    else:
+        # A heading that does not come back: nothing descends or closes over the
+        # release pose; the camera search takes over.
+        skipped = [x for x in gate.records if x["kind"] == "release_skipped"]
+        assert skipped and skipped[0]["why"] == reason
+        assert skipped[0]["stage"] == "descent"
+        first_skip = gate.records.index(skipped[0])
+        before = [
+            x.get("key") for x in gate.records[:first_skip] if x["kind"] == "decision"
+        ]
+        assert not {"z-", "close"} & set(before)
+        assert r.cam.calls
 
 
 @pytest.mark.parametrize(

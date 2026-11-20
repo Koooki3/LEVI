@@ -665,14 +665,32 @@ class AutoGraspGate:
                 # below starts from here (2026-11-20 r04 aborted the takeover).
                 self._log("release_skipped", why=refused.reason)
             else:
-                yield from self._descend(z_grasp, release=target)
-                yield from self._close_lift_handback(z_grasp, release=target)
-                retries += 1
-                if retries > self.assist.auto_max_retries:
-                    raise Abort("grasp_failed", retries=retries - 1)
-                yield from self._act(
-                    "open", "grasp_did_not_hold", retry=retries, at="release_pose"
-                )
+                closed = True
+                try:
+                    yield from self._descend(z_grasp, release=target)
+                    yield from self._close_lift_handback(z_grasp, release=target)
+                except Abort as refused:
+                    # Only the gate's own settled check falls back. A refusal of
+                    # the session or the bridge (a dropped or unconfirmed command,
+                    # a drift while a key was reported) still ends the takeover.
+                    if refused.reason != "release_not_settled":
+                        raise
+                    # The tool did not settle over the release pose while going
+                    # down (2026-11-20 r05): nothing was closed; back up and let
+                    # the camera search take over.
+                    self._log(
+                        "release_skipped",
+                        why=refused.detail.get("mismatch", refused.reason),
+                        stage="descent",
+                    )
+                    closed = False
+                if closed:
+                    retries += 1
+                    if retries > self.assist.auto_max_retries:
+                        raise Abort("grasp_failed", retries=retries - 1)
+                    yield from self._act(
+                        "open", "grasp_did_not_hold", retry=retries, at="release_pose"
+                    )
             yield from self._rise(start_z)
         while True:
             start_z = self._pose_xyz()[2]
@@ -948,16 +966,38 @@ class AutoGraspGate:
         # Never more than ``DESCENT_TOL_M`` below the registered height (the keys are
         # whole steps, so the tool may stop up to a step above it).
         while True:
-            pose = ga.pose_of(self.port.observe())
             if release is not None:
-                problem = release.mismatch(pose.xyz, pose.euler[2], self.assist)
+                # A key counts as done within the follow error (15 mm in the 11-19
+                # template), so the tool may still be converging sideways when it
+                # returns: judge the release pose once it settled (2026-11-20 r05,
+                # a 13 mm median at the key's return aborted the descent).
+                problem = yield from self._settle_on_release(release)
                 if problem:
-                    raise Abort(problem)
+                    raise Abort("release_not_settled", mismatch=problem)
+            pose = ga.pose_of(self.port.observe())
             if pose.xyz[2] - self.step_m < z_grasp - DESCENT_TOL_M:
                 return
             yield from self._act(
                 "z-", "descend_to_grasp_height", z_grasp=z_grasp, release=release
             )
+
+    def _settle_on_release(self, release: ga.ReleaseAlignment):
+        """None once the measured tool is within the release tolerances, else the
+        mismatch still there after ``SETTLE_S``. Polls; sends nothing (a stop or a
+        typed abort is honoured while waiting)."""
+        deadline = self.port.clock.now() + int(ga.SETTLE_S * 1e9)
+        while True:
+            interrupted = self._interrupted()
+            if interrupted is not None:
+                self._decision("interrupted")
+                yield interrupted
+                raise Abort("interrupted")
+            pose = ga.pose_of(self.port.observe())
+            problem = release.mismatch(pose.xyz, pose.euler[2], self.assist)
+            now = self.port.clock.now()
+            if problem is None or now >= deadline:
+                return problem
+            self.port.clock.advance(min(deadline - now, int(ga.POLL_S * 1e9)))
 
     def _rise(self, z_start: float):
         while self._pose_xyz()[2] + self.step_m / 2 < z_start:
