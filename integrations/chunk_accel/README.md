@@ -25,6 +25,10 @@ python lab/chunk_accel/run_collect_phase.py --phase-mode {plain|rtc|vlash} --pha
     plain: --open-loop-horizon N      rtc: --rtc --rtc-execute-horizon N      vlash: --vlash-overlap-steps K
 ```
 
+For the RTC first-grasp experiment, B uses `--phase-lambda-max 3`. C adds `--phase-first-close-cap 2`. Each episode starts with the lower cap. The first observed open-to-closed transition of the **issued gripper command** unlocks the normal cap for the rest of that episode, including retries. In C each tick records `stage_lambda_max`, `first_close_tick` (zero-based, initially null) and the engine advance `lam`. The gripper gate, settle time and tracking limits can reduce the advance further. For execution metrics, pair each tick with the following `sent` record (`sent.k = tick.k + 1`) and count zero advance when the client rejects the command.
+
+RTC 首抓实验中，B 只设 `--phase-lambda-max 3`，C 额外加 `--phase-first-close-cap 2`。每条从低上限开始，反馈首次显示已发夹爪命令从开变闭后，才允许用全程上限。中途重抓保持该上限。查看 C 的逐拍日志可核对当拍允许的上限 `stage_lambda_max`、首次切换拍 `first_close_tick` 和引擎推进量 `lam`。按 `sent.k = tick.k + 1` 对齐下发记录，遇到 `sent.rejected=true` 时，该拍的执行推进量记零。夹爪是否抓住物体需另行判定。
+
 It refuses to start on: `--control-hz` other than 10, step-by-step, an unbinarized gripper, lambda outside [1, 3] (the page offers 2.0 / 2.5 / 3.0), alpha not 0.005 or 0.01 (it must match `set_clip.py --show`), a mode that disagrees with `--rtc`, client files that fail the source check, a loaded client module that is not the file that was checked, and a VLASH run on a `lab/vlash/runtime.py` other than the reviewed bytes (plain and RTC only record that difference). `RELAXED[2026-11-01] E11`: unlike `run_collect_accel.py` it accepts RTC and VLASH.
 
 Recorded (design section 8):

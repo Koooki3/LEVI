@@ -88,6 +88,8 @@ class Args(collector.Args):
     # the controller's setpoint filter: must match `set_clip.py --show` (0.005 or 0.01)
     phase_alpha: float = 0.005
     vlash_overlap_steps: int = 2
+    # Optional rows/tick limit until the robot reports its first open-to-closed issued command.
+    phase_first_close_cap: float | None = None
     inference_mode: str = dataclasses.field(default="plain", init=False)
 
 
@@ -140,6 +142,8 @@ def validate(args) -> "phase.PhaseParams":
     ):
         raise ValueError("--vlash-overlap-steps must be an integer of at least 1")
     params = phase.PhaseParams.for_page(float(lam), float(alpha))
+    if args.phase_first_close_cap is not None:
+        params = dataclasses.replace(params, first_close_cap=args.phase_first_close_cap)
     if mode == "vlash":
         params = dataclasses.replace(params, w_pre_close=VLASH_CLOSE_APPROACH_ROWS)
     return params
@@ -348,13 +352,17 @@ class Run:
         self.ticks = 0
         self.trace = None
         self.summary = None
+        recorded_params = params.as_dict()
+        if params.first_close_cap is None:
+            # The installed v3 replay reader only accepts parameter names it knows.
+            recorded_params.pop("first_close_cap")
         self.static = jsonable(
             {
                 "rule": phase.PHASE_RULE,
                 "mode": mode,
                 "lambda_max": params.lambda_max,
                 "alpha": params.alpha,
-                "params": params.as_dict(),
+                "params": recorded_params,
                 "derived": params.derived(HZ),
                 "shas": info["shas"],
                 "code_drift": info["code_drift"],

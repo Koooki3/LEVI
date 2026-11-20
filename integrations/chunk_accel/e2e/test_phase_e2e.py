@@ -808,6 +808,22 @@ def test_validate_sets_the_close_approach_for_vlash_only(world):
     assert entry.validate(world.args("plain")).w_pre_close == 0
 
 
+def test_first_close_cap_is_opt_in_and_recorded_in_the_session(world):
+    entry = world.entry
+    args = world.args("rtc", phase_lambda_max=3.0)
+    params = entry.validate(args)
+    baseline = entry.Run(args, params, "rtc", world.info()).settings()["params"]
+    assert "first_close_cap" not in baseline
+    assert entry.phase.PhaseParams.from_dict(baseline) == params
+    _, run = world.install("rtc", phase_lambda_max=3.0, phase_first_close_cap=2.0)
+    assert run.settings()["params"]["first_close_cap"] == 2.0
+    assert run.settings()["lambda_max"] == 3.0
+    with pytest.raises(ValueError, match="first_close_cap"):
+        entry.validate(
+            world.args("rtc", phase_lambda_max=2.0, phase_first_close_cap=3.0)
+        )
+
+
 def test_validate_refuses_what_the_design_refuses(world):
     entry = world.entry
     params = entry.validate(world.args("plain"))
@@ -1279,13 +1295,18 @@ data = json.loads(fixture.read_text())
 found = {}
 for key in ("v3_plain", "v3_rtc", "v3_vlash"):
     argv = data[key]["argv"]
-    args = tyro.cli(entry.Args, args=[a.replace("{root}", root) for a in argv[argv.index("lab/chunk_accel/run_collect_phase.py") + 1:]])
+    flags = [a.replace("{root}", root) for a in argv[argv.index("lab/chunk_accel/run_collect_phase.py") + 1:]]
+    args = tyro.cli(entry.Args, args=flags)
     params = entry.validate(args)
     found[key] = dict(mode=args.phase_mode, lam=args.phase_lambda_max, alpha=args.phase_alpha, rtc=args.rtc,
                       rtc_execute_horizon=args.rtc_execute_horizon, open_loop_horizon=args.open_loop_horizon,
                       overlap=args.vlash_overlap_steps, hz=args.control_hz, inference_mode=args.inference_mode,
                       step_by_step=args.step_by_step, binarize=args.binarize_gripper,
                       params=[params.lambda_max, params.alpha, params.golden])
+    if key == "v3_rtc":
+        c_flags = [flag for flag in flags if not flag.startswith("--phase-lambda-max=")]
+        c = entry.validate(tyro.cli(entry.Args, args=c_flags + ["--phase-lambda-max=3", "--phase-first-close-cap=2"]))
+        found["rtc_caps"] = [params.first_close_cap, c.first_close_cap, c.lambda_max]
 print("PAGE_ARGV " + json.dumps(found))
 """
 
@@ -1323,6 +1344,7 @@ def test_the_pages_argv_for_each_phase_form_parses_and_validates(tmp_path):
         assert got["inference_mode"] == "plain", (key, got)
     assert found["v3_plain"]["open_loop_horizon"] == 6
     assert found["v3_rtc"]["rtc_execute_horizon"] == 6
+    assert found["rtc_caps"] == [None, 2.0, 3.0]
     assert found["v3_vlash"]["overlap"] == 2
 
 

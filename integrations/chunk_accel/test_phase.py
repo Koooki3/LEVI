@@ -42,6 +42,7 @@ from phase import (
 # Section 5, every default. A field missing here, or a default that moved, fails test_defaults_pinned.
 DEFAULTS = {
     "lambda_max": 2.0,
+    "first_close_cap": None,
     "alpha": 0.005,
     "golden": False,
     "lead": False,
@@ -947,6 +948,151 @@ class TestGripperExact(unittest.TestCase):
         log = run_open(eng, PerfectArm(master[0]), master[:14], max_ticks=40)
         self.assertFalse(any(o.grip_event for _, o, _ in log))
         self.assertGreater(max(o.lam for _, o, _ in log), 1.5)
+
+
+class TestFirstCloseCap(unittest.TestCase):
+    def setUp(self):
+        self.rows = make_master(160, seed=1, step=0.003, turn=0.0)
+        self.pose = self.rows[0].copy()
+        self.eng = PhaseEngine(PhaseParams(lambda_max=3, first_close_cap=2))
+        self.eng.set_chunk(self.rows, "sync")
+        self.t = 0.0
+
+    def advance(
+        self, issued, *, at=None, reject_close=False, repeat_begin=False, bad_pose=False
+    ):
+        pose = self.pose.copy()
+        pose[6] = issued
+        if bad_pose:
+            pose[0] = np.nan
+        measured = Measured(pose, 0.4, self.t if at is None else at)
+        self.t = measured.t + DT
+        self.eng.begin(measured, None)
+        if repeat_begin:
+            self.eng.begin(Measured(pose.copy(), 0.4, measured.t), None)
+        out = self.eng.commit()
+        if reject_close and out.target[6] == GRIP_CLOSED:
+            self.eng.rejected()
+        else:
+            self.eng.executed(out.target)
+            self.pose = out.target.copy()
+        (tick,) = [r for r in self.eng.drain_records() if r["kind"] == "tick"]
+        return tick
+
+    def test_optional_param_bounds_and_legacy_header(self):
+        old_header = PhaseParams().as_dict()
+        del old_header["first_close_cap"]
+        self.assertIsNone(PhaseParams.from_dict(old_header).first_close_cap)
+        for cap in (1, 1.75, 2.5):
+            params = PhaseParams(lambda_max=2.5, first_close_cap=cap)
+            self.assertEqual(PhaseParams.from_dict(params.as_dict()), params)
+        for cap in (True, False, 0.99, 2.51, np.inf, -np.inf, np.nan):
+            with (
+                self.subTest(cap=cap),
+                self.assertRaisesRegex(ValueError, "first_close_cap"),
+            ):
+                PhaseParams(lambda_max=2.5, first_close_cap=cap)
+
+    def test_issued_edge_releases_only_the_stage_cap(self):
+        before = [self.advance(1) for _ in range(8)]
+        self.assertTrue(all(t["stage_lambda_max"] == 2 for t in before))
+        self.assertTrue(all(t["first_close_tick"] is None for t in before))
+        self.assertAlmostEqual(max(t["lam"] for t in before), 2)
+        self.assertIn("first_close_cap", [t["binding"] for t in before])
+
+        self.rows[:, 6] = 0
+        self.eng.set_chunk(self.rows, "sync")
+        edge = self.advance(0, repeat_begin=True)
+        self.assertEqual(edge["stage_lambda_max"], 3)
+        self.assertEqual(edge["first_close_tick"], edge["k"])
+        settling = self.advance(0)
+        self.assertEqual(settling["stage_lambda_max"], 3)
+        self.assertLessEqual(
+            settling["lam"], 1.0
+        )  # The existing post-close limit still binds.
+        released = [self.advance(0) for _ in range(24)]
+        self.assertGreater(max(t["lam"] for t in released), 2.01)
+        self.assertEqual(self.eng.summary()["first_close_tick"], edge["k"])
+
+    def test_plan_reset_and_regrasp_keep_the_first_tick_until_a_new_episode(self):
+        self.advance(1)
+        first = self.advance(0)
+        self.eng.reset()
+        self.eng.set_chunk(self.rows, "sync")
+        for issued in (0, 1, 0):
+            tick = self.advance(issued)
+            self.assertEqual(tick["stage_lambda_max"], 3)
+            self.assertEqual(tick["first_close_tick"], first["k"])
+        self.eng.new_episode()
+        self.eng.set_chunk(self.rows, "sync")
+        for issued in (0, 0, 1):
+            tick = self.advance(issued)
+            self.assertEqual(tick["stage_lambda_max"], 2)
+            self.assertIsNone(tick["first_close_tick"])
+        self.assertEqual(self.advance(0)["first_close_tick"], 3)
+
+    def test_neither_rejected_nor_accepted_close_command_releases_the_cap(self):
+        self.advance(1)
+        self.rows[:, 6] = 0
+        self.eng.set_chunk(self.rows, "sync")
+        for reject in (True, False):
+            for _ in range(15):
+                tick = self.advance(1, reject_close=reject)
+                self.assertIsNone(tick["first_close_tick"])
+                if tick["tgt"][6] == 0:
+                    break
+            else:
+                self.fail(f"no close command observed with reject={reject}")
+        self.assertEqual(self.advance(1)["stage_lambda_max"], 2)
+        edge = self.advance(0)
+        self.assertEqual(edge["first_close_tick"], edge["k"])
+
+    def test_invalid_feedback_breaks_the_edge_and_requires_a_fresh_open(self):
+        for invalid, bad_pose in ((0.3, False), (np.nan, False), (0, True)):
+            with self.subTest(invalid=invalid, bad_pose=bad_pose):
+                self.advance(1)
+                self.assertIsNone(
+                    self.advance(invalid, bad_pose=bad_pose)["first_close_tick"]
+                )
+                self.assertIsNone(self.advance(0)["first_close_tick"])
+        self.advance(1)
+        edge = self.advance(0)
+        self.assertEqual(edge["first_close_tick"], edge["k"])
+
+    def test_disabled_cap_preserves_trace_and_summary_schema(self):
+        self.eng = PhaseEngine(PhaseParams(lambda_max=3))
+        self.eng.set_chunk(self.rows, "sync")
+        ticks = [self.advance(issued) for issued in (1, 0)]
+        for rec in [*ticks, self.eng.summary()]:
+            self.assertNotIn("first_close_tick", rec)
+            self.assertNotIn("stage_lambda_max", rec)
+
+    def test_invalid_feedback_on_a_short_control_tick_breaks_the_edge(self):
+        self.advance(1, at=1.00)
+        self.advance(0.3, at=1.03)
+        tick = self.advance(0, at=1.10)
+        self.assertIsNone(tick["first_close_tick"])
+        self.assertEqual(tick["stage_lambda_max"], 2)
+
+    def test_closed_feedback_on_a_short_control_tick_latches_its_index(self):
+        self.advance(1, at=1.00)
+        close = self.advance(0, at=1.03)
+        reopened = self.advance(1, at=1.10)
+        for tick in (close, reopened):
+            self.assertEqual(tick["first_close_tick"], 1)
+            self.assertEqual(tick["stage_lambda_max"], 3)
+
+    def test_a_second_begin_before_commit_cannot_create_a_feedback_edge(self):
+        pose = self.pose.copy()
+        pose[6] = GRIP_OPEN
+        self.eng.begin(Measured(pose, 0.4, 1.00), None)
+        # A scheduler can look twice at the same tick, even with a newer timestamp.
+        same_tick = self.advance(GRIP_CLOSED, at=1.08)
+        self.assertIsNone(same_tick["first_close_tick"])
+        self.assertEqual(same_tick["stage_lambda_max"], 2)
+        next_tick = self.advance(GRIP_CLOSED, at=1.10)
+        self.assertEqual(next_tick["first_close_tick"], 1)
+        self.assertEqual(next_tick["stage_lambda_max"], 3)
 
 
 class TestCapsAndRates(unittest.TestCase):

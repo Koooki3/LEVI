@@ -70,6 +70,7 @@ REPLAN_RUNWAY_ROWS = 3
 # Switches golden mode turns off (section 3.11); `golden` forces these on construction.
 _GOLDEN_FORCED = {
     "lambda_max": 1.0,
+    "first_close_cap": None,
     "lead": False,
     "swap_reanchor": False,
     "w_pre": 0,
@@ -99,6 +100,7 @@ _RANGES = {
         3.0,
         False,
     ),  # the page offers 2.0 / 2.5 / 3.0 (2026-11-02)
+    "first_close_cap": (1.0, 3.0, False),
     "w_pre": (0, 6, False),
     "w_post": (0, 10, False),
     "w_pre_close": (0, 20, False),
@@ -218,8 +220,8 @@ _BOOL_FIELDS = frozenset(
     }
 )
 _OPTIONAL_FIELDS = frozenset(
-    {"d_alpha", "v_cap", "omega_cap", "a_lat"}
-)  # None = the per-alpha table value
+    {"d_alpha", "v_cap", "omega_cap", "a_lat", "first_close_cap"}
+)
 
 
 def wrap_to_pi(values) -> np.ndarray:
@@ -464,6 +466,10 @@ class PhaseParams:
     # state, so the grasp is planned from a state that matches the image. 0 turns it off; golden forces 0.
     grasp_replan_m: float = 0.035
 
+    # Cap until feedback reports the first issued open -> closed edge of the episode.
+    # None keeps the same lambda_max throughout.
+    first_close_cap: float | None = None
+
     def __post_init__(self) -> None:
         if self.golden:
             for name, value in _GOLDEN_FORCED.items():
@@ -512,6 +518,8 @@ class PhaseParams:
                     f"PhaseParams.{name}={value!r} is outside {shape} (design section 5)"
                 )
             object.__setattr__(self, name, value)
+        if self.first_close_cap is not None and self.first_close_cap > self.lambda_max:
+            raise ValueError("PhaseParams.first_close_cap must not exceed lambda_max")
         if not self.soft_m0 < self.soft_m1 or not self.soft_rad0 < self.soft_rad1:
             raise ValueError(
                 "PhaseParams soft leash needs soft_m0 < soft_m1 and soft_rad0 < soft_rad1"
@@ -922,6 +930,15 @@ class PhaseEngine:
         self._gamma = 1.0
         self._observed = None
         self._last_gi = None
+        self._first_close_sample_tick = None
+        self._first_close_sample_time = -math.inf
+        self._issued_was_open = False
+        self._first_close_tick = None
+        self._stage_lambda_max = (
+            self._lam_max
+            if self.params.first_close_cap is None
+            else self.params.first_close_cap
+        )
         self._dmeas: collections.deque = collections.deque(
             maxlen=self.params.d_meas_window
         )
@@ -949,6 +966,8 @@ class PhaseEngine:
         self._st: dict = collections.defaultdict(int)
         self._lists: dict = collections.defaultdict(list)
         self._bind_count = {k: 0 for k in BINDINGS}
+        if self.params.first_close_cap is not None:
+            self._bind_count["first_close_cap"] = 0
         self._lams: list[float] = []
         self._rows_adv = 0.0
         self._dp_max = self._dr_max = self._step_max = self._rstep_max = 0.0
@@ -1210,11 +1229,13 @@ class PhaseEngine:
         """(cap, binding, hover): ``_lam_hat`` and then the hover rule, which caps lambda at 1 while the plan ahead is
         static and the issued target has stayed put over the last hover_still_rows rows (``_note_still``). The tick
         (``_propose``) and plain's open-loop count (``_open_loop_ticks``, with the history as it is at the splice)
-        use the same cap."""
+        use the same cap, including the optional limit before the first issued close."""
         cap, bind = self._lam_hat(u, lam_prev, prof)
         hover = self._still and self._hover_at(u)
         if hover and cap > 1.0:
             cap, bind = 1.0, "hover"
+        if cap > self._stage_lambda_max:
+            cap, bind = self._stage_lambda_max, "first_close_cap"
         return cap, bind, hover
 
     def _X(self, phi: float) -> np.ndarray:
@@ -1590,6 +1611,23 @@ class PhaseEngine:
     # ------------------------------------------------------------------ measurement
     def _observe(self, m: Measured) -> None:
         """Per-tick bookkeeping of one measurement (idempotent for the same object)."""
+        if (
+            self.params.first_close_cap is not None
+            and self._first_close_tick is None
+            and self._first_close_sample_tick != self._k
+        ):
+            # begin() may run twice before commit(), and two commits may be less than
+            # half a period apart. Use the logical tick for this feedback edge.
+            self._first_close_sample_tick = self._k
+            issued = None
+            if math.isfinite(m.t) and m.t > self._first_close_sample_time:
+                self._first_close_sample_time = m.t
+                if np.isfinite(m.pose).all():
+                    issued = m.pose[6]
+            if self._issued_was_open and issued == GRIP_CLOSED:
+                self._first_close_tick = self._k
+                self._stage_lambda_max = self._lam_max
+            self._issued_was_open = issued == GRIP_OPEN
         if self._observed is m:
             return
         self._observed = m
@@ -2367,6 +2405,12 @@ class PhaseEngine:
             if self._blend is not None or w < 1.0:
                 self._blend_step_max = max(self._blend_step_max, sp)
         inf = self._inflight
+        stage = {}
+        if self.params.first_close_cap is not None:
+            stage = {
+                "first_close_tick": self._first_close_tick,
+                "stage_lambda_max": self._stage_lambda_max,
+            }
         self._emit(
             {
                 "kind": "tick",
@@ -2391,6 +2435,7 @@ class PhaseEngine:
                 "inflight_age": None if inf is None else int(inf.age_ticks),
                 "hold": bool(hold),
                 "binding": bind,
+                **stage,
             }
         )
 
@@ -2594,6 +2639,8 @@ class PhaseEngine:
             "d_hat_s": float(self._dhat),
             "records_dropped": int(st["records_dropped"]),
         }
+        if self.params.first_close_cap is not None:
+            out["first_close_tick"] = self._first_close_tick
         for name, vals in self._lists.items():
             out.setdefault(name, [float(v) for v in vals])
         for name, val in st.items():
