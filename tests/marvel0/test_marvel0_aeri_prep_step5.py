@@ -108,7 +108,7 @@ def test_the_default_pin_has_neither_capability(tmp_path, monkeypatch):
 
     for pid, p in aeri_state.PROFILES.items():
         assert p.reset_policy is (
-            pid in ("main-ab38c7b1", "main-e72962fa", "main-4b93fb34")
+            pid in ("main-ab38c7b1", "main-e72962fa", "main-4b93fb34", "main-d5645c55")
         ), pid
     assert aeri_state.PROFILES["harvest-5bc750ca"].early_check is False
     assert aeri_state.PROFILES["main-297a74c3"].early_check is True

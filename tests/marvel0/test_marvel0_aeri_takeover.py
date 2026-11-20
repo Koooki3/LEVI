@@ -725,6 +725,7 @@ def test_every_capable_profile_pins_letters_the_page_types():
     assert sorted(p.id for p in capable) == [
         "main-4b93fb34",
         "main-ab38c7b1",
+        "main-d5645c55",
         "main-e72962fa",
     ]
     for profile in capable:

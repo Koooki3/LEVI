@@ -25,7 +25,9 @@ key table ``assist_keys`` and ``grasp_assist.py`` among the pinned sources);
 ``main-ab38c7b1``, plus the ``action_refused`` wait and the held waits). The
 older profiles stay in the table so an old pin remains usable for a rollback.
 ``main-4b93fb34`` adds automatic grasp and unattended rounds, pinning their
-locator, final hand-back and physical admission sources as well as the prompts."""
+locator, final hand-back and physical admission sources as well as the prompts.
+``main-d5645c55`` (2026-11-20) re-grasps at the forward policy's release pose and
+verifies the first reset command; same capabilities as ``main-4b93fb34``."""
 
 import argparse
 import hashlib
@@ -76,6 +78,11 @@ PROFILES = {
         "repo": LAB,
         "commit": "4b93fb34b5a79832ff30acc1db61dc54ef36836d",
         "title": "AERI code (4b93fb34): automatic grasp and unattended runs",
+    },
+    "main-d5645c55": {
+        "repo": LAB,
+        "commit": "d5645c55d65225243ade7a547e83b6cd2d8f714b",
+        "title": "AERI code (d5645c55): re-grasp at the release pose, verified first reset command",
     },
 }
 SOURCES = (
@@ -222,6 +229,16 @@ CAPABILITIES = {
         "grasp_assist": True,
     },
     "main-4b93fb34": {
+        "start_home": True,
+        "progress_line": True,
+        "reverse_m": True,
+        "camera_stale": True,
+        "early_check": True,
+        "reset_policy": True,
+        "grasp_assist": True,
+        "auto_grasp": True,
+    },
+    "main-d5645c55": {
         "start_home": True,
         "progress_line": True,
         "reverse_m": True,

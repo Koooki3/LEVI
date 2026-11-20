@@ -278,9 +278,10 @@ def test_the_capable_main_profiles_have_the_takeover_and_the_default_is_unchange
         "main-ab38c7b1": True,
         "main-e72962fa": True,
         "main-4b93fb34": True,
+        "main-d5645c55": True,
     }
     # the takeover implies the reverse reset role it hands over to
-    for pid in ("main-ab38c7b1", "main-e72962fa", "main-4b93fb34"):
+    for pid in ("main-ab38c7b1", "main-e72962fa", "main-4b93fb34", "main-d5645c55"):
         assert DATA["profiles"][pid]["capabilities"]["reset_policy"] is True
     # the newer profile has the same capabilities as the one before it
     assert (
@@ -366,8 +367,10 @@ def test_the_automatic_profile_pins_the_fixed_code_and_its_own_capability():
         "auto_grasp": True,
     }
     assert {
-        pid for pid, p in DATA["profiles"].items() if p["capabilities"].get("auto_grasp")
-    } == {"main-4b93fb34"}
+        pid
+        for pid, p in DATA["profiles"].items()
+        if p["capabilities"].get("auto_grasp")
+    } == {"main-4b93fb34", "main-d5645c55"}
     assert set(profile["sources_sha256"]) == set(
         regen.SOURCES + regen.SOURCES_GRASP_ASSIST + regen.SOURCES_AUTO_GRASP
     )
@@ -380,8 +383,24 @@ def test_the_automatic_profile_pins_the_fixed_code_and_its_own_capability():
     assert st.profile_head_ok("main-4b93fb34", profile["commit"])
 
 
+def test_the_regrasp_profile_pins_its_own_code_with_the_same_capabilities():
+    """main-d5645c55 (2026-11-20): the re-grasp at the release pose and the
+    verified first reset command; the page offers exactly what main-4b93fb34 did."""
+    profile = DATA["profiles"]["main-d5645c55"]
+    assert profile["commit"] == "d5645c55d65225243ade7a547e83b6cd2d8f714b"
+    assert profile["capabilities"] == DATA["profiles"]["main-4b93fb34"]["capabilities"]
+    assert profile["assist_keys"] == DATA["profiles"]["main-4b93fb34"]["assist_keys"]
+    assert set(profile["sources_sha256"]) == set(
+        regen.SOURCES + regen.SOURCES_GRASP_ASSIST + regen.SOURCES_AUTO_GRASP
+    )
+    assert st.PROFILES["main-d5645c55"].auto_grasp is True
+    assert st.profile_head_ok("main-d5645c55", profile["commit"])
+
+
 @pytest.mark.parametrize("rel", regen.SOURCES_AUTO_GRASP)
-def test_automatic_locator_handback_and_admission_drift_refuses_the_profile(tmp_path, rel):
+def test_automatic_locator_handback_and_admission_drift_refuses_the_profile(
+    tmp_path, rel
+):
     tree = commit_tree(tmp_path, "main-4b93fb34")
     path = tree / rel
     path.write_text(path.read_text() + "\n# changed independently of the prompts\n")
