@@ -178,7 +178,7 @@ LIFT_SETTLE_S = 2.0
 RELEASE_YAW_TRACK_SLACK_RAD = 0.05
 
 
-def release_yaw_tolerance(config: "GraspAssistConfig") -> float:
+def release_yaw_tolerance(config: GraspAssistConfig) -> float:
     """How far the measured heading may be from the release heading: half a yaw key
     (whole keys) plus the tool's tracking slack. One value for the auto grasp's
     check, the session's alignment and the bridge's guard, so none refuses what
