@@ -145,6 +145,37 @@ def test_the_wait_after_an_abort_has_its_sentences_in_both_languages():
     assert "急停" in T.Texts("zh")("st_grasp_assist")
 
 
+@pytest.mark.parametrize("lang", T.LANGUAGES)
+def test_unconfirmed_first_reset_shows_original_reason_and_only_quits(tmp_path, lang):
+    from test_auto_grasp import auto_run
+
+    rig, arm, *_ = auto_run(tmp_path)
+    send = rig.robot.first_reset_step
+
+    def slip(action, **kwargs):
+        arm.env._opening = lambda: 0.01
+        return send(action, **kwargs)
+
+    rig.robot.first_reset_step = slip
+    assert rig.orch.run() == "WAIT_HUMAN"
+    words = T.Texts(lang)
+    todo = words("todo_first_reset_new_run")
+    out = Out()
+    keys = Keys(out, [(todo, "\nyq")])
+    console = C.Console(keys, out, lang=lang)
+    console.bind(rig.orch, NS(stopped=lambda: False, health=lambda: {"state": "ok"}))
+    console._resume = lambda *_: pytest.fail("the terminal offered to resume")
+    assert console.wait_human() is False
+    assert rig.orch.state == "COMPLETED"
+    text = out.getvalue()
+    assert words("wait_first_reset_unconfirmed", reason="action_refused") in text
+    assert "handback_opening_mismatch" in text
+    assert words("todo_action_refused_resume") not in text
+    assert words("confirm_resume") not in text
+    assert "Enter" not in text
+    assert words("sub_wait_reverse", n=1) not in text
+
+
 @pytest.mark.parametrize("key", [k for k in T.TEXT["en"] if k.startswith("assist_")])
 def test_every_takeover_sentence_has_both_languages_and_the_same_fields(key):
     import string

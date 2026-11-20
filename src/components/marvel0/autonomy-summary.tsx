@@ -11,20 +11,14 @@
 // checks of the start's checklist, what terminal D itself asks, the two checks of
 // the arm stack's windows), so those lines stay with the button.
 import { ArrowDown, Lock, Play } from "lucide-react";
-import { Badge, Button } from "@/components/ds";
+import { Button } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { WordedText } from "./action-parts";
 import { ConfirmRefusal } from "./confirm-window";
 import { wordOf } from "./ctl-text";
 import { sayText } from "./marvel0-say";
 import type { ReadyView, RunView } from "./autonomy-doc";
-import {
-  STATE_TONE,
-  isLive,
-  ownPolicyUnit,
-  startOff,
-  stateKey,
-} from "./autonomy-logic";
+import { isLive, ownPolicyUnit, startOff } from "./autonomy-logic";
 import type { AutonomyActions } from "./use-autonomy";
 import type { Polled } from "./use-polled";
 
@@ -60,8 +54,6 @@ function goToForm(): void {
   form.querySelector<HTMLElement>("input")?.focus({ preventScroll: true });
 }
 
-export type SummaryState = "live" | "startable" | "blocked" | "not_prepared";
-
 export function StartSummary({
   poll,
   run,
@@ -78,46 +70,41 @@ export function StartSummary({
 }) {
   const { t } = useLocale();
   const ready = poll.value;
-  const runLive = isLive(run);
-  const off = startOff(ready, { evalLive, runLive, stale: !poll.current, run });
+  const off = startOff(ready, {
+    evalLive,
+    runLive: isLive(run),
+    stale: !poll.current,
+    run,
+  });
   const prepared = ready?.prepared ?? null;
-  const state: SummaryState = runLive
-    ? "live"
-    : !prepared
-      ? "not_prepared"
-      : off.length === 0
-        ? "startable"
-        : "blocked";
+  const state = !prepared
+    ? "not_prepared"
+    : off.length
+      ? "blocked"
+      : "startable";
+  const reasons = off.filter((row) => row.code !== "not_prepared");
   const refused = actions.refused?.key === "start" ? actions.refused : null;
   const working = actions.working !== null;
   const ownPolicy = ready ? ownPolicyUnit(ready.rows) : null;
   const headline = !ready
     ? t("marvel0.autonomy.ready.unreadable")
-    : state === "live"
+    : state === "startable"
       ? sayText(
           {
-            key: "marvel0.autonomy.summary.live",
-            params: { state: run ? t(stateKey(run.state.id)) : "" },
+            key: "marvel0.autonomy.summary.startable",
+            params: { name: prepared!.name },
           },
           t,
         )
-      : state === "startable"
+      : state === "blocked"
         ? sayText(
             {
-              key: "marvel0.autonomy.summary.startable",
+              key: "marvel0.autonomy.summary.blocked",
               params: { name: prepared!.name },
             },
             t,
           )
-        : state === "blocked"
-          ? sayText(
-              {
-                key: "marvel0.autonomy.summary.blocked",
-                params: { name: prepared!.name },
-              },
-              t,
-            )
-          : t("marvel0.autonomy.summary.not_prepared");
+        : t("marvel0.autonomy.summary.not_prepared");
   return (
     <section
       className={`rg-asum rg-asum--${state}`}
@@ -125,31 +112,21 @@ export function StartSummary({
       data-state={state}
       aria-labelledby="marvel0-autonomy-summary-title"
     >
-      <div className="rg-actions-row">
-        <h4 id="marvel0-autonomy-summary-title" className="rg-marker__title">
-          {t("marvel0.autonomy.summary.title")}
-        </h4>
-        {state === "live" && run && (
-          <Badge tone={STATE_TONE[run.state.id]}>
-            {t(stateKey(run.state.id))}
-          </Badge>
-        )}
-      </div>
-      <p
+      <h4
+        id="marvel0-autonomy-summary-title"
         className="rg-asum__headline"
-        role="status"
         data-testid="marvel0-autonomy-summary-headline"
       >
-        {headline}
-      </p>
-      {state !== "live" && off.length > 0 && (
+        <span role="status">{headline}</span>
+      </h4>
+      {reasons.length > 0 && (
         <div className="rg-block" data-testid="marvel0-autonomy-start-off">
           <span className="rg-block__label">
             <Lock size={12} aria-hidden="true" />
             {t("marvel0.autonomy.start.off")}
           </span>
           <ul className="rg-block__list">
-            {off.map((row) => (
+            {reasons.map((row) => (
               <li key={row.code} data-code={row.code}>
                 <WordedText worded={row.worded} />
               </li>
@@ -167,9 +144,6 @@ export function StartSummary({
           >
             {t("marvel0.autonomy.summary.prepare")}
           </Button>
-          <span className="rg-muted">
-            {t("marvel0.autonomy.summary.prepare_hint")}
-          </span>
         </div>
       )}
       {(state === "startable" || state === "blocked") && prepared && (
@@ -201,7 +175,6 @@ export function StartSummary({
                 <li key={code}>{wordOf(t, prefix, code)}</li>
               ))}
             </ul>
-            <p className="rg-muted">{t("marvel0.autonomy.gates_scope")}</p>
           </div>
           {ownPolicy && (
             // One line, next to the button: this start stops the server of step 4.

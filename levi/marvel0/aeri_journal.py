@@ -32,6 +32,12 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from levi.automatic.journal import (
+    FIRST_RESET_PENDING,
+    FIRST_RESET_SENT,
+    fold_first_reset,
+)
+
 JOURNAL = "state_journal.jsonl"
 RUNNER = "runner.json"
 READ_CAP = 4 << 20  # bytes of a file read per look, at most
@@ -97,6 +103,10 @@ class JView:
     startup_prompt_seq: int = -1  # the pose check that asks for o, p, h
     startup_requested_seq: int = -1  # a prepared startup_home_requested
     pose_refused_seq: int = -1  # the last pose check that refused
+    first_reset_pending: bool = False
+    unread_tail: bool = (
+        False  # more bytes to read, or the writer has not finished the line
+    )
 
     @property
     def to_state(self) -> str | None:
@@ -162,6 +172,7 @@ class JournalReader:
         self._notes: dict = {}
         self._released: list = []
         self._verdicts: list = []
+        self._pending_resets: set[str | None] = set()
         self._open: Event | None = None
 
     def poll(self) -> JView:
@@ -178,12 +189,17 @@ class JournalReader:
                 self._state = JView(present=True)
             budget = READ_CAP
             while self.offset < size and budget > 0:
-                chunk = os.pread(fd, min(1 << 16, size - self.offset), self.offset)
+                chunk = os.pread(
+                    fd, min(1 << 16, budget, size - self.offset), self.offset
+                )
                 if not chunk:
                     break
                 self.offset += len(chunk)
                 budget -= len(chunk)
                 self._feed(chunk)
+            unread = self.offset < size or bool(self._rest)
+            if unread != self._state.unread_tail:
+                self._state = _with(self._state, unread_tail=unread)
         except OSError:
             pass
         finally:
@@ -238,6 +254,15 @@ class JournalReader:
                 changes["reverse_done"] = state.reverse_done + 1
         elif record == "aborted":
             self._open = None
+        elif record == "note" and code in (FIRST_RESET_PENDING, FIRST_RESET_SENT):
+            # Use the complete raw detail. A shortened acknowledgement might
+            # otherwise match a different reset's prefix.
+            valid = fold_first_reset(
+                self._pending_resets, code, note.get("detail"), row.get("run_id")
+            )
+            changes["first_reset_pending"] = bool(self._pending_resets)
+            if not valid:
+                changes["bad_lines"] = state.bad_lines + 1
         elif record == "note" and event.code is not None:
             changes.update(self._note(event, state))
         changes["open_transaction"] = self._open

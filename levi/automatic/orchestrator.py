@@ -80,7 +80,7 @@ from .adapters import events as ev
 from .adapters.owned_calls import OwnedCalls
 from .fr3_bridge import AssistHoldingGuard
 from .intervention import InferenceCycle, InterventionStopped, InterventionUnproven
-from .journal import Journal, JournalRefused, process_identity
+from .journal import Journal, JournalRefused, first_reset_pending, process_identity
 from .recorder import EvidenceStore
 from .termination import TerminationArbiter, TerminationConfig, verification_of
 
@@ -3512,22 +3512,13 @@ class Orchestrator:
         stop or a failed start after the hand-back, a fault, a restart): its gate was
         left closed and nothing in the subtask flow reopens it, so this run cannot
         go on."""
-        pending = set()
-        for event in self.journal.events:
-            if (
-                event.record == "committed"
-                and event.from_state == "GRASP_ASSIST"
-                and event.to_state in ("WAIT_HUMAN", "FAULT_LOCKED")
-            ):
-                return True
-            if event.note is not None:
-                # Both notes name the same episode and epoch. A crash or unknown
-                # delivery cannot substitute for the first action's acknowledgement.
-                if event.note.code == "grasp_assist_first_reset_pending":
-                    pending.add(event.note.detail)
-                elif event.note.code == "grasp_assist_first_reset_sent":
-                    pending.discard(event.note.detail)
-        return bool(pending)
+        events = self.journal.events
+        return any(
+            event.record == "committed"
+            and event.from_state == "GRASP_ASSIST"
+            and event.to_state in ("WAIT_HUMAN", "FAULT_LOCKED")
+            for event in events
+        ) or first_reset_pending(events)
 
     def _assist_abort(self, why: str, session) -> None:
         """Hold where the arm stands, no home, and wait for a person."""

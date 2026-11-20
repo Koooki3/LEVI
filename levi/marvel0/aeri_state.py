@@ -574,7 +574,9 @@ def assist_keys_ok(table) -> bool:
     return (
         isinstance(table, dict)
         and bool(table)
-        and all(letter in page and page[letter] == name for letter, name in table.items())
+        and all(
+            letter in page and page[letter] == name for letter, name in table.items()
+        )
         and table.get("a") == "abort"
     )
 
@@ -898,7 +900,10 @@ def _decide(
         return _V("unknown", "no_keyboard", may_move=True)
     acked = interrupted(f)
     sent = f.stop_written != "idle"
-    winding = sent or acked or j.to_state in ("FAULT_LOCKED", "COMPLETED")
+    # An old WAIT at the read cursor might precede a new hand-back, fault or
+    # exit. Only the fully read journal can identify D's current prompt.
+    state = None if j.unread_tail else j.to_state
+    winding = sent or acked or state in ("FAULT_LOCKED", "COMPLETED")
     # A Ctrl+C that D has not answered yet: the arm may still be moving.
     unacked = sent and not acked
     limit = STALL_QUEUE_S if _waiting_agent(f) else STALL_S
@@ -911,8 +916,8 @@ def _decide(
             winding=True,
             stalled=True,
         )
-    if j.to_state == "FAULT_LOCKED":
-        code = screen.fault or j.reason
+    if state == "FAULT_LOCKED":
+        code = j.reason if j.first_reset_pending else screen.fault or j.reason
         return _V("fault_locked", "fault_locked", {"code": code}, winding=True)
     if f.adopted:
         return _V(
@@ -920,7 +925,7 @@ def _decide(
         )
     if winding:
         since = round(f.stop_age_s, 1) if f.stop_age_s is not None else None
-        reason = "completing" if j.to_state == "COMPLETED" else "stop_sent"
+        reason = "completing" if state == "COMPLETED" else "stop_sent"
         return _V(
             "stopping",
             reason,
@@ -935,6 +940,8 @@ def _decide(
             {"age_s": round(f.runner_age_s, 1)},
             may_move=True,
         )
+    if j.unread_tail:
+        return _V("busy", "awaiting_prompt", may_move=True)
     if not f.keyboard:
         return _V("unknown", "no_keyboard", may_move=True)
     if f.icanon is None:
@@ -1129,18 +1136,20 @@ def _match_prompt(f: Facts, expect: str, open_):
         ):
             return None
         wait = screen.wait
-        if wait.get("reason") not in (j.reason, "other") and not _same_wait(
-            wait.get("reason"), j.reason
-        ):
+        first_reset = j.first_reset_pending
+        if wait.get("reason") == "first_reset_unconfirmed":
+            if not first_reset or wait.get("journal_reason") != j.reason:
+                return None
+        elif wait.get("reason") not in (j.reason, "other"):
             return None
         reason = j.reason or ""
         wait = {
             "reason": reason,
-            "confirm": reason in caps.confirm_reasons,
-            "enter": reason not in caps.no_resume_reasons,
-            "restore_scene": bool(wait.get("restore_scene")),
-            "text": wait.get("text") or "",
-            "todo": wait.get("todo_key") or "",
+            "confirm": not first_reset and reason in caps.confirm_reasons,
+            "enter": not first_reset and reason not in caps.no_resume_reasons,
+            "restore_scene": not first_reset and bool(wait.get("restore_scene")),
+            "text": "" if first_reset else wait.get("text") or "",
+            "todo": "" if first_reset else wait.get("todo_key") or "",
             "recent": wait.get("recent") or [],
         }
         variant = "confirm_reason" if wait["confirm"] else "direct"
@@ -1192,13 +1201,6 @@ def _assist_view(screen) -> dict | None:
         "fact": fact,
         "handback_ok": fact in HANDBACK_FACTS,
     }
-
-
-def _same_wait(screen_reason, journal_reason) -> bool:
-    """The screen's reason (from the sentence) and the journal's (committed):
-    one table, so they are equal; ``other`` stands for a reason the table does
-    not know (D prints its generic sentence)."""
-    return screen_reason == journal_reason
 
 
 def _assemble(f: Facts, mem: Memory, nxt: Memory, v: _V, expect) -> Derived:
@@ -1431,9 +1433,9 @@ def _actions_of(d: Derived, f: Facts) -> list:
         return ["release_round", "quit"]
     if kind == "round":
         return list(VERDICTS)
+    if kind in ("resume", "confirm_resume") and d.wait and not d.wait["enter"]:
+        return ["quit"]
     if kind == "resume":
-        if d.wait and not d.wait["enter"]:
-            return ["quit"]
         return ["resume_ask", "quit"]
     if kind == "confirm_resume":
         return ["resume_confirm", "resume_cancel", "quit"]
@@ -1640,6 +1642,16 @@ def document(f: Facts, d: Derived, c: Context) -> dict:
         "schema": SCHEMA,
         "sampled_at": round(f.now, 3),
         "enabled": c.enabled,
+        **(
+            {"first_reset_unconfirmed": True}
+            if f.j.first_reset_pending
+            and not f.j.unread_tail
+            and (
+                d.state == "ended"
+                or f.j.to_state in ("WAIT_HUMAN", "FAULT_LOCKED", "COMPLETED")
+            )
+            else {}
+        ),
         "run_id": rec.get("run_id") if live else None,
         "name": rec.get("name") if live else None,
         "mode": rec.get("mode") if live else None,

@@ -84,13 +84,14 @@ describe("Stop", () => {
     },
   );
 
-  test("it says it is not an emergency stop, that the arm stays where it is and that it is sent once", async () => {
+  test("Stop explains what happens to the arm, with the physical e-stop reminder on the step", async () => {
     const { host } = await openStep({ run: runDoc("forward_running") });
     const caption = text($(host, "marvel0-autonomy-stop-caption"));
     expect(caption).toBe(E["marvel0.autonomy.stop.ready"]);
-    expect(caption).toMatch(/Not an emergency stop/);
-    expect(caption).toMatch(/stays where it is and does not go home/);
-    expect(caption).toMatch(/Once per run/);
+    expect(caption).toContain("without homing");
+    expect(text($(host, "marvel0-autonomy-honest"))).toContain(
+      "physical e-stop",
+    );
   });
 
   test.each(["idle", "ended_done", "ended_refused", "ended_hangup"])(
@@ -189,11 +190,10 @@ describe("Stop", () => {
     await wait(500);
     expect($(f.host, "marvel0-autonomy-stale")).not.toBeNull();
     expect(stop(f.host)!.disabled).toBe(false);
-    // The keys are off meanwhile.
-    expect(keyButton(f.host, "verdict_success")!.disabled).toBe(true);
-    expect(
-      text(keyButton(f.host, "verdict_success")!.closest(".rg-akey")),
-    ).toContain(E["marvel0.autonomy.local.doc_stale"]);
+    expect(keyButton(f.host, "verdict_success")).toBeNull();
+    expect(text($(f.host, "marvel0-autonomy-hint"))).toBe(
+      E["marvel0.autonomy.run.stale"],
+    );
     await click(stop(f.host));
     await tick(3, 10);
     expect(callsOf(f.state, "stop")).toHaveLength(1);
@@ -367,6 +367,121 @@ describe("the windows of the other keys", () => {
     expect(quote).not.toContain("todo_stop_resume");
   });
 
+  test.each(["await_resume", "await_resume_confirm"])(
+    "%s: an unconfirmed first reset step retires the old resume prompt and its keys",
+    async (sample) => {
+      const f = await openStep({
+        run: runDoc(sample, (doc) => {
+          doc.first_reset_unconfirmed = true;
+          doc.wait.enter = false;
+          doc.wait.confirm = false;
+          doc.keys = [
+            keyOf(runDoc("await_resume"), "quit"),
+            ...doc.keys.filter((key: { id: string }) => key.id !== "quit"),
+          ];
+        }),
+        zh: true,
+      });
+      expect(text($(f.host, "marvel0-autonomy-hint"))).toBe(
+        Z["marvel0.autonomy.recovery.first_reset_quit"],
+      );
+      expect(keyButton(f.host, "quit")).not.toBeNull();
+      expect(keyButton(f.host, "resume_ask")).toBeNull();
+      expect(keyButton(f.host, "resume_confirm")).toBeNull();
+      expect(keyButton(f.host, "resume_cancel")).toBeNull();
+      expect($(f.host, "marvel0-autonomy-wait-confirm")).toBeNull();
+      expect($(f.host, "marvel0-autonomy-wait-text")).toBeNull();
+      expect($(f.host, "marvel0-autonomy-prompt")).toBeNull();
+      expect(stop(f.host)).not.toBeNull();
+      f.state.runFail = noAnswer();
+      await waitFor(() => $(f.host, "marvel0-autonomy-stale"));
+      expect(text($(f.host, "marvel0-autonomy-hint"))).toBe(
+        Z["marvel0.autonomy.recovery.first_reset_snapshot"],
+      );
+    },
+  );
+
+  test.each([
+    ["await_resume", "first_reset_wait"],
+    ["fault_locked", "first_reset_wait"],
+    ["ended_done", "first_reset_ended"],
+  ])(
+    "an unconfirmed first step in %s uses only the actions available",
+    async (sample, hint) => {
+      const { host } = await openStep({
+        run: runDoc(sample, (doc) => {
+          doc.first_reset_unconfirmed = true;
+          doc.keys = [];
+        }),
+      });
+      expect(text($(host, "marvel0-autonomy-hint"))).toBe(
+        E[`marvel0.autonomy.recovery.${hint}`],
+      );
+      expect(keyButton(host, "quit")).toBeNull();
+      if (sample === "ended_done") {
+        expect(
+          text($(host, "marvel0-autonomy-run")?.querySelector("h3") ?? null),
+        ).toBe(E["marvel0.autonomy.run.previous"]);
+      }
+    },
+  );
+
+  test.each(["await_release", "await_resume", "await_assist"])(
+    "%s: losing the live reading keeps facts and Stop, and withdraws instructions until a fresh read",
+    async (sample) => {
+      const f = await openStep({
+        run: runDoc(sample, (doc) => {
+          if (doc.wait) doc.wait.restore_scene = true;
+        }),
+      });
+      const currentHint = text($(f.host, "marvel0-autonomy-hint"));
+      f.state.runFail = noAnswer();
+      await waitFor(() => $(f.host, "marvel0-autonomy-stale"));
+      expect(text($(f.host, "marvel0-autonomy-hint"))).toBe(
+        E["marvel0.autonomy.run.stale"],
+      );
+      expect(text(f.host)).not.toContain(currentHint);
+      for (const id of [
+        "keys",
+        "restore",
+        "wait",
+        "prompt",
+        "wait-text",
+        "takeover",
+        "end",
+        "summary",
+        "prepare-card",
+      ]) {
+        expect([id, $(f.host, "marvel0-autonomy-" + id)]).toEqual([id, null]);
+      }
+      expect(stop(f.host)?.disabled).toBe(false);
+      expect(
+        $(f.host, "marvel0-autonomy-overview")?.closest("details")?.open,
+      ).toBe(false);
+      expect($(f.host, "marvel0-autonomy-overview-round")).not.toBeNull();
+      f.state.runFail = null;
+      await waitFor(() => !$(f.host, "marvel0-autonomy-stale"));
+      expect(text($(f.host, "marvel0-autonomy-hint"))).toBe(currentHint);
+    },
+  );
+
+  test("a legacy non-resumable wait keeps its reason without attributing a first reset step", async () => {
+    const { host } = await openStep({
+      run: runDoc("await_resume", (doc) => {
+        doc.wait.enter = false;
+        doc.wait.reason = "startup_home_not_executed";
+      }),
+    });
+    expect(text($(host, "marvel0-autonomy-hint"))).toBe(
+      E["marvel0.autonomy.recovery.wait_quit"],
+    );
+    expect(text($(host, "marvel0-autonomy-wait"))).toContain(
+      E["marvel0.autonomy.waitreason.startup_home_not_executed"],
+    );
+    expect(keyButton(host, "resume_ask")).toBeNull();
+    expect(keyButton(host, "quit")).not.toBeNull();
+  });
+
   test("the WAIT block quotes D, says why, and puts the reminder to restore the scene before the keys", async () => {
     // The backend marks the wait that needs the scene restored; the sample of a
     // resume with Enter only does not, so this one is marked here.
@@ -492,9 +607,14 @@ describe("what the card says besides the keys", () => {
         E["marvel0.autonomy.honest"],
       ]);
       expect(honest.closest("details")).toBeNull();
-      expect(E["marvel0.autonomy.honest"]).toMatch(/not an emergency stop/);
-      expect(E["marvel0.autonomy.honest"]).toMatch(/Stop is Ctrl\+C/);
-      expect(E["marvel0.autonomy.honest"]).toMatch(
+      const more = honest.parentElement!.querySelector("details");
+      expect(more?.open).toBe(false);
+      expect(text(more)).toContain(E["marvel0.autonomy.controls.scope"]);
+      expect(E["marvel0.autonomy.controls.scope"]).toMatch(
+        /not an emergency stop/,
+      );
+      expect(E["marvel0.autonomy.controls.scope"]).toMatch(/Stop is Ctrl\+C/);
+      expect(E["marvel0.autonomy.controls.scope"]).toMatch(
         /cannot stop another program of the same account/,
       );
     },
@@ -525,7 +645,7 @@ describe("how the card is laid out", () => {
   test("after the exit, what happened comes first: the exit, what is left behind, the way to the run's page, then the rest", async () => {
     const { host } = await openStep({ run: runDoc("ended_hangup") });
     const ended = $(host, "marvel0-autonomy-ended");
-    expect(before(ended, $(host, "marvel0-autonomy-progress"))).toBe(true);
+    expect(before(ended, $(host, "marvel0-autonomy-overview"))).toBe(true);
     expect(before($(host, "marvel0-autonomy-status"), ended)).toBe(true);
   });
 

@@ -49,6 +49,7 @@ from typing import NamedTuple
 from . import console_text, control, metrics
 from . import grasp_assist as ga
 from .adapters import human
+from .journal import first_reset_pending
 
 ENTER = ("\n", "\r")
 QUIT = ("q", "Q", "\x04")
@@ -149,6 +150,10 @@ WAIT_REASONS = {
     "grasp_assist_aborted": (
         "wait_grasp_assist_aborted",
         "todo_grasp_assist_aborted",
+    ),
+    "first_reset_unconfirmed": (
+        "wait_first_reset_unconfirmed",
+        "todo_first_reset_new_run",
     ),
 }
 # Which note explains a subtask_loop wait, and which sentence it gets
@@ -312,13 +317,13 @@ def status_row(state=None, reason=None, note=None):
     return None
 
 
-def wait_reason(orch) -> str:
+def wait_reason(orch, *, raw: bool = False) -> str:
     """The reason of the latest committed move into WAIT_HUMAN (``""`` if
     none); the console and the old terminal path of ``fr3_run`` both use it
     to decide whether a resume needs the second confirmation."""
     for event in reversed(orch.journal.events):
         if event.record == "committed" and event.to_state == "WAIT_HUMAN":
-            if getattr(event, "from_state", None) == "GRASP_ASSIST":
+            if not raw and getattr(event, "from_state", None) == "GRASP_ASSIST":
                 # Whatever sent the run to a person out of the takeover (an abort, a
                 # stop or a failed start after the hand-back), its gate is closed and
                 # the run cannot be resumed: one text, "a new run is needed".
@@ -1349,9 +1354,6 @@ class Console:
 
     # ------------------------------------------------------------ WAIT_HUMAN
 
-    def _wait_reason(self) -> str:
-        return wait_reason(self.orch)
-
     def wait_human(self) -> bool:
         """The run waits for a person. ``True``: resumed (here or by the
         page), the driver runs again; ``False``: the run was ended."""
@@ -1362,9 +1364,14 @@ class Console:
         while True:
             self.keys.flush()  # a stale Enter must not resume or stop anything
             expected_seq = orch.journal.next_seq
-            reason = self._wait_reason()
-            happened_key, todo_key = WAIT_REASONS.get(reason, WAIT_OTHER)
-            happened_key, fields = self._wait_detail(reason, happened_key)
+            pending = first_reset_pending(orch.journal.events)
+            reason = wait_reason(orch, raw=pending)
+            if pending:
+                happened_key, todo_key = WAIT_REASONS["first_reset_unconfirmed"]
+                fields = {"reason": reason}
+            else:
+                happened_key, todo_key = WAIT_REASONS.get(reason, WAIT_OTHER)
+                happened_key, fields = self._wait_detail(reason, happened_key)
             self.say("")
             self.say(
                 self.line(
@@ -1372,7 +1379,10 @@ class Console:
                     self.t(todo_key) + self._label_hint(),
                 )
             )
-            phase = self._subtask_phase_line()
+            # The routine reverse-loop hint assumes a partly restored scene
+            # and tells the operator what to do before Enter. Neither follows
+            # from an unacknowledged first reset action.
+            phase = None if pending else self._subtask_phase_line()
             if phase:
                 self.say(self.line(phase))
             if reason not in ROUTINE_WAITS:
@@ -1381,7 +1391,7 @@ class Console:
             self._at = "waiting for a person"
             try:
                 found = self._wait_key(
-                    self._handler("enter"),
+                    self._handler(None if pending else "enter"),
                     moved=lambda: orch.state != "WAIT_HUMAN",
                 )
             finally:
@@ -1802,6 +1812,8 @@ class Console:
         self._say_quietly("=" * 60)
         self._say_quietly(self.t("fault_title", code=code))
         self._say_quietly(self.t("fault_meaning", meaning=meaning))
+        if first_reset_pending(orch.journal.events):
+            self._say_quietly(self.t("wait_first_reset_unconfirmed", reason=code))
         details = shown_notes(orch.notes)[-6:]
         if orch.halted:
             details.append(("halted", str(orch.halted)[:300]))

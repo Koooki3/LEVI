@@ -497,8 +497,7 @@ describe("a level B key stands behind a window", () => {
     expect(confirmOf().disabled).toBe(false);
     f.state.run = null; // the reads fail from now on
     await wait(600);
-    expect(confirmOf().disabled).toBe(true);
-    await click(confirmOf());
+    expect(dialog()).toBeNull();
     expect(callsOf(f.state, "key")).toEqual([]);
   });
 
@@ -558,11 +557,11 @@ describe("a level B key stands behind a window", () => {
 
   test("the progress of the forward subtask and of the rounds, from the journal", async () => {
     const { host } = await openStep({ run: runDoc("forward_running") });
-    const progress = $(host, "marvel0-autonomy-progress")!;
-    expect(progress.querySelectorAll("[role=progressbar]")).toHaveLength(2);
-    expect(text(progress)).toContain("Round 1 of 5");
-    expect(text(progress)).toContain("step 66 of 200");
-    expect(text(progress)).toContain("Rounds released: 1. Discarded: 0.");
+    expect($(host, "marvel0-autonomy-progress")).toBeNull();
+    expect(text($(host, "marvel0-autonomy-overview-round"))).toBe("1 / 5");
+    expect(text($(host, "marvel0-autonomy-overview-step"))).toBe("66 / 200");
+    expect(text($(host, "marvel0-autonomy-overview-released"))).toBe("1");
+    expect(text($(host, "marvel0-autonomy-overview-discarded"))).toBe("0");
   });
 });
 

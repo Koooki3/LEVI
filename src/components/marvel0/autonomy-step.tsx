@@ -32,7 +32,7 @@ import { autonomyApi, type AutonomyApi } from "./autonomy-api";
 import { AutonomyRunCard, StopCaption } from "./autonomy-run-card";
 import { PrepareCard } from "./autonomy-prepare";
 import { StartSummary } from "./autonomy-summary";
-import { AutonomyPlan } from "./autonomy-overview";
+import { AutonomyPlan, useRunFresh } from "./autonomy-overview";
 import { ResetHarnessCard } from "./reset-harness-card";
 import {
   LIMITS,
@@ -107,9 +107,11 @@ export function useCardStopOnScreen(active: boolean): boolean {
  * rule (the last good read says it is offered, however old that read is). */
 function StopDock({
   poll,
+  fresh,
   actions,
 }: {
   poll: ReturnType<typeof useAutonomyRun>;
+  fresh: boolean;
   actions: ReturnType<typeof useAutonomyActions>;
 }) {
   const { t } = useLocale();
@@ -127,11 +129,11 @@ function StopDock({
       <div className="rg-dock__info">
         <div className="rg-dock__line">
           {run && (
-            <Badge tone={STATE_TONE[run.state.id]}>
+            <Badge tone={fresh ? STATE_TONE[run.state.id] : "neutral"}>
               {t(stateKey(run.state.id))}
             </Badge>
           )}
-          {!poll.current && (
+          {!fresh && (
             <span className="rg-dock__stale">
               {t("marvel0.autonomy.run.stale")}
             </span>
@@ -201,7 +203,7 @@ export function AutonomyStep({
   // a change, so the page is not rendered once a second for nothing.
   const alive = runView?.d.alive ?? null;
   const stateId = runView?.state.id ?? null;
-  const current = run.current;
+  const current = useRunFresh(run.current, run.lastOk);
   // A D that was alive when its reads stopped is still a D the chain knows
   // (stale), not an idle one: the Stop dock keeps it from `lastSeen` too.
   const seenAlive = run.lastSeen?.alive === true;
@@ -232,18 +234,31 @@ export function AutonomyStep({
   const siteState = ready.value?.site.state ?? "ok";
   const unconfigured = ready.value !== null && siteState !== "ok";
   const showRun = hasRun(runView) || (run.loaded && runView === null);
-  const showRunCard = showRun && !(disabled && !runLive);
+  const showRunCard =
+    (showRun || (run.loaded && !current)) &&
+    (!disabled || runLive || seenAlive);
+  const showPrepare =
+    current &&
+    !runLive &&
+    (stateId === "idle" || stateId === "ended") &&
+    !disabled &&
+    !unconfigured &&
+    ready.loaded;
   const readProblem =
     ready.problem && !("format" in ready.problem) && !disabled
       ? ready.problem
       : null;
   const runCard = showRunCard ? (
-    <AutonomyRunCard poll={run} actions={actions} limits={limits} />
+    <AutonomyRunCard
+      poll={run}
+      fresh={current}
+      actions={actions}
+      limits={limits}
+    />
   ) : null;
-  const prepareCard =
-    !runLive && !disabled && !unconfigured && ready.loaded ? (
-      <PrepareCard poll={ready} actions={actions} />
-    ) : null;
+  const prepareCard = showPrepare ? (
+    <PrepareCard poll={ready} actions={actions} />
+  ) : null;
   return (
     <>
       <div className="rg-steps" data-testid="marvel0-autonomy">
@@ -255,10 +270,7 @@ export function AutonomyStep({
           <StepHeading n={5} id="marvel0-step-autonomy">
             {t("marvel0.autonomy.step")}
           </StepHeading>
-          <p className="rg-step__lead" data-testid="marvel0-autonomy-lead">
-            {t("marvel0.autonomy.lead")}
-          </p>
-          {!disabled && !unconfigured && ready.loaded && (
+          {showPrepare && (
             // Can a run start now, what stands in the way, and the next
             // action: the first thing under the heading, never folded.
             <StartSummary
@@ -268,12 +280,6 @@ export function AutonomyStep({
               evalLive={evalLive}
             />
           )}
-          {/* Always shown, never folded: what these buttons are and are not. */}
-          <Note tone="warning" className="rg-scope-note">
-            <strong data-testid="marvel0-autonomy-honest">
-              {t("marvel0.autonomy.honest")}
-            </strong>
-          </Note>
           {disabled && (
             // Switched off before a start, nothing on this step acts. Switched
             // off while a D runs, the keys that move the arm are refused and
@@ -331,29 +337,39 @@ export function AutonomyStep({
               </span>
             </Note>
           )}
-          {!ready.loaded && !run.loaded && (
+          {(!ready.loaded || !run.loaded) && (
             <p role="status" aria-busy="true" className="rg-muted">
               {t("marvel0.act.reading")}
             </p>
           )}
+          <Note tone="warning" className="rg-scope-note">
+            <strong data-testid="marvel0-autonomy-honest">
+              {t("marvel0.autonomy.honest")}
+            </strong>
+            <details className="rg-details">
+              <summary>{t("marvel0.autonomy.controls.details")}</summary>
+              <p>{t("marvel0.autonomy.controls.scope")}</p>
+              <p>{t("marvel0.autonomy.keys.once")}</p>
+            </details>
+          </Note>
           <div
             className="rg-autonomy__cards"
             data-testid="marvel0-autonomy-cards"
           >
-            {!showRunCard && <AutonomyPlan />}
             {/* While terminal D lives its card comes first (Stop, the keys, the
                 takeover); otherwise what a person does next, preparing a run,
                 comes before the card of the one that ended. */}
             {runLive && runCard}
             {prepareCard}
             {!runLive && runCard}
+            {!showRunCard && <AutonomyPlan />}
           </div>
           <ResetHarnessCard />
         </section>
       </div>
       {/* A child of the page, not of the step: a sticky bar is held inside its
           parent, and the step is out of view when the dock is needed. */}
-      <StopDock poll={run} actions={actions} />
+      <StopDock poll={run} fresh={current} actions={actions} />
     </>
   );
 }

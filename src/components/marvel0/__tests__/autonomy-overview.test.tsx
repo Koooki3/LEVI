@@ -6,9 +6,10 @@ import {
   AutonomyOverview,
   AutonomyPlan,
   loopPhase,
+  useRunFresh,
   LOOP_PHASES,
 } from "../autonomy-overview";
-import { runView, type StateId } from "../autonomy-doc";
+import { runView, type RunView, type StateId } from "../autonomy-doc";
 import { runDoc } from "./autonomy-fixtures";
 import { RUN_FRESH_MS } from "../autonomy-logic";
 import { WorkstationNav } from "../workstation-nav";
@@ -21,6 +22,18 @@ const view = (state: StateId = "forward_running") => {
   run.state.id = state;
   return run;
 };
+
+function PolledOverview({
+  run,
+  current,
+  lastOk,
+}: {
+  run: RunView;
+  current: boolean;
+  lastOk: number | null;
+}) {
+  return <AutonomyOverview run={run} fresh={useRunFresh(current, lastOk)} />;
+}
 
 describe("the operational overview", () => {
   test("shows only explicit phases, including repeated release and reverse", () => {
@@ -70,29 +83,54 @@ describe("the operational overview", () => {
       verdictLatched: false,
     };
     const { host, rerender } = await render(
-      <AutonomyOverview run={run} current lastOk={Date.now()} />,
+      <PolledOverview run={run} current lastOk={Date.now()} />,
     );
     expect(host.textContent).toContain("Move the egg");
     const count = (id: string) =>
       host.querySelector(`[data-testid="marvel0-autonomy-overview-${id}"]`)
         ?.textContent;
     expect(count("done")).toBe("1");
+    expect(count("released")).toBe("3");
+    expect(count("round")).toBe("3 / 5");
     expect(count("step")).toBe("— / —");
     expect(host.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
     expect(host.querySelector("button")).toBeNull();
     expect(host.querySelector("a")).toBeNull();
     await rerender(
-      <AutonomyOverview run={run} current={false} lastOk={Date.now()} />,
+      <PolledOverview run={run} current={false} lastOk={Date.now()} />,
     );
     expect(host.querySelector('[aria-current="step"]')).toBeNull();
     expect(host.textContent).toContain(en["marvel0.autonomy.overview.stale"]);
+  });
+
+  test("archived progress with no positive cap keeps the observed round and step", async () => {
+    const run = view();
+    run.progress = {
+      round: 1,
+      rounds: 0,
+      step: 3,
+      maxSteps: -1,
+      released: null,
+      discarded: null,
+      done: null,
+      verdictLatched: false,
+    };
+    const { host } = await render(<AutonomyOverview run={run} fresh={false} />);
+    expect(
+      host.querySelector('[data-testid="marvel0-autonomy-overview-round"]')
+        ?.textContent,
+    ).toBe("1 / —");
+    expect(
+      host.querySelector('[data-testid="marvel0-autonomy-overview-step"]')
+        ?.textContent,
+    ).toBe("3 / —");
   });
 
   test("a hung poll expires the phase even without any allowed keys", async () => {
     const run = view();
     run.keys = [];
     const { host } = await render(
-      <AutonomyOverview
+      <PolledOverview
         run={run}
         current
         lastOk={Date.now() - RUN_FRESH_MS + 100}
@@ -116,7 +154,7 @@ describe("the operational overview", () => {
     localStorage.setItem("levi-language", "zh");
     const { host } = await render(
       <LocaleProvider>
-        <AutonomyOverview run={view()} current lastOk={Date.now()} />
+        <PolledOverview run={view()} current lastOk={Date.now()} />
       </LocaleProvider>,
     );
     expect(host.textContent).toContain(zh["marvel0.autonomy.overview.title"]);

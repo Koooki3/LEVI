@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { click, setupDom, unmountAll } from "@/components/ds/__tests__/dom";
+import {
+  click,
+  setupDom,
+  unmountAll,
+  waitFor,
+} from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import zh from "@/i18n/zh.json";
 import { textFields, tick, type } from "./actions-helpers";
 import { $, openStep, text } from "./autonomy-helpers";
-import { callsOf, readyDoc, runDoc } from "./autonomy-fixtures";
+import { callsOf, noAnswer, readyDoc, runDoc } from "./autonomy-fixtures";
 
 setupDom();
 afterEach(() => {
@@ -28,10 +33,10 @@ const follows = (a: Element, b: Element) =>
   Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe("the summary at the top of step 5: can a run start now", () => {
-  test("it sits right under the heading and the lead, before the cards and before the readiness list", async () => {
+  test("it sits right under the step heading, before the cards and the readiness list", async () => {
     const { host } = await openStep({ ready: allMet() });
-    const lead = $(host, "marvel0-autonomy-lead")!;
-    expect(follows(lead, summary(host))).toBe(true);
+    const heading = host.querySelector("#marvel0-step-autonomy")!;
+    expect(heading.nextElementSibling).toBe(summary(host));
     expect(follows(summary(host), $(host, "marvel0-autonomy-cards")!)).toBe(
       true,
     );
@@ -45,7 +50,7 @@ describe("the summary at the top of step 5: can a run start now", () => {
     const f = await openStep({ ready: allMet() });
     expect(summary(f.host).getAttribute("data-state")).toBe("startable");
     expect(text($(f.host, "marvel0-autonomy-summary-headline"))).toContain(
-      "can start now",
+      "ready to start",
     );
     const start = summary(f.host).querySelector<HTMLButtonElement>(
       "[data-testid=marvel0-autonomy-start]",
@@ -82,7 +87,7 @@ describe("the summary at the top of step 5: can a run start now", () => {
     const box = summary(host);
     expect(box.getAttribute("data-state")).toBe("blocked");
     expect(text($(host, "marvel0-autonomy-summary-headline"))).toContain(
-      "Not yet",
+      "is blocked",
     );
     const start = box.querySelector<HTMLButtonElement>(
       "[data-testid=marvel0-autonomy-start]",
@@ -114,7 +119,7 @@ describe("the summary at the top of step 5: can a run start now", () => {
     const codes = Array.from(off.querySelectorAll("li")).map((li) =>
       li.getAttribute("data-code"),
     );
-    expect(codes).toContain("not_prepared");
+    expect(codes).not.toContain("not_prepared");
     expect(codes).toContain("gpu_free");
     const button = $(
       host,
@@ -129,14 +134,14 @@ describe("the summary at the top of step 5: can a run start now", () => {
     expect(callsOf(f.state, "prepare")).toEqual([]);
   });
 
-  test("a terminal D that lives: the summary says so with the state, offers no Start or Prepare, and the run card comes first", async () => {
+  test("a live terminal shows its state on the run card with no duplicate start summary", async () => {
     const { host } = await openStep({
       run: runDoc("forward_running"),
       ready: allMet(),
     });
-    expect(summary(host).getAttribute("data-state")).toBe("live");
-    expect(text($(host, "marvel0-autonomy-summary-headline"))).toContain(
-      "Terminal D is running",
+    expect(summary(host)).toBeNull();
+    expect(text($(host, "marvel0-autonomy-state"))).toBe(
+      E["marvel0.autonomy.state.forward_running"],
     );
     expect($(host, "marvel0-autonomy-start")).toBeNull();
     expect($(host, "marvel0-autonomy-summary-prepare")).toBeNull();
@@ -152,6 +157,41 @@ describe("the summary at the top of step 5: can a run start now", () => {
     expect(
       ($(host, "marvel0-autonomy-start") as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  test("the prepare and start controls wait for a confirmed idle or ended run", async () => {
+    const f = await openStep({ run: null, ready: allMet() });
+    const absent = () => {
+      for (const part of ["summary", "start", "start-says", "prepare-card"]) {
+        expect([part, $(f.host, "marvel0-autonomy-" + part)]).toEqual([
+          part,
+          null,
+        ]);
+      }
+    };
+    absent();
+    expect($(f.host, "marvel0-autonomy-unreadable")).not.toBeNull();
+    f.state.run = runDoc("idle");
+    await waitFor(() => $(f.host, "marvel0-autonomy-start"));
+    f.state.run = runDoc("await_release");
+    await waitFor(() => $(f.host, "marvel0-autonomy-stop"));
+    f.state.runFail = noAnswer();
+    await waitFor(() => $(f.host, "marvel0-autonomy-stale"));
+    absent();
+    await waitFor(() => $(f.host, "marvel0-autonomy-unreadable"), {
+      timeoutMs: 12000,
+      label: "discard the stale run document",
+    });
+    absent();
+    expect(
+      ($(f.host, "marvel0-autonomy-stop") as HTMLButtonElement).disabled,
+    ).toBe(false);
+    f.state.run = runDoc("ended_done");
+    f.state.runFail = null;
+    await click($(f.host, "marvel0-autonomy-run")!.querySelector("button"));
+    await waitFor(() => $(f.host, "marvel0-autonomy-start"));
+    expect($(f.host, "marvel0-autonomy-prepare-card")).not.toBeNull();
+    expect(callsOf(f.state, "start")).toEqual([]);
   });
 
   test("hosting switched off, or no site: the existing notes say it and there is no summary to act on", async () => {

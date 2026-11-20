@@ -935,7 +935,7 @@ def _legacy_line(orch, robot, expected_seq, tracking):
     return answer
 
 
-def _legacy_answer(orch, robot, tracking):
+def _legacy_answer(orch, robot, tracking, *, first_reset_unconfirmed=False):
     """The old WAIT_HUMAN path: ``"resume"`` (resume at the returned
     sequence), ``"stop"`` or ``"moved"`` (the wait is over without this
     terminal: run the driver again). ``resume`` resumes; any other line,
@@ -948,6 +948,9 @@ def _legacy_answer(orch, robot, tracking):
     _flush_terminal_input()
     expected_seq = orch.journal.next_seq
     answer = _legacy_line(orch, robot, expected_seq, tracking)
+    while first_reset_unconfirmed and answer == "resume":
+        print(operator_text("legacy_first_reset_new_run"))
+        answer = _legacy_line(orch, robot, expected_seq, tracking)
     if answer is LEGACY_MOVED:
         return "moved", expected_seq
     if answer is LEGACY_STOPPED or answer != "resume":
@@ -1088,6 +1091,10 @@ def print_fault(orch, directory):
     note details (raw exception and gripper reply text) and the journal path."""
     reason = str(getattr(orch, "fault_reason", None) or orch.halted or "unknown")
     lines = [operator_text("plain_fault_head", reason=reason)]
+    journal = getattr(orch, "journal", None)
+    if journal is not None and aeri_console.first_reset_pending(journal.events):
+        lines.append(operator_text("wait_first_reset_unconfirmed", reason=reason))
+        lines.append(operator_text("todo_startup_new_run"))
     # Only operational notes and the policy error text (cut to 300
     # characters): a judgement note carries the final verdict.
     for code, detail in aeri_console.shown_notes(orch.notes)[-8:]:
@@ -1558,13 +1565,25 @@ def assembled(
                 if operator.wait_human():
                     continue
                 return orch.state
-            print(operator_text("legacy_wait_human"))
+            pending = aeri_console.first_reset_pending(orch.journal.events)
+            if pending:
+                print(
+                    operator_text(
+                        "wait_first_reset_unconfirmed",
+                        reason=aeri_console.wait_reason(orch, raw=True),
+                    )
+                )
+                print(operator_text("legacy_first_reset_new_run"))
+            else:
+                print(operator_text("legacy_wait_human"))
             if not sys.stdin.isatty():
                 return state
             # The terminal and page share the original command/state core: in
             # tracking mode this driver is never held inside input() after a
             # page resume, a stop or a fault.
-            found, expected_seq = _legacy_answer(orch, robot, tracking is not None)
+            found, expected_seq = _legacy_answer(
+                orch, robot, tracking is not None, first_reset_unconfirmed=pending
+            )
             if found == "moved":
                 continue
             if found == "stop":

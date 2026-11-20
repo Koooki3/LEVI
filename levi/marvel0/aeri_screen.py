@@ -423,7 +423,7 @@ class Lexicon:
                     total=total,
                     tagged=True,
                     groups=(todo_key, reason, *match.groups()),
-                    names=("todo_key", "reason", *names),
+                    names=("todo_key", "wait_kind", *names),
                     **base,
                 )
         for key, kind, regex, names in self.body:
@@ -702,7 +702,12 @@ def _wait_block(seen: list, open_: Seen, lex: Lexicon) -> dict:
     ][-3:]
     todo_key = head.group("todo_key")
     return {
-        "reason": head.group("reason"),
+        "reason": head.group("wait_kind"),
+        **(
+            {"journal_reason": head.group("reason")}
+            if head.key == "wait_first_reset_unconfirmed"
+            else {}
+        ),
         "happened_key": head.key,
         "todo_key": todo_key,
         "text": head.text,

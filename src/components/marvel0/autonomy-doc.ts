@@ -348,6 +348,8 @@ export interface InventoryItem {
 
 export interface WaitView {
   reason: string | null;
+  /** Older run documents may omit whether Enter can resume this wait. */
+  enter: boolean | null;
   /** The wait needs a second confirmation before D resumes. */
   confirm: boolean;
   restoreScene: boolean;
@@ -396,6 +398,7 @@ export interface RunProfile {
 export interface RunView {
   /** The control file lets the page host D. */
   enabled: boolean;
+  firstResetUnconfirmed: boolean;
   runId: string | null;
   name: string | null;
   mode: Mode | null;
@@ -609,6 +612,7 @@ function waitView(raw: unknown): WaitView | null {
   if (!item) return null;
   return {
     reason: str(item.reason, 80),
+    enter: bool(item.enter),
     confirm: bool(item.confirm) === true,
     restoreScene: bool(item.restore_scene) === true,
     text: str(item.text, 400),
@@ -744,6 +748,7 @@ export function runView(raw: unknown, known: Known): RunView | null {
         }
       : null,
     wait: waitView(doc.wait),
+    firstResetUnconfirmed: doc.first_reset_unconfirmed === true,
     takeover: takeoverView(doc.takeover),
     keys: list(doc.keys).flatMap((entry) => {
       const key = keyView(entry, known);

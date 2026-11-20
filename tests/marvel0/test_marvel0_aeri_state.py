@@ -8,12 +8,15 @@ templates and journal line shapes. A state that is wrong here would press a
 key in front of the arm."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_marvel0_aeri_journal import FIX, run_dir
 from test_marvel0_aeri_screen import wait_text
 
+from levi.automatic.journal import first_reset_pending
 from levi.marvel0 import aeri_journal as jr
 from levi.marvel0 import aeri_screen as sc
 from levi.marvel0 import aeri_state as st
@@ -454,6 +457,238 @@ def test_the_second_step_answers_y_or_n_and_enter_is_gone(rig):
         by["resume_confirm"]["slot"] == "second"
         and by["resume_confirm"]["level"] == "B"
     )
+
+
+def first_reset_note(seq, code, episode, epoch):
+    return {
+        "sequence_no": seq,
+        "record": "note",
+        "run_id": "r",
+        "note": {
+            "code": code,
+            "detail": json.dumps({"episode_id": episode, "policy_epoch": epoch}),
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        None,
+        "",
+        "[]",
+        "{}",
+        '{"policy_epoch":3}',
+        '{"episode_id":"r.reset.0001","policy_epoch":true}',
+        '{"episode_id":"r.reset.0001","policy_epoch":3.5}',
+        '{"episode_id":"r.forward.0001","policy_epoch":3}',
+        '{"episode_id":"r.reset.0001","policy_epoch":3,"policy_epoch":4}',
+        '{"episode_id":"other.reset.0001","policy_epoch":3}',
+        "x" * 301,
+    ],
+)
+def test_malformed_pending_cannot_be_cleared_by_any_sent(rig, malformed):
+    rows = [
+        {
+            "sequence_no": 22,
+            "record": "note",
+            "run_id": "r",
+            "note": {"code": jr.FIRST_RESET_PENDING, "detail": malformed},
+        },
+        {
+            "sequence_no": 23,
+            "record": "note",
+            "run_id": "r",
+            "note": {"code": jr.FIRST_RESET_SENT, "detail": malformed},
+        },
+        first_reset_note(24, jr.FIRST_RESET_SENT, "r.reset.0001", 3),
+    ]
+    events = [
+        SimpleNamespace(note=SimpleNamespace(**r["note"]), run_id=r.get("run_id"))
+        for r in rows
+    ]
+    assert first_reset_pending(events)
+    view = rig.jview(21, extra=[*rows, *waited("operator_stop")])
+    assert view.first_reset_pending and view.bad_lines == 2
+    d = rig.look(view, wait_text(PROFILE.id, "operator_stop"))
+    assert allowed(rig.keys(d)) == ["quit"]
+
+
+@pytest.mark.parametrize("second_prompt", [False, True])
+def test_an_unacknowledged_first_reset_has_no_resume_or_confirmation(
+    rig, second_prompt
+):
+    marker = first_reset_note(22, jr.FIRST_RESET_PENDING, "r.reset.0001", 3)
+    wrong_epoch = first_reset_note(23, jr.FIRST_RESET_SENT, "r.reset.0001", 4)
+    wrong_episode = first_reset_note(24, jr.FIRST_RESET_SENT, "r.reset.0002", 3)
+    view = rig.jview(
+        21, extra=[marker, wrong_epoch, wrong_episode, *waited("operator_stop")]
+    )
+    screen = wait_text(PROFILE.id, "operator_stop")
+    if second_prompt:
+        screen += (
+            "[第 1/5 轮] " + PROFILE.data["texts"]["zh"]["confirm_resume"] + "\r\n"
+        )
+    d = rig.look(view, screen)
+    doc = st.document(rig.last, d, st.Context(now=rig.now))
+    assert doc["first_reset_unconfirmed"] is True
+    assert doc["wait"]["reason"] == "operator_stop"
+    assert not any(doc["wait"][k] for k in ("enter", "confirm", "text", "todo"))
+    assert allowed(rig.keys(d)) == ["quit"]
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_current_console_wait_line_agrees_with_the_durable_first_reset(rig, lang):
+    from levi.automatic import console, console_text
+
+    # Exercise the actual sentences without registering a hosted version.
+    words = console_text.Texts(lang)
+    base = st.PROFILES["main-4b93fb34"]
+    table = {
+        **base.data,
+        "texts": console_text.TEXT,
+        "wait_reasons": console.WAIT_REASONS,
+    }
+    rig.profile = replace(base, data=table)
+    rig.lex = sc.Lexicon(table, [], lang)
+    screen = (
+        words("tag", n=1, total=2)
+        + " "
+        + words(
+            "join",
+            happened=words("wait_first_reset_unconfirmed", reason="action_refused"),
+            todo=words("todo_first_reset_new_run"),
+        )
+        + "\r\n"
+    )
+    rows = [
+        first_reset_note(22, jr.FIRST_RESET_PENDING, "r.reset.0001", 3),
+        *waited("action_refused"),
+    ]
+    d = rig.look(rig.jview(21, extra=rows), screen)
+    assert d.wait["reason"] == "action_refused" and not d.wait["enter"]
+    assert allowed(rig.keys(d)) == ["quit"]
+    conflicting = screen.replace("action_refused", "operator_stop")
+    d = rig.look(rig.jview(21, extra=rows), conflicting)
+    assert d.wait is None and rig.keys(d) == []
+    assert st.stop_entry(d, rig.last)["allowed"]
+    # A stray terminal message on its own cannot create this disposition.
+    d = rig.look(rig.jview(21, extra=rows[1:]), screen)
+    assert d.wait is None and rig.keys(d) == []
+
+
+def test_unknown_profile_still_shows_durable_disposition_without_a_tty_key(rig):
+    pending = first_reset_note(22, jr.FIRST_RESET_PENDING, "r.reset.0001", 3)
+    d = rig.look(
+        rig.jview(21, extra=[pending, *waited("action_refused")]), profile=None
+    )
+    doc = st.document(rig.last, d, st.Context(now=rig.now))
+    assert doc["first_reset_unconfirmed"] and doc["keys"] == []
+    assert doc["state"]["reason"] == "profile_missing" and d.stop_open
+
+
+@pytest.mark.parametrize("state", ["RESET_ACTIVE", "FAULT_LOCKED", "COMPLETED"])
+@pytest.mark.parametrize("sent", [True, False])
+def test_first_reset_status_after_dispatch_lock_or_exit(rig, state, sent):
+    rows = [first_reset_note(22, jr.FIRST_RESET_PENDING, "r.reset.0001", 3)]
+    if sent:
+        rows.append(first_reset_note(23, jr.FIRST_RESET_SENT, "r.reset.0001", 3))
+    rows.append(
+        {
+            "sequence_no": 24,
+            "record": "committed",
+            "to_state": state,
+            "reason": "watchdog_timeout"
+            if state == "FAULT_LOCKED"
+            else "operator_stop",
+        }
+    )
+    view = rig.jview(21, extra=rows)
+    assert view.first_reset_pending is not sent
+    for alive in (True, False):
+        # A stale fault title on screen cannot replace the committed fault of
+        # the unacknowledged first reset.
+        screen = (
+            PROFILE.data["texts"]["zh"]["fault_title"].format(code="safety_stop")
+            + "\r\n"
+        )
+        d = rig.look(view, screen, alive=alive)
+        doc = st.document(rig.last, d, st.Context(now=rig.now))
+        assert bool(doc.get("first_reset_unconfirmed")) == (
+            not sent and (not alive or state != "RESET_ACTIVE")
+        )
+        if state == "FAULT_LOCKED" and alive and not sent:
+            assert rig.last.screen.fault == "safety_stop"
+            assert doc["state"]["params"]["code"] == "watchdog_timeout"
+
+
+def test_an_acknowledged_first_reset_does_not_block_an_ordinary_wait(rig):
+    rows = [
+        first_reset_note(22, jr.FIRST_RESET_PENDING, "r.reset.0001", 3),
+        first_reset_note(23, jr.FIRST_RESET_SENT, "r.reset.0001", 3),
+        *waited("operator_stop"),
+    ]
+    d = rig.look(rig.jview(21, extra=rows), wait_text(PROFILE.id, "operator_stop"))
+    doc = st.document(rig.last, d, st.Context(now=rig.now))
+    assert "first_reset_unconfirmed" not in doc
+    assert allowed(rig.keys(d)) == ["resume_ask", "quit"]
+
+
+def test_sent_without_a_run_id_cannot_clear_a_pending_action(rig):
+    pending = first_reset_note(22, jr.FIRST_RESET_PENDING, "r.reset.0001", 3)
+    sent = first_reset_note(23, jr.FIRST_RESET_SENT, "r.reset.0001", 3)
+    del sent["run_id"]
+    view = rig.jview(21, extra=[pending, sent, *waited("operator_stop")])
+    assert view.bad_lines == 1 and view.first_reset_pending
+    d = rig.look(view, wait_text(PROFILE.id, "operator_stop"))
+    assert allowed(rig.keys(d)) == ["quit"]
+
+
+def test_ended_run_does_not_report_a_missing_ack_until_the_journal_is_read(
+    rig, monkeypatch
+):
+    path = rig.tmp / jr.JOURNAL
+    pending = first_reset_note(0, jr.FIRST_RESET_PENDING, "r.reset.0001", 3)
+    sent = first_reset_note(1, jr.FIRST_RESET_SENT, "r.reset.0001", 3)
+    first_line = json.dumps(pending).encode() + b"\n"
+    path.write_bytes(first_line + json.dumps(sent).encode() + b"\n")
+    monkeypatch.setattr(jr, "READ_CAP", len(first_line))
+    reader = jr.JournalReader(path)
+    view = reader.poll()
+    assert view.first_reset_pending and view.unread_tail
+    d = rig.look(view, alive=False)
+    assert "first_reset_unconfirmed" not in st.document(
+        rig.last, d, st.Context(now=rig.now)
+    )
+    view = reader.poll()
+    assert not view.first_reset_pending and not view.unread_tail
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_old_wait_cannot_issue_a_key_before_the_live_journal_catches_up(
+    rig, monkeypatch, confirmed
+):
+    wait = waited("operator_stop")[0]
+    pending = first_reset_note(36, jr.FIRST_RESET_PENDING, "r.reset.0001", 3)
+    rows = [wait, {**wait, "sequence_no": 35, "to_state": "RESET_ACTIVE"}, pending]
+    if confirmed:
+        rows.append(first_reset_note(37, jr.FIRST_RESET_SENT, "r.reset.0001", 3))
+    rows.append({**wait, "sequence_no": 38, "from_state": "RESET_FINALIZE"})
+    lines = [json.dumps(row).encode() + b"\n" for row in rows]
+    path = rig.tmp / jr.JOURNAL
+    path.write_bytes(b"".join(lines))
+    reader = jr.JournalReader(path)
+    monkeypatch.setattr(jr, "READ_CAP", len(lines[0]))
+    view = reader.poll()
+    assert view.to_state == "WAIT_HUMAN" and view.unread_tail
+    screen = wait_text(PROFILE.id, "operator_stop")
+    while view.unread_tail:
+        d = rig.look(view, screen)
+        assert d.prompt is None and rig.keys(d) == []
+        assert st.stop_entry(d, rig.last)["allowed"]
+        view = reader.poll()
+    d = rig.look(view, screen)
+    assert allowed(rig.keys(d)) == (["resume_ask", "quit"] if confirmed else ["quit"])
 
 
 def test_a_wait_on_the_screen_that_is_not_the_journals_is_not_trusted(rig):

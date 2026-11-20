@@ -426,19 +426,19 @@ describe("what the page says about what the gates are worth", () => {
   });
 
   test("the fixed sentence says what the buttons are, what Stop is and what the checks are worth, in both languages", () => {
-    expect(E[`${P}honest`]).toMatch(/not an emergency stop/);
-    expect(E[`${P}honest`]).toMatch(
+    expect(E[`${P}controls.scope`]).toMatch(/not an emergency stop/);
+    expect(E[`${P}controls.scope`]).toMatch(
       /stands for pressing the same key in terminal D/,
     );
-    expect(E[`${P}honest`]).toMatch(
+    expect(E[`${P}controls.scope`]).toMatch(
       /Stop is Ctrl\+C: the arm stays where it is and does not go home/,
     );
-    expect(E[`${P}honest`]).toMatch(
+    expect(E[`${P}controls.scope`]).toMatch(
       /cannot stop another program of the same account/,
     );
-    expect(Z[`${P}honest`]).toContain("这不是急停");
-    expect(Z[`${P}honest`]).toContain("停止等于 Ctrl+C");
-    expect(Z[`${P}honest`]).toContain("防不了同一账号下的其他程序");
+    expect(Z[`${P}controls.scope`]).toContain("这不是急停");
+    expect(Z[`${P}controls.scope`]).toContain("停止等于 Ctrl+C");
+    expect(Z[`${P}controls.scope`]).toContain("防不了同一账号下的其他程序");
   });
 
   test("a key's hazard is said in the page's words for every key that moves the arm or may", () => {

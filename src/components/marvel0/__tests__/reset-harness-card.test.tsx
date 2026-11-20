@@ -39,6 +39,16 @@ describe("offline rehearsal inside autonomy", () => {
     expect(get(f.host, "final")?.textContent).toBe(
       en["resetHarness.final.pass"],
     );
+    expect(get(f.host, "reason")?.textContent).toBe(
+      en["resetHarness.reason.offline_contract_verified"],
+    );
+    expect(get(f.host, "holding")?.closest("details")).toBeNull();
+    expect(get(f.host, "handoff")?.closest("details")).toBeNull();
+    expect(get(f.host, "first-receipt")?.textContent).toBe(
+      en["resetHarness.firstReceiptUnavailable"],
+    );
+    expect(get(f.host, "first-receipt")?.closest("details")).toBeNull();
+    expect(get(f.host, "final")?.closest("details")).toBeNull();
     expect(f.host.textContent).toContain("synthetic_final_reset_verified");
     expect(f.host.textContent).toContain('"released": true');
     expect(f.host.textContent).toContain('"object_at_target": true');
@@ -96,12 +106,22 @@ describe("offline rehearsal inside autonomy", () => {
     const f = await open(fakeResetApi([completedReset()]));
     await waitFor(() => get(f.host, "events"));
     expect(get(f.host, "events")?.querySelectorAll("li")).toHaveLength(9);
-    expect(f.host.textContent).toContain("0.4200, -0.2100, 0.1000");
+    const diagnostics = get(f.host, "diagnostics");
+    const eventDetails = get(f.host, "event-details");
+    expect(diagnostics?.tagName).toBe("DETAILS");
+    expect(diagnostics?.hasAttribute("open")).toBe(false);
+    expect(eventDetails?.hasAttribute("open")).toBe(false);
+    expect(get(f.host, "events")?.closest("details")).toBe(eventDetails);
+    await click(diagnostics!.querySelector("summary"));
+    expect(diagnostics?.hasAttribute("open")).toBe(true);
+    expect(diagnostics?.textContent).toContain("0.4200, -0.2100, 0.1000");
     expect(f.host.textContent).toContain(en["resetHarness.holding"]);
     expect(get(f.host, "final")?.textContent).toBe(
       en["resetHarness.final.pass"],
     );
-    expect(f.host.textContent).toContain(en["resetHarness.tokensUnknown"]);
+    expect(diagnostics?.textContent).toContain(
+      en["resetHarness.tokensUnknown"],
+    );
     expect(f.host.textContent).toContain(en["resetHarness.physicalDenied"]);
     expect(f.state.writes).toHaveLength(0);
   });
@@ -118,8 +138,85 @@ describe("offline rehearsal inside autonomy", () => {
     );
     expect(get(f.host, "events")).toBeNull();
     expect(get(f.host, "handoff")?.textContent).toBe(
+      en["resetHarness.handoffPending"],
+    );
+    expect(get(f.host, "first-receipt")).toBeNull();
+  });
+  test("shows a blocked handoff separately from earlier holding and missing final observations", async () => {
+    const run = completedReset();
+    run.status = "blocked";
+    run.stage = "handoff";
+    run.events = run.events.slice(0, 5);
+    run.stage_seq = run.events.length;
+    run.events[4] = {
+      ...run.events[4],
+      status: "blocked",
+      reason: "task_policy_mismatch",
+    };
+    run.handoff = {
+      ...run.handoff,
+      eligible: false,
+      reason: "task_policy_mismatch",
+    };
+    run.final_observation = null;
+    const { host } = await open(fakeResetApi([run]));
+    await waitFor(() => get(host, "run"));
+    expect(get(host, "stage")?.textContent).toBe(
+      en["resetHarness.stage.handoff"],
+    );
+    expect(get(host, "reason")?.textContent).toBe(
+      en["resetHarness.reason.task_policy_mismatch"],
+    );
+    expect(get(host, "holding")?.textContent).toBe(
+      en["resetHarness.holding.pass"],
+    );
+    expect(get(host, "handoff")?.textContent).toBe(
       en["resetHarness.handoffBlocked"],
     );
+    expect(get(host, "first-receipt")).toBeNull();
+    expect(get(host, "final")?.textContent).toBe(
+      en["resetHarness.final.unknown"],
+    );
+    expect(get(host, "stop")).toBeNull();
+  });
+  test("marks a stale result and recovers it with a read-only refresh", async () => {
+    const f = fakeResetApi([queuedReset()]);
+    const read = f.api.run;
+    const { host } = await render(
+      <ResetHarnessCard api={f.api} pollMs={60000} />,
+    );
+    const snapshotShown = () =>
+      host.textContent?.includes(en["resetHarness.snapshot"]);
+    await waitFor(
+      () => f.state.reads.includes("offline-run-1") && !snapshotShown(),
+    );
+    f.api.run = async () => ({ ok: true, status: 200, data: null });
+    await click(get(host, "refresh-result"));
+    await waitFor(snapshotShown);
+    expect(get(host, "holding")?.textContent).toBe(
+      en["resetHarness.holding.unknown"],
+    );
+    f.api.run = read;
+    await click(get(host, "refresh-result"));
+    await waitFor(() => !snapshotShown());
+    expect(f.state.writes).toEqual([]);
+  });
+  test("shows loading separately from empty history", async () => {
+    const f = fakeResetApi();
+    let resolveCatalog!: (
+      value: Awaited<ReturnType<typeof f.api.catalog>>,
+    ) => void;
+    f.api.catalog = () =>
+      new Promise((resolve) => {
+        resolveCatalog = resolve;
+      });
+    const { host } = await render(<ResetHarnessCard api={f.api} />);
+    expect(host.textContent).toContain(en["resetHarness.loading"]);
+    expect(get(host, "start")?.hasAttribute("disabled")).toBe(true);
+    expect(host.textContent).not.toContain(en["resetHarness.noRuns"]);
+    resolveCatalog({ ok: true, status: 200, data: resetCatalog() });
+    await waitFor(() => host.textContent?.includes(en["resetHarness.noRuns"]));
+    expect(get(host, "start")?.hasAttribute("disabled")).toBe(false);
   });
   test("rejects a mixed physical response without enabling a start or showing success", async () => {
     const f = fakeResetApi();
@@ -134,6 +231,7 @@ describe("offline rehearsal inside autonomy", () => {
     );
     expect(get(host, "start")?.hasAttribute("disabled")).toBe(true);
     expect(get(host, "run")).toBeNull();
+    expect(host.textContent).not.toContain(en["resetHarness.noRuns"]);
     expect(f.state.writes).toHaveLength(0);
   });
   test("retains the start request ID after an unanswered write", async () => {
@@ -205,6 +303,9 @@ describe("offline rehearsal inside autonomy", () => {
     );
     await waitFor(() => get(host, "events"));
     expect(host.textContent).toContain(zh["resetHarness.boundary"]);
+    expect(get(host, "first-receipt")?.textContent).toBe(
+      zh["resetHarness.firstReceiptUnavailable"],
+    );
     expect(host.textContent).toContain(zh["resetHarness.final"]);
     expect(host.textContent).not.toContain("resetHarness.");
     localStorage.clear();

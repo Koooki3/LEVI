@@ -325,6 +325,9 @@ export function visibleKeys(run: RunView): KeyView[] {
   const homeless = run.profile !== null && !run.profile.startHome;
   return run.keys
     .filter((key) => {
+      if (run.firstResetUnconfirmed && key.id !== "quit") return false;
+      if (run.wait?.enter === false && key.id.startsWith("resume_"))
+        return false;
       if (homeless && key.id.startsWith("home_")) return false;
       // a code version without the takeover has no such buttons, whatever the
       // document lists (the backend lists none; this is the second layer)

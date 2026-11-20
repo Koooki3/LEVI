@@ -141,6 +141,9 @@ TEXT = {
         # --- subtask.grasp_assist: the bounded takeover before the reset policy
         "st_grasp_assist": "操作员接管抓取中（GRASP_ASSIST）：手放在急停上",
         "wait_grasp_assist_aborted": "接管已结束：机械臂停在原处，没有回位，夹爪保持当前状态，策略准入门保持关闭",
+        "wait_first_reset_unconfirmed": "自动回抓后，复位策略的首个动作未获确认。运行记录的原因是 {reason}",
+        "todo_first_reset_new_run": "本次运行无法继续。请检查现场，按 q 结束，再新建运行并重新确认",
+        "legacy_first_reset_new_run": "本次运行无法继续。请检查现场，输入 stop 结束，再新建运行并重新确认。",
         "todo_grasp_assist_aborted": "本次运行不能续跑（准入门保持关闭，按 [Enter] 会被拒绝）：请人工处理现场（必要时按 setup.md 手动回 Home、夹爪张开），按 q 结束，再新建运行",
         "assist_queued_abort": "提前敲下的键被丢弃，其中有 a/q：按放弃处理，没有执行任何移动",
         "assist_title": "GRASP_ASSIST：接管抓取，之后交给 reset 策略。这不是急停；手放在急停上。每个键只动一小步，超出限制的键被拒绝，不会发送。",
@@ -390,6 +393,9 @@ TEXT = {
         # --- subtask.grasp_assist: the bounded takeover before the reset policy
         "st_grasp_assist": "The operator is taking over the grasp (GRASP_ASSIST): keep a hand on the e-stop",
         "wait_grasp_assist_aborted": "The takeover ended: the arm stays where it is, not homed, the gripper as it is, the policy gate stays closed",
+        "wait_first_reset_unconfirmed": "The first reset policy action after the automatic grasp was not acknowledged. The recorded reason is {reason}",
+        "todo_first_reset_new_run": "This run cannot continue. Check the cell, press q to end the run, then create and confirm a new run",
+        "legacy_first_reset_new_run": "This run cannot continue. Check the cell, type stop to end the run, then create and confirm a new run.",
         "todo_grasp_assist_aborted": "This run cannot go on (the gate stays closed; [Enter] is refused): handle the cell by hand (home the arm with the gripper open as setup.md says if needed), press q to end, then start a new run",
         "assist_queued_abort": "Keys typed ahead were discarded and held an a/q: treated as an abort, nothing moved",
         "assist_title": "GRASP_ASSIST: you take over the grasp, then the reset policy runs. This is not an emergency stop; keep a hand on the e-stop. Every key moves a little; a key beyond a limit is refused and sends nothing.",

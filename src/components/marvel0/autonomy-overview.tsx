@@ -24,6 +24,7 @@ const PHASE_LABELS: Record<LoopPhase, string> = {
 const FACT_LABELS = {
   round: "marvel0.autonomy.overview.round",
   step: "marvel0.autonomy.overview.step",
+  released: "marvel0.autonomy.overview.released",
   done: "marvel0.autonomy.overview.done",
   discarded: "marvel0.autonomy.overview.discarded",
 };
@@ -89,32 +90,17 @@ function LoopStages({
 export function AutonomyPlan() {
   const { t } = useLocale();
   return (
-    <section
-      className="rg-aoverview"
-      aria-labelledby="marvel0-autonomy-plan-title"
-      data-testid="marvel0-autonomy-plan"
-    >
-      <h4 id="marvel0-autonomy-plan-title" className="rg-marker__title">
-        {t("marvel0.autonomy.plan.title")}
-      </h4>
+    <details className="rg-details" data-testid="marvel0-autonomy-plan">
+      <summary>{t("marvel0.autonomy.plan.title")}</summary>
       <p className="rg-muted rg-aoverview__note">
         {t("marvel0.autonomy.plan.note")}
       </p>
       <LoopStages preview />
-    </section>
+    </details>
   );
 }
 
-export function AutonomyOverview({
-  run,
-  current,
-  lastOk,
-}: {
-  run: RunView;
-  current: boolean;
-  lastOk: number | null;
-}) {
-  const { t } = useLocale();
+export function useRunFresh(current: boolean, lastOk: number | null): boolean {
   const [now, setNow] = useState(Date.now);
   // A hanging poll must expire independently of the card's key countdowns.
   useEffect(() => {
@@ -127,12 +113,23 @@ export function AutonomyOverview({
     return () => clearTimeout(timer);
   }, [current, lastOk]);
   const age = lastOk === null ? Infinity : Math.max(now, Date.now()) - lastOk;
-  const fresh = current && age >= 0 && age <= RUN_FRESH_MS;
+  return current && age >= 0 && age <= RUN_FRESH_MS;
+}
+
+export function AutonomyOverview({
+  run,
+  fresh,
+}: {
+  run: RunView;
+  fresh: boolean;
+}) {
+  const { t } = useLocale();
   const phase = loopPhase(run, fresh);
   const p = run.progress;
   const facts = [
     ["round", p?.round, p?.rounds],
     ["step", p?.step, p?.maxSteps],
+    ["released", p?.released],
     ["done", p?.done],
     ["discarded", p?.discarded],
   ] as const;
@@ -159,20 +156,28 @@ export function AutonomyOverview({
       </div>
       {run.task && <p className="rg-aoverview__task">{run.task}</p>}
       <LoopStages phase={phase} />
-      <p className="rg-muted rg-aoverview__note">
-        {t("marvel0.autonomy.overview.loop_note")}
-      </p>
       <dl className="rg-aoverview__facts">
         {facts.map(([id, value, max]) => (
           <div key={id}>
             <dt>{t(FACT_LABELS[id])}</dt>
             <dd data-testid={`marvel0-autonomy-overview-${id}`}>
               {value ?? "—"}
-              {(id === "round" || id === "step") && ` / ${max ?? "—"}`}
+              {(id === "round" || id === "step") &&
+                ` / ${max != null && max > 0 ? max : "—"}`}
             </dd>
           </div>
         ))}
       </dl>
+      {p?.verdictLatched && (
+        <p className="rg-aoverview__note">
+          {t("marvel0.autonomy.progress.verdict_used")}
+        </p>
+      )}
+      {(p?.discarded ?? 0) > 0 && (
+        <p className="rg-aoverview__note">
+          {t("marvel0.autonomy.progress.discard_adds")}
+        </p>
+      )}
     </section>
   );
 }

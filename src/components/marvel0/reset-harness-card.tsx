@@ -26,6 +26,14 @@ const statusKeys = {
   failed: "resetHarness.status.failed",
   stopped: "resetHarness.status.stopped",
 };
+const statusTones = {
+  queued: "neutral",
+  running: "info",
+  succeeded: "success",
+  blocked: "warning",
+  failed: "danger",
+  stopped: "neutral",
+} as const;
 const stageKeys: Record<string, string> = {
   created: "resetHarness.stage.created",
   observe: "resetHarness.stage.observe",
@@ -109,7 +117,9 @@ function RunDetails({
     pollMs,
     freshMs: Math.max(15000, pollMs * 3),
   });
-  const run = polled.value ?? initial;
+  const snapshot = polled.value ?? initial;
+  const run =
+    snapshot && snapshot.stage_seq >= highestSeq.current ? snapshot : null;
   const stop = async () => {
     if (stopping.current) return;
     stopping.current = true;
@@ -141,178 +151,252 @@ function RunDetails({
   };
   if (!run)
     return (
-      <Note tone="warning" role="status">
-        {t(polled.loaded ? "resetHarness.unavailable" : "resetHarness.loading")}
-      </Note>
+      <div className="rg-reset__actions">
+        <Note tone={polled.loaded ? "warning" : "info"} role="status">
+          {t(
+            polled.loaded ? "resetHarness.unavailable" : "resetHarness.loading",
+          )}
+        </Note>
+        {polled.loaded && (
+          <Button
+            variant="ghost"
+            onClick={() => void polled.refresh()}
+            data-testid="reset-harness-refresh-result"
+          >
+            {t("resetHarness.refreshResult")}
+          </Button>
+        )}
+      </div>
     );
+  const last = run.events.at(-1);
+  const reasonKey = `resetHarness.reason.${last?.reason}`;
+  const reason = t(reasonKey);
+  const handoffPending =
+    run.handoff.reason === "not_checked" ||
+    run.handoff.reason === "not_started";
+  // The offline v1 record includes the handoff check, but no per-action receipt.
+  const checkedHandoff = run.events.some(
+    (event) => event.stage === "handoff" && event.status === "succeeded",
+  );
   return (
     <section
       className="rg-reset__run"
       aria-label={t("resetHarness.result")}
       data-testid="reset-harness-run"
     >
-      <div className="rg-reset__actions">
-        <Badge
-          tone={
-            run.status === "blocked" || run.status === "failed"
-              ? "warning"
-              : "info"
-          }
-        >
-          {t(statusKeys[run.status])}
-        </Badge>
-        {resetRunActive(run) && (
-          <Button
-            onClick={() => void stop()}
-            loading={busy}
-            data-testid="reset-harness-stop"
-          >
-            {t("resetHarness.stop")}
-          </Button>
-        )}
-        <Button onClick={() => void polled.refresh()}>
-          {t("resetHarness.refreshResult")}
-        </Button>
-      </div>
       {!polled.current && (
         <Note tone="warning" role="status">
           {t("resetHarness.snapshot")}
         </Note>
       )}
+      <div className="rg-reset__runhead">
+        <div>
+          <span className="rg-reset__label">{t("resetHarness.stage")}</span>
+          <h5 className="rg-reset__stage" data-testid="reset-harness-stage">
+            {Object.hasOwn(stageKeys, run.stage) ? (
+              t(stageKeys[run.stage])
+            ) : (
+              <code lang="en">{run.stage}</code>
+            )}
+          </h5>
+        </div>
+        <div className="rg-reset__actions">
+          <span role="status">
+            <Badge tone={statusTones[run.status]}>
+              {t(statusKeys[run.status])}
+            </Badge>
+          </span>
+          {resetRunActive(run) && (
+            <Button
+              onClick={() => void stop()}
+              loading={busy}
+              data-testid="reset-harness-stop"
+            >
+              {t("resetHarness.stop")}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            onClick={() => void polled.refresh()}
+            data-testid="reset-harness-refresh-result"
+          >
+            {t("resetHarness.refreshResult")}
+          </Button>
+        </div>
+      </div>
       {problem && (
         <Note tone="warning" role="alert">
           {problem}
         </Note>
       )}
-      <dl className="rg-reset__facts">
-        <div>
-          <dt>{t("resetHarness.runId")}</dt>
-          <dd>
-            <code>{run.run_id}</code>
-          </dd>
-        </div>
-        <div>
-          <dt>{t("resetHarness.stage")}</dt>
-          <dd>
-            {stageKeys[run.stage] ? (
-              t(stageKeys[run.stage])
-            ) : (
-              <code lang="en">{run.stage}</code>
-            )}{" "}
-            · {run.stage_seq}
-          </dd>
-        </div>
-        <div>
-          <dt>{t("resetHarness.seed")}</dt>
-          <dd>{run.seed}</dd>
-        </div>
-        <div>
-          <dt>{t("resetHarness.elapsed")}</dt>
-          <dd>{seconds(run.elapsed_ms)}</dd>
-        </div>
-        <div>
-          <dt>{t("resetHarness.updated")}</dt>
-          <dd>
-            <time dateTime={run.updated_at}>{run.updated_at}</time>
-          </dd>
-        </div>
-        <div>
-          <dt>{t("resetHarness.usage")}</dt>
-          <dd>
-            {t("resetHarness.scriptedUsage")}
-            <br />
-            {t("resetHarness.tokensUnknown")}
-          </dd>
-        </div>
-      </dl>
-      <div className="rg-reset__checks">
-        <section aria-label={t("resetHarness.target")}>
-          <h4>{t("resetHarness.target")}</h4>
-          {run.target ? (
-            <>
-              <p>
-                <code>{run.target.object_id}</code> ·{" "}
-                <code>{run.target.region_id}</code>
-              </p>
-              <p>
-                <code>
-                  {run.target.position_xyz.map((x) => x.toFixed(4)).join(", ")}{" "}
-                  m
-                </code>
-              </p>
-              <p>
-                {t("resetHarness.frame")}: <code>{run.target.frame_id}</code> ·{" "}
-                {t("resetHarness.source")}: <code>{run.target.source}</code>
-              </p>
-            </>
+      {(!last || !resetRunActive(run)) && (
+        <p className="rg-reset__reason" data-testid="reset-harness-reason">
+          {!last ? (
+            t("resetHarness.noEvents")
+          ) : reason === reasonKey ? (
+            <code lang="en">{last.reason}</code>
           ) : (
-            <p>{t("resetHarness.noTarget")}</p>
+            reason
           )}
-        </section>
-        <section aria-label={t("resetHarness.holding")}>
-          <h4>{t("resetHarness.holding")}</h4>
-          <p data-testid="reset-harness-holding">
+        </p>
+      )}
+      <dl className="rg-reset__checks">
+        <div>
+          <dt>{t("resetHarness.holding")}</dt>
+          <dd data-testid="reset-harness-holding">
             {t(holdingKeys[run.holding.status])}
-          </p>
-          <code lang="en">{run.holding.reason}</code>
-          <Evidence value={run.holding.evidence} />
-        </section>
-        <section aria-label={t("resetHarness.handoff")}>
-          <h4>{t("resetHarness.handoff")}</h4>
-          <p data-testid="reset-harness-handoff">
+          </dd>
+        </div>
+        <div>
+          <dt>{t("resetHarness.handoff")}</dt>
+          <dd data-testid="reset-harness-handoff">
             {t(
               run.handoff.eligible
                 ? "resetHarness.handoffEligible"
-                : "resetHarness.handoffBlocked",
+                : handoffPending
+                  ? "resetHarness.handoffPending"
+                  : "resetHarness.handoffBlocked",
             )}
-          </p>
-          <code lang="en">{run.handoff.reason}</code>
-          <p>
-            {t("resetHarness.policyEpoch")}:{" "}
-            {run.handoff.policy_epoch ?? t("resetHarness.unknown")}
-          </p>
-          <p>{t("resetHarness.physicalDenied")}</p>
-        </section>
-        <section aria-label={t("resetHarness.final")}>
-          <h4>{t("resetHarness.final")}</h4>
-          <p data-testid="reset-harness-final">
-            {t(finalKeys[run.final_observation?.status ?? "unknown"])}
-          </p>
-          {run.final_observation && (
-            <>
-              <code lang="en">{run.final_observation.reason}</code>
-              <Evidence value={run.final_observation.evidence} />
-            </>
+          </dd>
+          {checkedHandoff && (
+            <dd
+              className="rg-reset__receipt"
+              data-testid="reset-harness-first-receipt"
+            >
+              {t("resetHarness.firstReceiptUnavailable")}
+            </dd>
           )}
-        </section>
-      </div>
-      <h4>{t("resetHarness.events")}</h4>
-      <p className="rg-muted">{t("resetHarness.eventsHint")}</p>
-      {run.events.length === 0 ? (
-        <p>{t("resetHarness.noEvents")}</p>
-      ) : (
-        <ol className="rg-reset__events" data-testid="reset-harness-events">
-          {run.events.map((event) => (
-            <li key={event.seq}>
-              <div className="rg-reset__eventhead">
-                <strong>
-                  {event.seq}.{" "}
-                  {stageKeys[event.stage] ? (
-                    t(stageKeys[event.stage])
-                  ) : (
-                    <code lang="en">{event.stage}</code>
-                  )}
-                </strong>
-                <span>
-                  {t(eventStatusKeys[event.status])} ·{" "}
-                  {seconds(event.elapsed_ms)}
-                </span>
-              </div>
-              <code lang="en">{event.reason}</code>
-              <Evidence value={event.evidence} />
-            </li>
-          ))}
-        </ol>
+        </div>
+        <div>
+          <dt>{t("resetHarness.final")}</dt>
+          <dd data-testid="reset-harness-final">
+            {t(finalKeys[run.final_observation?.status ?? "unknown"])}
+          </dd>
+        </div>
+      </dl>
+      <details
+        className="rg-reset__disclosure"
+        data-testid="reset-harness-diagnostics"
+      >
+        <summary>{t("resetHarness.diagnostics")}</summary>
+        <dl className="rg-reset__facts">
+          <div>
+            <dt>{t("resetHarness.runId")}</dt>
+            <dd>
+              <code>{run.run_id}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>{t("resetHarness.scenario")}</dt>
+            <dd>{t(`resetHarness.scenarios.${run.scenario_id}`)}</dd>
+          </div>
+          <div>
+            <dt>{t("resetHarness.seed")}</dt>
+            <dd>{run.seed}</dd>
+          </div>
+          <div>
+            <dt>{t("resetHarness.elapsed")}</dt>
+            <dd>{seconds(run.elapsed_ms)}</dd>
+          </div>
+          <div>
+            <dt>{t("resetHarness.updated")}</dt>
+            <dd>
+              <time dateTime={run.updated_at}>{run.updated_at}</time>
+            </dd>
+          </div>
+          <div>
+            <dt>{t("resetHarness.usage")}</dt>
+            <dd>
+              {t("resetHarness.scriptedUsage")}
+              <br />
+              {t("resetHarness.tokensUnknown")}
+            </dd>
+          </div>
+          <div>
+            <dt>{t("resetHarness.target")}</dt>
+            <dd>
+              {run.target ? (
+                <>
+                  <code>
+                    {run.target.object_id} · {run.target.region_id}
+                  </code>
+                  <br />
+                  <code>
+                    {run.target.position_xyz
+                      .map((x) => x.toFixed(4))
+                      .join(", ")}{" "}
+                    m
+                  </code>
+                  <br />
+                  {t("resetHarness.frame")} · <code>{run.target.frame_id}</code>
+                  <br />
+                  {t("resetHarness.source")} · <code>{run.target.source}</code>
+                </>
+              ) : (
+                t("resetHarness.noTarget")
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>{t("resetHarness.holding")}</dt>
+            <dd>
+              <code lang="en">{run.holding.reason}</code>
+              <Evidence value={run.holding.evidence} />
+            </dd>
+          </div>
+          <div>
+            <dt>{t("resetHarness.handoff")}</dt>
+            <dd>
+              <code lang="en">{run.handoff.reason}</code>
+              <br />
+              {t("resetHarness.policyEpoch")} ·{" "}
+              {run.handoff.policy_epoch ?? t("resetHarness.unknown")}
+              <br />
+              {t("resetHarness.physicalDenied")}
+            </dd>
+          </div>
+          {run.final_observation && (
+            <div>
+              <dt>{t("resetHarness.final")}</dt>
+              <dd>
+                <code lang="en">{run.final_observation.reason}</code>
+                <Evidence value={run.final_observation.evidence} />
+              </dd>
+            </div>
+          )}
+        </dl>
+      </details>
+      {last && (
+        <details
+          className="rg-reset__disclosure"
+          data-testid="reset-harness-event-details"
+        >
+          <summary>
+            {t("resetHarness.events")} ({run.events.length})
+          </summary>
+          <ol className="rg-reset__events" data-testid="reset-harness-events">
+            {run.events.map((event) => (
+              <li key={event.seq}>
+                <div className="rg-reset__eventhead">
+                  <strong>
+                    {event.seq}.{" "}
+                    {Object.hasOwn(stageKeys, event.stage) ? (
+                      t(stageKeys[event.stage])
+                    ) : (
+                      <code lang="en">{event.stage}</code>
+                    )}
+                  </strong>
+                  <span>
+                    {t(eventStatusKeys[event.status])} ·{" "}
+                    {seconds(event.elapsed_ms)}
+                  </span>
+                </div>
+                <code lang="en">{event.reason}</code>
+                <Evidence value={event.evidence} />
+              </li>
+            ))}
+          </ol>
+        </details>
       )}
     </section>
   );
@@ -418,10 +502,9 @@ export function ResetHarnessCard({
         <h4 className="rg-marker__title" data-testid="reset-harness-title">
           {t("resetHarness.title")}
         </h4>
-        <Badge tone="neutral">{t("resetHarness.offline")}</Badge>
+        <p className="rg-reset__boundary">{t("resetHarness.boundary")}</p>
       </div>
       <div className="rg-reset__body">
-        <Note>{t("resetHarness.boundary")}</Note>
         {catalog.problem && (
           <Note tone="warning" role="status">
             {t("resetHarness.catalogUnavailable")}
@@ -460,7 +543,6 @@ export function ResetHarnessCard({
           </Field>
           <Field
             label={t("resetHarness.seed")}
-            hint={t("resetHarness.seedHint")}
             error={!seedValid ? t("resetHarness.seedInvalid") : undefined}
           >
             <Input
@@ -474,9 +556,8 @@ export function ResetHarnessCard({
               onChange={(event) => setSeed(event.target.value)}
             />
           </Field>
-        </div>
-        <div className="rg-reset__actions">
           <Button
+            variant="primary"
             onClick={() => void start()}
             loading={busy}
             disabled={!catalog.current || !seedValid || !allowedScenario}
@@ -488,32 +569,34 @@ export function ResetHarnessCard({
                 : "resetHarness.start",
             )}
           </Button>
-          <Button onClick={() => void catalog.refresh()}>
-            {t("resetHarness.refreshHistory")}
-          </Button>
         </div>
         {problem && (
           <Note tone="warning" role="alert">
             {problem}
           </Note>
         )}
-        {runs.length > 0 ? (
-          <Field label={t("resetHarness.history")}>
-            <Select
-              value={id ?? ""}
-              onChange={(event) => setSelected(event.target.value)}
-              data-testid="reset-harness-history"
-            >
-              {runs.map((r) => (
-                <option key={r.run_id} value={r.run_id}>
-                  {r.run_id} · {t(statusKeys[r.status])} · {r.seed}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : (
-          catalog.loaded && <p>{t("resetHarness.noRuns")}</p>
-        )}
+        <div className="rg-reset__history">
+          {runs.length > 0 ? (
+            <Field label={t("resetHarness.history")}>
+              <Select
+                value={id ?? ""}
+                onChange={(event) => setSelected(event.target.value)}
+                data-testid="reset-harness-history"
+              >
+                {runs.map((r) => (
+                  <option key={r.run_id} value={r.run_id}>
+                    {r.run_id} · {t(statusKeys[r.status])} · {r.seed}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : (
+            catalog.current && <p>{t("resetHarness.noRuns")}</p>
+          )}
+          <Button variant="ghost" onClick={() => void catalog.refresh()}>
+            {t("resetHarness.refreshHistory")}
+          </Button>
+        </div>
         {id && (
           <RunDetails
             key={id}

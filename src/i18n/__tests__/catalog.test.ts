@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import ts from "typescript";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { RESET_SCENARIOS } from "@/components/marvel0/reset-harness-doc";
 import en from "@/i18n/en.json";
 import zh from "@/i18n/zh.json";
 
@@ -105,6 +106,7 @@ function catalogueUses(): { literals: Found[]; templates: Template[] } {
  * set. Every dotted template prefix must be listed here, with all its members
  * in the catalogue (a member missing shows its raw key to the reader). */
 const TEMPLATE_KEYS: Record<string, string[]> = {
+  "resetHarness.scenarios.": [...RESET_SCENARIOS],
   "report.state.": ["running", "done", "blocked", "waiting", "planned"],
   "report.milestone.": ["done", "current", "next"],
   // The kinds of a workspace change (`SyncChange["kind"]`, workbench/page.tsx).

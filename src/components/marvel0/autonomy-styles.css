@@ -20,6 +20,7 @@
   border-radius: var(--ds-radius-md);
 }
 .rg-reset__header,
+.rg-reset__runhead,
 .rg-reset__actions,
 .rg-reset__eventhead {
   display: flex;
@@ -36,23 +37,86 @@
   min-width: 0;
 }
 .rg-reset__form,
+.rg-reset__history,
 .rg-reset__checks,
 .rg-reset__facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: var(--ds-space-3);
 }
+.rg-reset__form {
+  grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr) auto;
+  align-items: end;
+}
+.rg-reset__history {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.rg-reset__history p,
+.rg-reset__boundary,
+.rg-reset__reason,
+.rg-reset__checks,
 .rg-reset__facts {
   margin: 0;
 }
+.rg-reset__run {
+  border-top: 1px solid var(--ds-separator);
+  padding-top: var(--ds-space-4);
+}
+.rg-reset__runhead {
+  justify-content: space-between;
+}
+.rg-page .rg-reset__stage {
+  margin: 0;
+  font-size: var(--ds-text-title-3-size);
+  font-weight: var(--ds-weight-semibold);
+  overflow-wrap: anywhere;
+}
+.rg-reset__boundary,
+.rg-reset__label,
+.rg-reset__checks dt,
 .rg-reset__facts dt {
   color: var(--ds-text-secondary);
+}
+.rg-reset__label,
+.rg-reset__checks dt,
+.rg-reset__facts dt {
+  font-size: var(--ds-text-caption-size);
+}
+.rg-reset__checks {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ds-space-3) var(--ds-space-4);
+  background: var(--ds-surface-sunken);
+  border-radius: var(--ds-radius-md);
+  padding: var(--ds-space-3);
+}
+.rg-reset__checks dd {
+  margin: var(--ds-space-1) 0 0;
+  font-size: var(--ds-text-callout-size);
+  font-weight: var(--ds-weight-semibold);
+}
+.rg-reset__checks .rg-reset__receipt {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-caption-size);
+  font-weight: var(--ds-weight-regular);
+}
+.rg-reset__reason,
+.rg-reset__checks dd {
+  overflow-wrap: anywhere;
+}
+.rg-reset__disclosure > summary {
+  padding: var(--ds-space-2) 0;
+  cursor: pointer;
+  font-size: var(--ds-text-callout-size);
+  font-weight: var(--ds-weight-medium);
+}
+.rg-reset__disclosure[open] > summary {
+  margin-bottom: var(--ds-space-2);
 }
 .rg-reset__facts dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.rg-reset__checks > section,
 .rg-reset__events > li {
   padding: var(--ds-space-3);
   border: 1px solid var(--ds-separator);
@@ -75,6 +139,11 @@
   overflow: auto;
 }
 @media (max-width: 639px) {
+  .rg-reset__form,
+  .rg-reset__history,
+  .rg-reset__checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .rg-reset .ds-btn {
     min-height: 48px;
   }
@@ -190,17 +259,6 @@
   width: 100%;
   min-height: 64px;
   font-size: var(--ds-text-title-3-size);
-}
-
-/* Progress of the rounds, from D's journal. */
-.rg-aprogress {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ds-space-1);
-}
-.rg-page .rg-aprogress__facts {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
 }
 
 /* The objects the vision model listed. */
@@ -401,12 +459,6 @@
   color: var(--ds-text-secondary);
   text-decoration: line-through;
 }
-.rg-akeys__lock {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-space-2);
-}
-
 /* The agent's queue, D's screen, the clicks, the end. */
 .rg-page .rg-aqueue {
   margin: 0;

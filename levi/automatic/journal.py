@@ -82,6 +82,8 @@ PLAN_FILE = "plan.json"
 INITIAL_STATE = "PREFLIGHT"
 ZEROS = "0" * 64
 SCHEMA = aeri.SCHEMAS["run_event"]
+FIRST_RESET_PENDING = "grasp_assist_first_reset_pending"
+FIRST_RESET_SENT = "grasp_assist_first_reset_sent"
 # Fields only the journal writes.
 RESERVED = frozenset(
     {
@@ -96,6 +98,57 @@ RESERVED = frozenset(
         "prev_sha256",
     }
 )
+
+
+class _FirstResetIdentity(aeri.Part):
+    episode_id: aeri.EpisodeId
+    policy_epoch: aeri.Count
+
+
+def _first_reset_key(detail, run_id) -> str | None:
+    if not isinstance(detail, str) or len(detail) > 300:
+        return None
+    try:
+        identity = _FirstResetIdentity.model_validate(aeri._decode(detail))
+    except ValueError:
+        return None
+    run, role, number = aeri.episode_parts(identity.episode_id)
+    if (
+        role != "reset"
+        or not number
+        or not identity.policy_epoch
+        or run != run_id
+    ):
+        return None
+    # The writer uses the identical JSON on both notes; keep the same match
+    # as recovery already required for valid identities.
+    return detail
+
+
+def fold_first_reset(pending: set[str | None], code: str, detail, run_id) -> bool:
+    """A malformed pending note remains unresolved. No acknowledgement can
+    clear that sentinel. Return whether the writer's identity was valid."""
+    key = _first_reset_key(detail, run_id)
+    if code == FIRST_RESET_PENDING:
+        pending.add(key)
+    elif code == FIRST_RESET_SENT and key is not None:
+        pending.discard(key)
+    return key is not None
+
+
+def first_reset_pending(events) -> bool:
+    """A first policy action has no matching acknowledgement in this journal."""
+    pending: set[str | None] = set()
+    for event in events:
+        note = getattr(event, "note", None)
+        if note is not None and note.code in (FIRST_RESET_PENDING, FIRST_RESET_SENT):
+            fold_first_reset(
+                pending,
+                note.code,
+                getattr(note, "detail", None),
+                getattr(event, "run_id", None),
+            )
+    return bool(pending)
 
 
 class JournalError(Exception):

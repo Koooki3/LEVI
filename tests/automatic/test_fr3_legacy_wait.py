@@ -209,6 +209,30 @@ def test_other_reasons_resume_with_one_line(tmp_path, monkeypatch, reason, capsy
     assert "二次确认" not in capsys.readouterr().out
 
 
+def test_first_reset_without_ack_in_the_legacy_wait(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(console_text.ENV_LANG, "en")
+    to_human = R.Orchestrator._to_human
+
+    def pending_before_wait(orch, reason):
+        orch._sub_note(
+            "grasp_assist_first_reset_pending",
+            {"episode_id": "real-test.reset.0001", "policy_epoch": 3},
+        )
+        return to_human(orch, reason)
+
+    monkeypatch.setattr(R.Orchestrator, "_to_human", pending_before_wait)
+    r, term, state = legacy(
+        tmp_path, monkeypatch, "preflight_failed", ["resume", "stop"]
+    )
+    assert state == "COMPLETED" and resumes(r) == []
+    assert term.prompts == 2
+    screen = capsys.readouterr().out
+    words = console_text.Texts("en")
+    assert words("legacy_first_reset_new_run") in screen
+    assert words("wait_first_reset_unconfirmed", reason="preflight_failed") in screen
+    assert words("legacy_wait_human") not in screen
+
+
 def test_the_confirmation_prompt_is_english_with_the_english_console(
     tmp_path, monkeypatch, capsys
 ):

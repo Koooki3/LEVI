@@ -22,7 +22,7 @@
 // button, the sentences it stands for written beside it, no window; each key
 // still goes through the ordinary key request, only when D shows its prompt.
 import { useCallback, useEffect, useId, useState } from "react";
-import { Footprints, Hand, Lock, TriangleAlert } from "lucide-react";
+import { Footprints, Hand, TriangleAlert } from "lucide-react";
 import { Button, Kbd } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { WordedText } from "./action-parts";
@@ -652,10 +652,6 @@ export function KeysBlock({
           </div>
         )}
       </div>
-      <p className="rg-muted rg-akeys__lock">
-        <Lock size={13} aria-hidden="true" />
-        {t("marvel0.autonomy.keys.once")}
-      </p>
     </div>
   );
 }

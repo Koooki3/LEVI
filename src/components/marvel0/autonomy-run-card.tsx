@@ -17,7 +17,7 @@
 // shows the vision model's judgements) is given only after the run ended.
 import { useMemo, useState } from "react";
 import { CircleStop, ExternalLink, RefreshCw, Square } from "lucide-react";
-import { Badge, Button, Card, Progress } from "@/components/ds";
+import { Badge, Button, Card } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { ago } from "@/components/pool/pool-progress";
 import { RefusedBlock, WordedText } from "./action-parts";
@@ -169,57 +169,6 @@ export function StopFrame({
   );
 }
 
-function ProgressBlock({ run }: { run: RunView }) {
-  const { t } = useLocale();
-  const p = run.progress;
-  if (!p || (p.rounds === null && p.round === null) || p.rounds === 0)
-    return null;
-  const max = p.rounds ?? Math.max(p.round ?? 0, 1);
-  return (
-    <div className="rg-aprogress" data-testid="marvel0-autonomy-progress">
-      <Progress
-        value={Math.min(p.released ?? 0, max)}
-        max={max}
-        label={sayText(
-          {
-            key:
-              p.round === null
-                ? "marvel0.autonomy.progress.none"
-                : "marvel0.autonomy.progress.round",
-            params: { round: p.round ?? 0, rounds: p.rounds ?? "?" },
-          },
-          t,
-        )}
-      />
-      {p.step !== null && p.maxSteps !== null && p.maxSteps > 0 && (
-        <Progress
-          value={Math.min(p.step, p.maxSteps)}
-          max={p.maxSteps}
-          label={sayText(
-            {
-              key: "marvel0.autonomy.progress.step",
-              params: { step: p.step, max: p.maxSteps },
-            },
-            t,
-          )}
-        />
-      )}
-      <p className="rg-muted rg-aprogress__facts">
-        {sayText(
-          {
-            key: "marvel0.autonomy.progress.facts",
-            params: { released: p.released ?? 0, discarded: p.discarded ?? 0 },
-          },
-          t,
-        )}
-        {p.verdictLatched && ` ${t("marvel0.autonomy.progress.verdict_used")}`}
-        {(p.discarded ?? 0) > 0 &&
-          ` ${t("marvel0.autonomy.progress.discard_adds")}`}
-      </p>
-    </div>
-  );
-}
-
 function Inventory({ run }: { run: RunView }) {
   const { t } = useLocale();
   const inv = run.inventory;
@@ -286,11 +235,33 @@ function Inventory({ run }: { run: RunView }) {
   );
 }
 
+function runHint(run: RunView): string {
+  const waiting =
+    run.state.id === "await_resume" || run.state.id === "await_resume_confirm";
+  const canQuit = run.keys.some((key) => key.id === "quit" && key.allowed);
+  if (run.firstResetUnconfirmed) {
+    if (!run.d.alive) return "marvel0.autonomy.recovery.first_reset_ended";
+    return waiting && canQuit
+      ? "marvel0.autonomy.recovery.first_reset_quit"
+      : "marvel0.autonomy.recovery.first_reset_wait";
+  }
+  if (waiting && run.wait?.enter === false) {
+    return canQuit
+      ? "marvel0.autonomy.recovery.wait_quit"
+      : "marvel0.autonomy.recovery.wait_closed";
+  }
+  return stateHintKey(
+    run.state.id,
+    run.stop.phase,
+    run.state.reasonCode,
+    run.stop.allowed,
+  );
+}
+
 function WaitBlock({ run }: { run: RunView }) {
   const { t } = useLocale();
   const wait = run.wait;
   if (!wait) return null;
-  const words = [wait.text, wait.todo].filter(Boolean).join(" ");
   return (
     <div className="rg-await" data-testid="marvel0-autonomy-wait">
       {wait.reason && (
@@ -299,37 +270,23 @@ function WaitBlock({ run }: { run: RunView }) {
           {wordOf(t, "marvel0.autonomy.waitreason.", wait.reason)}
         </p>
       )}
-      {words !== "" && (
-        // D's own words for what it waits for, in its console language.
-        <blockquote
-          className="rg-aprompt"
-          data-testid="marvel0-autonomy-wait-text"
-          lang={run.profile?.consoleLang ?? undefined}
-        >
-          {words}
-        </blockquote>
-      )}
-      {wait.confirm && (
+      {wait.confirm && wait.enter !== false && !run.firstResetUnconfirmed && (
         <p className="rg-muted" data-testid="marvel0-autonomy-wait-confirm">
           {t("marvel0.autonomy.wait_confirm")}
         </p>
       )}
-      {wait.restoreScene && (
-        // Before the key that asks to resume: the scene and the arm come first.
-        <Notice tone="warning" role="status" testId="marvel0-autonomy-restore">
-          {t("marvel0.autonomy.restore_scene")}
-        </Notice>
-      )}
-      {wait.recent.length > 0 && (
-        <ul className="rg-notes" lang="en">
-          {wait.recent.map((row, index) => (
-            <li key={`${row.code}:${index}`}>
-              <code>{row.code}</code>
-              {row.detail ? `: ${row.detail}` : ""}
-            </li>
-          ))}
-        </ul>
-      )}
+      {wait.restoreScene &&
+        wait.enter !== false &&
+        !run.firstResetUnconfirmed && (
+          // Before the key that asks to resume: the scene and the arm come first.
+          <Notice
+            tone="warning"
+            role="status"
+            testId="marvel0-autonomy-restore"
+          >
+            {t("marvel0.autonomy.restore_scene")}
+          </Notice>
+        )}
     </div>
   );
 }
@@ -423,7 +380,7 @@ function EndForced({
   );
 }
 
-function Facts({ run }: { run: RunView }) {
+function Facts({ run, showReason }: { run: RunView; showReason: boolean }) {
   const { t } = useLocale();
   const rows: Array<[string, string]> = [];
   if (run.d.alive && run.d.pid !== null)
@@ -455,7 +412,13 @@ function Facts({ run }: { run: RunView }) {
       `${t("marvel0.autonomy.fact.port")} ${port.port}`,
       word(port.who),
     ]);
-  if (rows.length === 0) return null;
+  if (run.state.since !== null)
+    rows.push([
+      t("marvel0.autonomy.fact.state_since"),
+      new Date(run.state.since).toISOString(),
+    ]);
+  if (run.wait?.reason)
+    rows.push([t("marvel0.autonomy.wait_reason"), run.wait.reason]);
   // Folded: it is for finding out why something is off. Open when D has no
   // keyboard on this page or the health monitor is not green.
   const odd = (run.d.alive && !run.d.keyboard) || run.monitor?.state === "red";
@@ -463,10 +426,18 @@ function Facts({ run }: { run: RunView }) {
     <details
       className="rg-details rg-afactsfold"
       data-testid="marvel0-autonomy-facts-fold"
-      open={odd || undefined}
+      open={(odd && !run.firstResetUnconfirmed) || undefined}
     >
       <summary>{t("marvel0.autonomy.fact.summary")}</summary>
       <dl className="rg-facts rg-afacts" data-testid="marvel0-autonomy-facts">
+        {showReason && run.state.reason && (
+          <div className="rg-fact">
+            <dt>{t("marvel0.autonomy.fact.reason")}</dt>
+            <dd data-testid="marvel0-autonomy-reason">
+              <WordedText worded={run.state.reason} />
+            </dd>
+          </div>
+        )}
         {rows.map(([label, value]) => (
           <div className="rg-fact" key={label}>
             <dt>{label}</dt>
@@ -478,14 +449,20 @@ function Facts({ run }: { run: RunView }) {
   );
 }
 
-function ScreenTail({ run }: { run: RunView }) {
+function ScreenTail({ run, fresh }: { run: RunView; fresh: boolean }) {
   const { t } = useLocale();
   if (!hasRun(run)) return null;
+  const canShowPrompt =
+    fresh && !run.firstResetUnconfirmed && run.wait?.enter !== false;
+  const prompt = canShowPrompt ? promptLine(run) : null;
+  const waitWords = canShowPrompt
+    ? [run.wait?.text, run.wait?.todo].filter(Boolean).join(" ")
+    : null;
   return (
     <details
       className="rg-details rg-ascreen"
       data-testid="marvel0-autonomy-screen"
-      open={run.screen.drift || undefined}
+      open={(fresh && run.screen.drift) || undefined}
     >
       <summary>
         {sayText(
@@ -500,6 +477,34 @@ function ScreenTail({ run }: { run: RunView }) {
         <p className="rg-bad" role="status">
           {t("marvel0.autonomy.screen.drift")}
         </p>
+      )}
+      {prompt && (
+        <blockquote
+          className="rg-aprompt"
+          data-testid="marvel0-autonomy-prompt"
+          lang={run.profile?.consoleLang ?? undefined}
+        >
+          {prompt}
+        </blockquote>
+      )}
+      {waitWords && (
+        <blockquote
+          className="rg-aprompt"
+          data-testid="marvel0-autonomy-wait-text"
+          lang={run.profile?.consoleLang ?? undefined}
+        >
+          {waitWords}
+        </blockquote>
+      )}
+      {run.wait && run.wait.recent.length > 0 && (
+        <ul className="rg-notes" lang="en">
+          {run.wait.recent.map((row, index) => (
+            <li key={`${row.code}:${index}`}>
+              <code>{row.code}</code>
+              {row.detail ? `: ${row.detail}` : ""}
+            </li>
+          ))}
+        </ul>
       )}
       {/* D's own words, in the language it was started in. */}
       <pre
@@ -708,10 +713,12 @@ const CARD_TONE = (run: RunView | null): string =>
 
 export function AutonomyRunCard({
   poll,
+  fresh,
   actions,
   limits = LIMITS,
 }: {
   poll: AutonomyRunPoll;
+  fresh: boolean;
   actions: AutonomyActions;
   limits?: Limits;
 }) {
@@ -727,14 +734,14 @@ export function AutonomyRunCard({
   const working = KEY_IDS.includes(actions.working as KeyId)
     ? (actions.working as KeyId)
     : null;
-  const { lastOk: docAt, current } = poll;
+  const docAt = poll.lastOk;
   const { lastKeyAt, sent } = actions;
   const vms = useMemo(() => {
-    if (!run) return [];
+    if (!run || !fresh) return [];
     const ctx: KeyCtx = {
       now,
       docAt,
-      current,
+      current: fresh,
       firstSeen: arming,
       lastKeyAt,
       sent,
@@ -742,7 +749,7 @@ export function AutonomyRunCard({
       limits,
     };
     return visibleKeys(run).map((key) => keyVM(run, key, ctx));
-  }, [run, now, docAt, current, arming, lastKeyAt, sent, working, limits]);
+  }, [run, now, docAt, fresh, arming, lastKeyAt, sent, working, limits]);
   const macro = useMacro({
     run,
     vms,
@@ -766,16 +773,31 @@ export function AutonomyRunCard({
     !press.asking
       ? actions.refused
       : null;
-  const noRun = poll.loaded && poll.value !== null && !hasRun(run);
+  const showReason =
+    fresh &&
+    !run?.firstResetUnconfirmed &&
+    run?.state.reasonCode !== "prompt_open";
+  const foldProgress =
+    !fresh ||
+    run?.firstResetUnconfirmed ||
+    run?.state.id.startsWith("await_") ||
+    run?.state.id === "fault_locked";
+  const overview = run && <AutonomyOverview run={run} fresh={fresh} />;
+  const noRun = fresh && poll.loaded && poll.value !== null && !hasRun(run);
   return (
     <Card
       padding="compact"
       tabIndex={-1}
-      className={`rg-card rg-arun rg-card--${CARD_TONE(run)}`}
+      className={`rg-card rg-arun rg-card--${fresh ? CARD_TONE(run) : "stale"}`}
       data-testid="marvel0-autonomy-run"
       data-state={run?.state.id ?? undefined}
-      title={t("marvel0.autonomy.run.title")}
-      description={t("marvel0.autonomy.run.scope")}
+      title={t(
+        !fresh
+          ? "marvel0.autonomy.run.unverified"
+          : run && hasRun(run) && !run.d.alive
+            ? "marvel0.autonomy.run.previous"
+            : "marvel0.autonomy.run.title",
+      )}
       actions={
         <span className="rg-run__meta">
           <LiveAge
@@ -793,7 +815,7 @@ export function AutonomyRunCard({
           </Button>
           {run && hasRun(run) && (
             <span data-testid="marvel0-autonomy-state">
-              <Badge tone={STATE_TONE[run.state.id]}>
+              <Badge tone={fresh ? STATE_TONE[run.state.id] : "neutral"}>
                 {t(stateKey(run.state.id))}
               </Badge>
             </span>
@@ -816,9 +838,18 @@ export function AutonomyRunCard({
           <code lang="en">scripts/aeri_page_stop.py</code>
         </Notice>
       )}
-      {run && !poll.current && (
+      {!run && poll.lastSeen?.alive && (
+        <StopFrame poll={poll} actions={actions} />
+      )}
+      {run && !fresh && (
         <Notice tone="warning" role="status" testId="marvel0-autonomy-stale">
-          {t("marvel0.autonomy.run.stale")}
+          <span data-testid="marvel0-autonomy-hint">
+            {t(
+              run.firstResetUnconfirmed
+                ? "marvel0.autonomy.recovery.first_reset_snapshot"
+                : "marvel0.autonomy.run.stale",
+            )}
+          </span>
         </Notice>
       )}
       {noRun && (
@@ -845,58 +876,25 @@ export function AutonomyRunCard({
               </span>
             )}
           </p>
-          <StopFrame poll={poll} actions={actions} />
-          <AutonomyOverview
-            run={run}
-            current={poll.current}
-            lastOk={poll.lastOk}
-          />
           <div
             className="rg-arun__status"
             data-testid="marvel0-autonomy-status"
           >
-            <p className="rg-arun__hint" data-testid="marvel0-autonomy-hint">
-              {t(
-                stateHintKey(
-                  run.state.id,
-                  run.stop.phase,
-                  run.state.reasonCode,
-                  run.stop.allowed,
-                ),
-              )}
-            </p>
-            {run.state.reason && (
+            {fresh && (
+              <p className="rg-arun__hint" data-testid="marvel0-autonomy-hint">
+                {t(runHint(run))}
+              </p>
+            )}
+            {showReason && run.state.reason && (
               <p className="rg-muted" data-testid="marvel0-autonomy-reason">
                 <WordedText worded={run.state.reason} />
               </p>
             )}
-            {run.state.since !== null && (
-              <p className="rg-muted">
-                {sayText(
-                  {
-                    key: "marvel0.autonomy.since",
-                    params: {
-                      ago: { ago: Math.max(0, (now - run.state.since) / 1000) },
-                    },
-                  },
-                  t,
-                )}
-              </p>
-            )}
-            {promptLine(run) && (
-              <blockquote
-                className="rg-aprompt"
-                data-testid="marvel0-autonomy-prompt"
-                lang={run.profile?.consoleLang ?? undefined}
-              >
-                {promptLine(run)}
-              </blockquote>
-            )}
+            {fresh && !run.firstResetUnconfirmed && <WaitBlock run={run} />}
           </div>
+          <StopFrame poll={poll} actions={actions} />
           <Ended run={run} />
-          <ProgressBlock run={run} />
-          <Inventory run={run} />
-          <WaitBlock run={run} />
+          {run.state.id === "await_inventory" && <Inventory run={run} />}
           <MacroStatus macro={macro} />
           <KeysBlock
             run={run}
@@ -923,10 +921,24 @@ export function AutonomyRunCard({
             actions={actions}
             onClose={press.close}
           />
-          <EndForced run={run} actions={actions} />
-          <Queue run={run} />
-          <Facts run={run} />
-          <ScreenTail run={run} />
+          {foldProgress ? (
+            <details className="rg-details">
+              <summary>{t("marvel0.autonomy.overview.title")}</summary>
+              {overview}
+            </details>
+          ) : (
+            overview
+          )}
+          {fresh && <EndForced run={run} actions={actions} />}
+          {run.inventory && run.state.id !== "await_inventory" && (
+            <details className="rg-details">
+              <summary>{t("marvel0.autonomy.inv.title")}</summary>
+              <Inventory run={run} />
+            </details>
+          )}
+          {fresh && <Queue run={run} />}
+          <Facts run={run} showReason={!showReason} />
+          <ScreenTail run={run} fresh={fresh} />
           <History run={run} />
           <Notices run={run} />
           {isLive(run) && run.stopCli && (
