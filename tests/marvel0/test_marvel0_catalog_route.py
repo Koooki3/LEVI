@@ -596,3 +596,28 @@ def test_preview_refuses_what_rule_v3_does_not_offer(machine):
     for rule in ("v1", "v2"):
         answer = preview(client, chunk_accel=True, chunk_accel_rule=rule, rtc=True)
         assert answer.status_code == 422 and "chunk_accel_requires_plain" in answer.text
+
+
+def test_preview_with_a_first_close_cap_adds_the_flag_and_refuses_bad_ones(machine):
+    client, _ = machine
+    on = {"chunk_accel": True, "chunk_accel_rule": "v3"}
+    doc = preview(client, **on, chunk_accel_lambda=2.5, chunk_accel_first_close_cap=1.5)
+    assert doc.status_code == 200, doc.text
+    doc = doc.json()
+    assert "--phase-first-close-cap=1.5" in doc["argv"]
+    assert doc["control"]["chunk_accel"]["first_close_cap"] == 1.5
+    # empty: the command of today
+    doc = preview(client, **on, chunk_accel_first_close_cap=None).json()
+    assert not any(t.startswith("--phase-first-close-cap") for t in doc["argv"])
+    for bad in (0.5, 3.5, 2.6):  # 2.6 is above the lambda 2.5
+        answer = preview(
+            client, **on, chunk_accel_lambda=2.5, chunk_accel_first_close_cap=bad
+        )
+        assert (
+            answer.status_code == 422
+            and "chunk_accel_first_close_cap_invalid" in answer.text
+        ), answer.text
+    for bad in ("1.5", True):
+        assert preview(client, **on, chunk_accel_first_close_cap=bad).status_code == 422
+    answer = preview(client, chunk_accel=True, chunk_accel_first_close_cap=1.5)
+    assert answer.status_code == 422 and "chunk_accel_v3_field_needs_v3" in answer.text

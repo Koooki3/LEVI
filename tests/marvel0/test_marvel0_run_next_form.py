@@ -109,3 +109,33 @@ def test_the_run_view_carries_the_v3_numbers_only_when_they_are_numbers():
     assert view["form"]["chunk_accel_lambda"] == 2.5
     assert view["form"]["chunk_accel_alpha"] == 0.01
     assert "not_a_field" not in view["form"]
+
+
+def test_the_run_view_carries_the_first_close_cap_only_when_it_is_a_number():
+    v3 = {
+        "run_id": "new",
+        "created_epoch": 1,
+        "chunk_accel": True,
+        "chunk_accel_rule": "v3",
+    }
+    for record, want in (
+        ({"chunk_accel_first_close_cap": 1.5}, 1.5),
+        ({"chunk_accel_first_close_cap": 2}, 2.0),
+        ({}, None),  # a record from before the field
+        ({"chunk_accel_first_close_cap": None}, None),
+        ({"chunk_accel_first_close_cap": True}, None),
+        ({"chunk_accel_first_close_cap": "1.5"}, None),
+        ({"chunk_accel_first_close_cap": float("nan")}, None),
+    ):
+        view = _run_view(SimpleNamespace(record={**v3, **record}, now=2))
+        assert view["chunk_accel_first_close_cap"] == want, record
+    # the form of the run goes back with it, so the next episode keeps it
+    form = {
+        "model_id": "m",
+        "prompt": "p",
+        "chunk_accel": True,
+        "chunk_accel_rule": "v3",
+        "chunk_accel_first_close_cap": 1.5,
+    }
+    view = _run_view(SimpleNamespace(record={**v3, "form": form}, now=2))
+    assert view["form"]["chunk_accel_first_close_cap"] == 1.5

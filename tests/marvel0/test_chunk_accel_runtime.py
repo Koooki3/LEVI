@@ -53,6 +53,17 @@ def test_the_page_offers_only_what_the_phase_engine_validates():
                 lam, alpha
             )  # raises ValueError out of range
             assert (params.lambda_max, params.alpha) == (lam, alpha)
+    # the page's first-close cap range is the engine's own, and each end of it is accepted
+    low, high = page.CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE
+    assert (low, high) == phase._RANGES["first_close_cap"][:2]
+    for cap in (low, high):
+        assert (
+            phase.PhaseParams(lambda_max=3.0, first_close_cap=cap).first_close_cap
+            == cap
+        )
+    for cap in (low - 0.01, high + 0.01):
+        with pytest.raises(ValueError):
+            phase.PhaseParams(lambda_max=3.0, first_close_cap=cap)
     # the page's top value is the engine's validated maximum (3.0 since 2026-11-02), never above it
     assert max(page.CHUNK_ACCEL_V3_LAMBDAS) <= 3.0
     with pytest.raises(ValueError):
@@ -80,7 +91,12 @@ def test_the_phase_entry_point_is_the_installed_file_and_takes_the_pages_flags()
     assert name == "run_collect_phase.py" and "/" not in name
     source = (_dir / name).read_text()
     flags = [flag for flag, _, _ in command.FLAGS if flag.startswith("--phase-")]
-    assert flags == ["--phase-mode", "--phase-lambda-max", "--phase-alpha"]
+    assert flags == [
+        "--phase-mode",
+        "--phase-lambda-max",
+        "--phase-alpha",
+        "--phase-first-close-cap",
+    ]
     for flag in flags:
         assert re.search(rf"\b{flag[2:].replace('-', '_')}\b", source), flag
 
@@ -110,6 +126,14 @@ def test_command_logic_mirrors_the_pages_v3_constants():
     text = _COMMAND_LOGIC.read_text()
     alpha = re.search(r'export const CHUNK_ACCEL_V3_ALPHA_DEFAULT = "([^"]*)";', text)
     assert alpha and float(alpha.group(1)) == page.CHUNK_ACCEL_V3_ALPHA_DEFAULT
+    # the first-close cap is a free number in this range, not above the lambda (command-logic.ts repeats the range)
+    cap = re.search(
+        r"export const CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE = \[([^\]]*)\] as const;",
+        text,
+    )
+    assert cap and tuple(float(x) for x in cap.group(1).split(",")) == (
+        page.CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE
+    )
     # the lambda has no copy: an empty choice sends nothing and the backend's constant applies
     assert "CHUNK_ACCEL_V3_LAMBDA_DEFAULT" not in text
 

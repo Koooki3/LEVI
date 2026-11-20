@@ -187,6 +187,28 @@ def test_a_v3_start_launches_the_phase_client_and_records_its_numbers(machine, m
     assert view["inference_mode"] == mode
 
 
+def test_a_v3_start_with_a_first_close_cap_launches_and_records_it(machine):
+    m = machine
+    m.deploy = m.ready_view(rtc=False)
+    body = {
+        "rtc": False,
+        "inference_mode": "plain",
+        "chunk_accel": True,
+        "chunk_accel_rule": "v3",
+        "chunk_accel_lambda": 2.5,
+        "chunk_accel_first_close_cap": 1.5,
+    }
+    assert m.start(**body)["created"] is True
+    spec = json.loads(m.log_path().with_suffix(".spec.json").read_text())
+    assert [t for t in spec["argv"] if t.startswith("--phase-")][-1] == (
+        "--phase-first-close-cap=1.5"
+    )
+    rec = m.record()
+    assert rec["chunk_accel_first_close_cap"] == 1.5
+    assert rec["form"]["chunk_accel_first_close_cap"] == 1.5
+    assert m.view()["run"]["chunk_accel_first_close_cap"] == 1.5
+
+
 def test_the_whole_run_holds_the_arm_lock_and_lets_go_at_the_end(machine):
     m = machine
     arm = m.tmp / "arm.lock"

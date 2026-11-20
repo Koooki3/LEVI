@@ -654,6 +654,7 @@ def test_the_form_has_exactly_the_documented_fields():
         "chunk_accel_rule",
         "chunk_accel_lambda",
         "chunk_accel_alpha",
+        "chunk_accel_first_close_cap",
     ]
 
 
@@ -673,6 +674,7 @@ def test_the_flags_of_the_form_are_a_closed_list():
         "--phase-mode",
         "--phase-lambda-max",
         "--phase-alpha",
+        "--phase-first-close-cap",
         "--rollout-group",
         "--eval-note",
     }
@@ -1823,3 +1825,149 @@ def test_the_relaxation_of_the_plain_only_rule_is_tagged_in_the_code_once():
     source = (ROOT / "levi/marvel0/command.py").read_text()
     tags = re.findall(r"RELAXED\[2026-11-01\] E(\d+) was: ", source)
     assert tags == ["12"]
+
+
+# ---- rule v3's optional first-close cap (--phase-first-close-cap) ----
+
+
+def test_without_the_first_close_cap_the_command_is_the_one_it_always_was(tmp_path):
+    for body in (v3(), v3(chunk_accel_first_close_cap=None)):
+        form = form_for(tmp_path, body)[2]
+        assert form.chunk_accel_first_close_cap is None
+        preview = rendered(tmp_path, body)
+        assert not any(t.startswith("--phase-first-close-cap") for t in preview.argv)
+        assert "first_close_cap" not in preview.note
+        assert "first_close_cap" not in preview.control["chunk_accel"]
+        assert not any(
+            "first_close_cap" in w.get("params", {}) for w in preview.warnings
+        )
+
+
+@pytest.mark.parametrize("value", [1, 1.0, 1.5, 2, 2.4, 3, 3.0])
+def test_a_first_close_cap_is_one_flag_after_the_alpha(tmp_path, value):
+    body = v3(chunk_accel_first_close_cap=value)
+    form = form_for(tmp_path, body)[2]
+    assert form.chunk_accel_first_close_cap == float(value)
+    assert isinstance(form.chunk_accel_first_close_cap, float)
+    preview = rendered(tmp_path, body)
+    cap = C.marvel0_site.number(value)
+    flags = phase_flags(preview.argv)
+    assert len(flags) == 4 and flags[3] == f"--phase-first-close-cap={cap}"
+    assert preview.control["chunk_accel"]["first_close_cap"] == float(value)
+    assert f"first_close_cap={cap}" in form.note
+    warning = {w["code"]: w for w in preview.warnings}["chunk_accel_v3"]
+    assert warning["params"]["first_close_cap"] == cap
+    # the rest of the command is the one without the field
+    plain = rendered(tmp_path, v3()).argv
+    assert [t for t in preview.argv if t != f"--phase-first-close-cap={cap}"] == plain
+
+
+def test_a_first_close_cap_is_recorded_in_the_note_only_when_set(tmp_path):
+    form = form_for(
+        tmp_path, v3(chunk_accel_lambda=2.5, chunk_accel_first_close_cap=1.5)
+    )[2]
+    assert "lambda=2.5 alpha=0.005 first_close_cap=1.5 horizon=" in form.note
+    # a chosen note is kept
+    assert (
+        form_for(tmp_path, v3(chunk_accel_first_close_cap=1.5, note="mine"))[2].note
+        == "mine"
+    )
+
+
+@pytest.mark.parametrize(
+    "lam,cap,ok",
+    [
+        (None, 3.0, True),
+        (2.0, 2.0, True),
+        (2.0, 2.01, False),
+        (2.5, 3.0, False),
+        (2.5, 2.5, True),
+        (None, 0.99, False),
+        (None, 3.01, False),
+        (None, 0, False),
+        (None, -1.0, False),
+        (None, math.nan, False),
+        (None, math.inf, False),
+    ],
+)
+def test_the_first_close_cap_is_in_range_and_not_above_the_lambda(
+    tmp_path, lam, cap, ok
+):
+    body = v3(chunk_accel_first_close_cap=cap)
+    if lam is not None:
+        body["chunk_accel_lambda"] = lam
+    if ok:
+        assert form_for(tmp_path, body)[2].chunk_accel_first_close_cap == cap
+        return
+    err = refused(tmp_path, body)
+    assert (err.code, err.field) == (
+        "chunk_accel_first_close_cap_invalid",
+        "chunk_accel_first_close_cap",
+    )
+    assert err.extra["lambda_max"] == (3.0 if lam is None else lam)
+
+
+@pytest.mark.parametrize("value", ["1.5", True, [1.5], {"x": 1}])
+def test_the_first_close_cap_must_be_a_number(tmp_path, value):
+    err = refused(tmp_path, v3(chunk_accel_first_close_cap=value))
+    assert (err.code, err.field) == ("invalid_type", "chunk_accel_first_close_cap")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"chunk_accel": False},
+        {"chunk_accel": True},
+        {"chunk_accel": True, "chunk_accel_rule": "v1"},
+        {"chunk_accel": True, "chunk_accel_rule": "v2"},
+    ],
+)
+def test_the_first_close_cap_belongs_to_rule_v3_only(tmp_path, body):
+    err = refused(tmp_path, {**body, "chunk_accel_first_close_cap": 1.5})
+    assert (err.code, err.field) == (
+        "chunk_accel_v3_field_needs_v3",
+        "chunk_accel_first_close_cap",
+    )
+    form = form_for(tmp_path, {**body, "chunk_accel_first_close_cap": None})[2]
+    assert form.chunk_accel_first_close_cap is None
+
+
+@pytest.mark.parametrize("mode", ["plain", "rtc", "vlash"])
+@pytest.mark.parametrize("cap", [None, 1.0, 1.75, 3.0])
+def test_the_first_close_cap_round_trips_through_verify_argv(tmp_path, mode, cap):
+    extra = {} if cap is None else {"chunk_accel_first_close_cap": cap}
+    site, mdl, form = form_for(tmp_path, v3(inference_mode=mode, **extra))
+    argv = C.render(site, mdl, form).argv
+    C.verify_argv(argv, site, mdl.restricted)  # raises when the read-back form differs
+    assert (cap is None) == (
+        not any(t.startswith("--phase-first-close-cap") for t in argv)
+    )
+
+
+def test_a_tampered_first_close_cap_is_refused_by_verify_argv(tmp_path):
+    site, mdl, form = form_for(
+        tmp_path, v3(chunk_accel_lambda=2.0, chunk_accel_first_close_cap=1.5)
+    )
+    argv = C.render(site, mdl, form).argv
+    for bad in ("0.5", "3.5", "2.5", "nan", "x"):  # 2.5 is above the lambda 2.0
+        changed = [
+            f"--phase-first-close-cap={bad}"
+            if t.startswith("--phase-first-close-cap")
+            else t
+            for t in argv
+        ]
+        with pytest.raises(C.SelfCheckError):
+            C.verify_argv(changed, site, mdl.restricted)
+    # twice, or relabelled as another spelling of the same number, is not what the form makes
+    with pytest.raises(C.SelfCheckError):
+        C.verify_argv([*argv, "--phase-first-close-cap=1.5"], site, mdl.restricted)
+    with pytest.raises(C.SelfCheckError):
+        C.verify_argv([t.replace("=1.5", "=1.50") for t in argv], site, mdl.restricted)
+
+
+def test_the_first_close_cap_flag_belongs_to_the_phase_client(tmp_path):
+    site, mdl, form = form_for(tmp_path, {"chunk_accel": True})
+    argv = C.render(site, mdl, form).argv
+    with pytest.raises(C.SelfCheckError):
+        C.verify_argv([*argv, "--phase-first-close-cap=1.5"], site, mdl.restricted)

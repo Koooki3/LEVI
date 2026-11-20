@@ -1051,6 +1051,7 @@ def _run_view(f: Facts) -> dict | None:
         # rule v3 only (the phase clock); a record of any other run has neither
         "chunk_accel_lambda": _finite(rec.get("chunk_accel_lambda")),
         "chunk_accel_alpha": _finite(rec.get("chunk_accel_alpha")),
+        "chunk_accel_first_close_cap": _finite(rec.get("chunk_accel_first_close_cap")),
         # the arm controller the page's A was started as when the run began
         # (null: an A the page did not start; a record from before: also null)
         "arm_controller": rec.get("arm_controller")
@@ -2309,6 +2310,7 @@ class Supervisor:
             "chunk_accel_rule": form.chunk_accel_rule,
             "chunk_accel_lambda": form.chunk_accel_lambda,
             "chunk_accel_alpha": form.chunk_accel_alpha,
+            "chunk_accel_first_close_cap": form.chunk_accel_first_close_cap,
             "arm_controller": arm_controller,
             "arm_preset": arm_preset,
             "prompt": form.prompt,

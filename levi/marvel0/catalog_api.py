@@ -54,6 +54,8 @@ class PreviewBody(BaseModel):
     chunk_accel_rule: Literal["v1", "v2", "v3"] | None = None
     chunk_accel_lambda: float | None = None  # rule v3 only: --phase-lambda-max
     chunk_accel_alpha: float | None = None  # rule v3 only: --phase-alpha
+    # rule v3 only, optional: --phase-first-close-cap
+    chunk_accel_first_close_cap: float | None = None
     rtc_horizon: int | None = None
     rollout_group: str | None = None
     note: str | None = None

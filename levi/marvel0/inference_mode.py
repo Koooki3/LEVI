@@ -37,6 +37,9 @@ CHUNK_ACCEL_V3_LAMBDA_DEFAULT = 3.0
 # --phase-alpha: the controller's setpoint filter, which must be what `set_clip.py --show` reads back
 CHUNK_ACCEL_V3_ALPHAS = (0.005, 0.01)
 CHUNK_ACCEL_V3_ALPHA_DEFAULT = 0.005
+# --phase-first-close-cap (optional): the most rows per tick until the first issued close; any number in this closed
+# range (phase.PhaseParams.first_close_cap) that does not exceed the lambda max. Empty: the flag is not sent.
+CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE = (1.0, 3.0)
 # Audited state-conditioned FR3 configs: absolute pose+gripper at the wire, H=10.
 # This is a space contract, not evidence of VLASH delay-aware fine-tuning.
 VLASH_CONFIGS = frozenset(("pi05_fr3_all_state", "pi05_fr3_all_state_cfg"))

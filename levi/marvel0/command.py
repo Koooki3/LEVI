@@ -159,6 +159,8 @@ GROUPS = (
         ("--phase-mode", "value", "form"),
         ("--phase-lambda-max", "value", "form"),
         ("--phase-alpha", "value", "form"),
+        # optional, written only when its field is set
+        ("--phase-first-close-cap", "value", "form"),
     ),
     (
         ("--rollout-root", "value", "site"),
@@ -185,6 +187,7 @@ FIELDS = (
     "chunk_accel_rule",
     "chunk_accel_lambda",
     "chunk_accel_alpha",
+    "chunk_accel_first_close_cap",
 )
 
 
@@ -222,6 +225,9 @@ class Form:
     # rule v3 only (None for every other form): --phase-lambda-max and --phase-alpha
     chunk_accel_lambda: float | None = None
     chunk_accel_alpha: float | None = None
+    # rule v3 only, optional: --phase-first-close-cap, the most rows per tick until the first issued close
+    # (None: the flag is not sent and one cap holds for the whole episode)
+    chunk_accel_first_close_cap: float | None = None
 
     def __post_init__(self):
         if self.inference_mode is None:
@@ -317,6 +323,12 @@ def _chunk_accel_summary(form):
             "mode": form.inference_mode,
             "lambda_max": form.chunk_accel_lambda,
             "alpha": form.chunk_accel_alpha,
+            # only when the field is set, so the summary of every other form is the one it always was
+            **(
+                {}
+                if form.chunk_accel_first_close_cap is None
+                else {"first_close_cap": form.chunk_accel_first_close_cap}
+            ),
         }
     return {
         "enabled": True,
@@ -525,8 +537,10 @@ def _phase_choice(body, field, options, default, code, label):
 
 
 def _phase_numbers(body, v3, mode, arm=NO_ARM):
-    """``(lambda_max, alpha)`` of rule v3, or ``(None, None)`` for every other
-    form (which then refuses both fields). Rule v3 also needs its inference mode
+    """``(lambda_max, alpha, first_close_cap)`` of rule v3, or ``(None, None, None)``
+    for every other form (which then refuses all three fields). The first-close cap
+    is optional (None stays None) and any number in ``CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE`` that
+    does not exceed the lambda max. Rule v3 also needs its inference mode
     to be one the page offers it for.
 
     ``arm.alpha``: the setpoint filter alpha of the arm controller the stack
@@ -534,7 +548,11 @@ def _phase_numbers(body, v3, mode, arm=NO_ARM):
     leaves the choice as it always was. The phase clock leads the arm by the
     controller's lag, so the alpha is forced to it: an empty field is that
     alpha, another one is refused."""
-    fields = ("chunk_accel_lambda", "chunk_accel_alpha")
+    fields = (
+        "chunk_accel_lambda",
+        "chunk_accel_alpha",
+        "chunk_accel_first_close_cap",
+    )
     if not v3:
         for field in fields:
             if body.get(field) is not None:
@@ -543,7 +561,7 @@ def _phase_numbers(body, v3, mode, arm=NO_ARM):
                     field,
                     f"{field} belongs to in-chunk acceleration rule v3: choose it, or leave this empty",
                 )
-        return None, None
+        return None, None, None
     if mode not in inference_mode.CHUNK_ACCEL_V3_MODES:
         raise FormError(
             "chunk_accel_v3_mode_disabled",
@@ -551,15 +569,16 @@ def _phase_numbers(body, v3, mode, arm=NO_ARM):
             f"in-chunk acceleration rule v3 is not offered with {mode} inference",
             modes=list(inference_mode.CHUNK_ACCEL_V3_MODES),
         )
+    lam = _phase_choice(
+        body,
+        "chunk_accel_lambda",
+        inference_mode.CHUNK_ACCEL_V3_LAMBDAS,
+        inference_mode.CHUNK_ACCEL_V3_LAMBDA_DEFAULT,
+        "chunk_accel_lambda_invalid",
+        "the most rows per tick",
+    )
     return (
-        _phase_choice(
-            body,
-            "chunk_accel_lambda",
-            inference_mode.CHUNK_ACCEL_V3_LAMBDAS,
-            inference_mode.CHUNK_ACCEL_V3_LAMBDA_DEFAULT,
-            "chunk_accel_lambda_invalid",
-            "the most rows per tick",
-        ),
+        lam,
         _arm_alpha(
             _phase_choice(
                 body,
@@ -573,7 +592,33 @@ def _phase_numbers(body, v3, mode, arm=NO_ARM):
             ),
             arm.alpha,
         ),
+        _first_close_cap(body, lam),
     )
+
+
+def _first_close_cap(body, lam):
+    """The optional most rows per tick until the first issued close, as a float, or
+    None when the field is empty (the flag is then not sent). A number in
+    ``CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE`` (what ``phase.PhaseParams`` takes) that
+    is not above the lambda max ``lam`` of the same form."""
+    field = "chunk_accel_first_close_cap"
+    value = body.get(field)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise FormError("invalid_type", field, f"{field} must be a number")
+    low, high = inference_mode.CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE
+    if not (low <= value <= min(high, lam)):
+        raise FormError(
+            "chunk_accel_first_close_cap_invalid",
+            field,
+            f"the most rows per tick until the first close is a number from {marvel0_site.number(low)} to "
+            f"{marvel0_site.number(high)}, and not above the most rows per tick ({marvel0_site.number(lam)})",
+            low=low,
+            high=high,
+            lambda_max=lam,
+        )
+    return float(value)
 
 
 def _arm_alpha(alpha, arm_alpha):
@@ -721,7 +766,9 @@ def _validate(site, restricted, model_id, body, arm=NO_ARM):
             "anyspeedup controller at a preset other than today only rule v3 (or no "
             "acceleration) is offered",
         )
-    phase_lambda, phase_alpha = _phase_numbers(body, accel and rule == "v3", mode, arm)
+    phase_lambda, phase_alpha, phase_first_close_cap = _phase_numbers(
+        body, accel and rule == "v3", mode, arm
+    )
     rtc = mode == "rtc"
     horizon = _whole(
         body,
@@ -752,6 +799,11 @@ def _validate(site, restricted, model_id, body, arm=NO_ARM):
         (
             f"marvel0 page: {model_id} chunk accel v3 mode={mode} "
             f"lambda={marvel0_site.number(phase_lambda)} alpha={marvel0_site.number(phase_alpha)} "
+            + (
+                ""
+                if phase_first_close_cap is None
+                else f"first_close_cap={marvel0_site.number(phase_first_close_cap)} "
+            )
             + (f"overlap={overlap}" if mode == "vlash" else f"horizon={horizon}")
             + rate
             if accel and rule == "v3"
@@ -786,6 +838,7 @@ def _validate(site, restricted, model_id, body, arm=NO_ARM):
         rule,
         phase_lambda,
         phase_alpha,
+        phase_first_close_cap,
     )
 
 
@@ -858,6 +911,11 @@ def _values(site, form) -> dict:
             "value",
             marvel0_site.number(form.chunk_accel_alpha),
         )
+        if form.chunk_accel_first_close_cap is not None:
+            values["--phase-first-close-cap"] = (
+                "value",
+                marvel0_site.number(form.chunk_accel_first_close_cap),
+            )
     elif (
         form.chunk_accel
         and form.chunk_accel_rule != inference_mode.CHUNK_ACCEL_RULE_DEFAULT
@@ -997,6 +1055,10 @@ def verify_argv(argv, site, restricted, arm=NO_ARM) -> None:
             body["chunk_accel_rule"] = "v3"
             body["chunk_accel_lambda"] = float(found["--phase-lambda-max"])
             body["chunk_accel_alpha"] = float(found["--phase-alpha"])
+            if "--phase-first-close-cap" in found:
+                body["chunk_accel_first_close_cap"] = float(
+                    found["--phase-first-close-cap"]
+                )
         if accel:
             body["chunk_accel"] = True
         if "--accel-rule" in found:
@@ -1190,6 +1252,15 @@ def _warnings(site, model, form, arm=NO_ARM) -> list:
                 "Keep a hand on the physical e-stop.",
                 mode=form.inference_mode,
                 lambda_max=marvel0_site.number(form.chunk_accel_lambda),
+                **(
+                    {}
+                    if form.chunk_accel_first_close_cap is None
+                    else {
+                        "first_close_cap": marvel0_site.number(
+                            form.chunk_accel_first_close_cap
+                        )
+                    }
+                ),
             )
         )
         if arm.anyspeedup:
