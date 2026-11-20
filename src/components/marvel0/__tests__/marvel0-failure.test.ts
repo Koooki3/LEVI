@@ -426,6 +426,33 @@ describe("fieldMessages", () => {
       ).toEqual({ key: "marvel0.err.invalid_type" });
   });
 
+  test("a first-close cap refusal belongs to its field and names the lambda it may not exceed", () => {
+    const field = "chunk_accel_first_close_cap";
+    const messages = fieldMessages(
+      fail(
+        "chunk_accel_first_close_cap_invalid",
+        { field, lambda_max: 2.5 },
+        422,
+      ),
+      {},
+    );
+    expect(Object.keys(messages)).toEqual([field]);
+    expect(messages[field].say).toEqual({
+      key: "marvel0.err.chunk_accel_first_close_cap_invalid",
+      params: { lambda: 2.5 },
+    });
+    for (const lang of ["en", "zh"] as const) {
+      const said = sayText(messages[field].say!, catalogue(lang));
+      expect(said, lang).toContain("2.5");
+      expect(said, lang).not.toMatch(/^marvel0\.|\{/);
+    }
+    expect(
+      fieldMessages(fail("chunk_accel_v3_field_needs_v3", { field }, 422), {})[
+        field
+      ].say,
+    ).toEqual({ key: "marvel0.err.chunk_accel_v3_field_needs_v3" });
+  });
+
   test("an alpha that does not match the stack's arm controller names the alpha it must be", () => {
     const messages = fieldMessages(
       fail(

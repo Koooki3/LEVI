@@ -565,6 +565,11 @@ export function CommandPanel({
               }
               alphaError={fieldError("chunk_accel_alpha")}
               onAlpha={(chunkAccelAlpha) => edit({ chunkAccelAlpha })}
+              firstCloseCap={form.chunkAccelFirstCloseCap ?? ""}
+              firstCloseCapError={fieldError("chunk_accel_first_close_cap")}
+              onFirstCloseCap={(chunkAccelFirstCloseCap) =>
+                edit({ chunkAccelFirstCloseCap })
+              }
               alphaFixedBy={armAlpha !== null && arm ? arm : null}
               armProblem={arm?.problem ?? null}
             />
@@ -932,6 +937,9 @@ function ChunkAccel({
   alpha,
   alphaError,
   onAlpha,
+  firstCloseCap,
+  firstCloseCapError,
+  onFirstCloseCap,
   alphaFixedBy = null,
   armProblem = null,
   rampLockedBy = null,
@@ -957,6 +965,10 @@ function ChunkAccel({
   alpha: string;
   alphaError?: string;
   onAlpha: (alpha: string) => void;
+  /** The optional most rows per tick until the first issued close, as text; empty sends nothing. */
+  firstCloseCap: string;
+  firstCloseCapError?: string;
+  onFirstCloseCap: (cap: string) => void;
   /** The stack's arm controller when it decides the alpha: the field then
    * shows that alpha, says why, and cannot be changed here. */
   alphaFixedBy?: ArmView | null;
@@ -1104,6 +1116,20 @@ function ChunkAccel({
                 </option>
               ))}
             </Select>
+          </Field>
+          <Field
+            label={t("marvel0.cmd.field.chunk_accel_first_close_cap")}
+            hint={t("marvel0.cmd.field.chunk_accel_first_close_cap_hint")}
+            error={firstCloseCapError}
+          >
+            <Input
+              data-testid="marvel0-command-chunk-accel-first-close-cap"
+              value={firstCloseCap}
+              disabled={disabled}
+              inputMode="decimal"
+              autoComplete="off"
+              onChange={(event) => onFirstCloseCap(event.target.value)}
+            />
           </Field>
           {armProblem && (
             <p

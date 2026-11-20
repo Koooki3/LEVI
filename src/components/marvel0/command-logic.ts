@@ -42,6 +42,7 @@ export const FIELDS = [
   "chunk_accel_rule",
   "chunk_accel_lambda",
   "chunk_accel_alpha",
+  "chunk_accel_first_close_cap",
 ] as const;
 export type FieldName = (typeof FIELDS)[number];
 
@@ -76,6 +77,11 @@ export interface CommandForm {
   /** Rule v3 only: the controller's setpoint filter, one of
    * CHUNK_ACCEL_V3_ALPHAS as text; absent is CHUNK_ACCEL_V3_ALPHA_DEFAULT. */
   chunkAccelAlpha?: string;
+  /** Rule v3 only, optional: the most rows per tick until the first issued
+   * close, a number from CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE as text that is
+   * not above the lambda; empty or absent sends nothing (one cap for the whole
+   * episode, as before). */
+  chunkAccelFirstCloseCap?: string;
 }
 
 // The next five constants repeat levi/marvel0/inference_mode.py: the site answer
@@ -97,6 +103,10 @@ export const CHUNK_ACCEL_V3_LAMBDAS = ["2.0", "2.5", "3.0"] as const;
  * `set_clip.py --show` reads back. */
 export const CHUNK_ACCEL_V3_ALPHAS = ["0.005", "0.01"] as const;
 export const CHUNK_ACCEL_V3_ALPHA_DEFAULT = "0.005";
+/** `--phase-first-close-cap` (optional): any number in this closed range (what
+ * phase.PhaseParams.first_close_cap takes) that does not exceed the lambda;
+ * the backend's CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE mirrors it. */
+export const CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE = [1, 3] as const;
 
 const v3Offered = (): boolean =>
   (CHUNK_ACCEL_RULES as readonly string[]).includes("v3");
@@ -269,6 +279,10 @@ export function commandFormFromRun(value: unknown): CommandForm | null {
       item.chunk_accel_alpha,
       "chunkAccelAlpha",
     ),
+    ...(typeof item.chunk_accel_first_close_cap === "number" &&
+      Number.isFinite(item.chunk_accel_first_close_cap) && {
+        chunkAccelFirstCloseCap: String(item.chunk_accel_first_close_cap),
+      }),
   };
 }
 
@@ -467,6 +481,28 @@ export function commandBody(
         else
           errors.chunk_accel_lambda = {
             key: "marvel0.err.chunk_accel_lambda_invalid",
+          };
+      }
+      // Empty cap: nothing is sent. A number from 1 to 3 that is not above the lambda. An empty lambda is the
+      // server's default, which is the top of the range; the server has the last word if that ever changes.
+      const cap = form.chunkAccelFirstCloseCap?.trim() ?? "";
+      if (cap !== "") {
+        const [low, high] = CHUNK_ACCEL_V3_FIRST_CLOSE_CAP_RANGE;
+        const value = Number(cap);
+        const lambdaMax =
+          typeof body.chunk_accel_lambda === "number"
+            ? body.chunk_accel_lambda
+            : high;
+        if (
+          Number.isFinite(value) &&
+          value >= low &&
+          value <= Math.min(high, lambdaMax)
+        )
+          body.chunk_accel_first_close_cap = value;
+        else
+          errors.chunk_accel_first_close_cap = {
+            key: "marvel0.err.chunk_accel_first_close_cap_invalid",
+            params: { lambda: lambdaMax },
           };
       }
       // With the anyspeedup arm controller the stack asks for, the alpha is the

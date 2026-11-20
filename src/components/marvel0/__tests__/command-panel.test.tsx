@@ -638,6 +638,10 @@ describe("the rule of in-chunk acceleration", () => {
     card(host).querySelector<HTMLSelectElement>(
       "[data-testid=marvel0-command-chunk-accel-alpha]",
     );
+  const firstCloseCap = (host: HTMLElement) =>
+    card(host).querySelector<HTMLInputElement>(
+      "[data-testid=marvel0-command-chunk-accel-first-close-cap]",
+    );
   const box = (host: HTMLElement) =>
     card(host).querySelector("[data-testid=marvel0-command-chunk-accel]")!;
   const savedV2 = {
@@ -770,6 +774,40 @@ describe("the rule of in-chunk acceleration", () => {
     expect(calls.preview[2]).not.toHaveProperty("chunk_accel_alpha");
     await click(rule(host, "v3")!);
     expect(alpha(host)!.value).toBe("0.01");
+  });
+
+  test("rule v3 has an optional first-close cap that is sent only when typed", async () => {
+    const { host, calls } = await open(undefined, readDeploy(idle()), false, {
+      rtc: false,
+    });
+    await click(accel(host));
+    expect(box(host).contains(firstCloseCap(host))).toBe(true);
+    for (const key of [
+      "marvel0.cmd.field.chunk_accel_first_close_cap",
+      "marvel0.cmd.field.chunk_accel_first_close_cap_hint",
+    ] as const)
+      expect(text(box(host)), key).toContain(en[key]);
+    expect(en["marvel0.cmd.field.chunk_accel_first_close_cap"]).toBe(
+      "Most rows per tick until the first close",
+    );
+    expect(zh["marvel0.cmd.field.chunk_accel_first_close_cap"]).toBe(
+      "首次闭爪前每拍最多行数",
+    );
+    expect(firstCloseCap(host)!.value).toBe("");
+    await make(host);
+    expect(calls.preview[0]).not.toHaveProperty("chunk_accel_first_close_cap");
+    await type(firstCloseCap(host)!, "1.5");
+    await make(host);
+    expect(calls.preview[1]).toMatchObject({
+      chunk_accel: true,
+      chunk_accel_rule: "v3",
+      chunk_accel_first_close_cap: 1.5,
+    });
+    // another rule hides it and sends none
+    await click(rule(host, "v1")!);
+    expect(firstCloseCap(host)).toBeNull();
+    await make(host);
+    expect(calls.preview[2]).not.toHaveProperty("chunk_accel_first_close_cap");
   });
 
   describe("with the arm controller that runs", () => {

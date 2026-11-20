@@ -80,6 +80,8 @@ const BY_CODE: Record<string, string> = {
   chunk_accel_rule_invalid: "marvel0.err.chunk_accel_rule_invalid",
   chunk_accel_v3_mode_disabled: "marvel0.err.chunk_accel_v3_mode_disabled",
   chunk_accel_lambda_invalid: "marvel0.err.chunk_accel_lambda_invalid",
+  chunk_accel_first_close_cap_invalid:
+    "marvel0.err.chunk_accel_first_close_cap_invalid",
   chunk_accel_alpha_invalid: "marvel0.err.chunk_accel_alpha_invalid",
   chunk_accel_alpha_arm_mismatch: "marvel0.err.chunk_accel_alpha_arm_mismatch",
   chunk_accel_rule_arm_preset: "marvel0.err.chunk_accel_rule_arm_preset",
@@ -192,6 +194,8 @@ function paramsOf(f: ApiFailure): Params {
       };
     case "chunk_accel_alpha_arm_mismatch":
       return { alpha: show(x.alpha) };
+    case "chunk_accel_first_close_cap_invalid":
+      return { lambda: show(x.lambda_max) };
     case "min_z_below_floor":
       return { floor: show(x.floor) };
     case "min_z_above_home":
@@ -300,6 +304,7 @@ const FORM_CODES = new Set([
   "chunk_accel_rule_invalid",
   "chunk_accel_v3_mode_disabled",
   "chunk_accel_lambda_invalid",
+  "chunk_accel_first_close_cap_invalid",
   "chunk_accel_alpha_invalid",
   "chunk_accel_alpha_arm_mismatch",
   "chunk_accel_rule_arm_preset",

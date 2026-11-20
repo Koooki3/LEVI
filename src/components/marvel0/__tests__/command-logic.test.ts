@@ -370,6 +370,7 @@ describe("in-chunk acceleration", () => {
       "chunk_accel_rule",
       "chunk_accel_lambda",
       "chunk_accel_alpha",
+      "chunk_accel_first_close_cap",
     ])
       expect(body).not.toHaveProperty(field);
   });
@@ -510,6 +511,101 @@ describe("in-chunk acceleration", () => {
     expect(bad.body).not.toHaveProperty("chunk_accel_lambda");
     expect(bad.body).not.toHaveProperty("chunk_accel_alpha");
     expect(commandBody(base(v3)).errors).toEqual({});
+  });
+
+  test("the first-close cap is sent only when typed, for rule v3, as a number", () => {
+    const v3 = { ...plain, chunkAccel: true };
+    // empty or absent: the body is the one it always was
+    for (const cap of [undefined, "", "  "])
+      expect(
+        commandBody(base({ ...v3, chunkAccelFirstCloseCap: cap })).body,
+      ).not.toHaveProperty("chunk_accel_first_close_cap");
+    for (const [cap, sent] of [
+      ["1", 1],
+      ["1.5", 1.5],
+      [" 2.25 ", 2.25],
+      ["3", 3],
+    ] as const) {
+      const out = commandBody(base({ ...v3, chunkAccelFirstCloseCap: cap }));
+      expect(out.body.chunk_accel_first_close_cap, cap).toBe(sent);
+      expect(out.errors, cap).toEqual({});
+    }
+    // not sent without v3, nor without the switch
+    for (const over of [
+      { ...v3, chunkAccelRule: "v2" as const },
+      { ...v3, chunkAccelRule: "v1" as const },
+      { ...plain, chunkAccelRule: "v3" as const },
+      { ...v3, hz: "20" },
+    ])
+      expect(
+        commandBody(base({ ...over, chunkAccelFirstCloseCap: "1.5" })).body,
+        JSON.stringify(over),
+      ).not.toHaveProperty("chunk_accel_first_close_cap");
+  });
+
+  test("a first-close cap outside 1 to 3, above the lambda, or not a number is an error on its field, not a request", () => {
+    const v3 = { ...plain, chunkAccel: true };
+    for (const [cap, lambda] of [
+      ["0.99", undefined],
+      ["3.01", undefined],
+      ["abc", undefined],
+      ["1,5", undefined],
+      ["NaN", undefined],
+      ["Infinity", undefined],
+      ["2.6", "2.5"],
+      ["3", "2.0"],
+    ] as const) {
+      const out = commandBody(
+        base({
+          ...v3,
+          chunkAccelFirstCloseCap: cap,
+          ...(lambda && { chunkAccelLambda: lambda }),
+        }),
+      );
+      expect(
+        out.errors.chunk_accel_first_close_cap,
+        `${cap} ${lambda}`,
+      ).toEqual({
+        key: "marvel0.err.chunk_accel_first_close_cap_invalid",
+        params: { lambda: Number(lambda ?? "3") },
+      });
+      expect(out.body).not.toHaveProperty("chunk_accel_first_close_cap");
+    }
+    // equal to the lambda is allowed
+    const ok = commandBody(
+      base({ ...v3, chunkAccelLambda: "2.5", chunkAccelFirstCloseCap: "2.5" }),
+    );
+    expect(ok.errors).toEqual({});
+    expect(ok.body.chunk_accel_first_close_cap).toBe(2.5);
+  });
+
+  test("the first-close cap of a saved run comes back as text and goes out as the same number", () => {
+    const saved = {
+      model_id: "m",
+      prompt: "p",
+      max_steps: 1,
+      eval_num: 1,
+      min_z: 0.05,
+      rtc: false,
+      rtc_horizon: 6,
+      rollout_group: "g",
+      note: "n",
+      control_hz: 10,
+      chunk_accel: true,
+      chunk_accel_rule: "v3",
+      chunk_accel_alpha: 0.005,
+      chunk_accel_first_close_cap: 1.75,
+    };
+    const form = commandFormFromRun(saved)!;
+    expect(form.chunkAccelFirstCloseCap).toBe("1.75");
+    expect(commandBody(form).body.chunk_accel_first_close_cap).toBe(1.75);
+    // none, or no number, restores nothing
+    for (const cap of [undefined, null, "1.5", true, Number.NaN])
+      expect(
+        commandFormFromRun({ ...saved, chunk_accel_first_close_cap: cap })!
+          .chunkAccelFirstCloseCap,
+        String(cap),
+      ).toBeUndefined();
   });
 
   test("the alpha of the stack's anyspeedup arm controller replaces whatever the field held", () => {
