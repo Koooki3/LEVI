@@ -4422,6 +4422,7 @@
   "marvel0.autonomy.waitreason.startup_home_not_executed": "The homing before the first round was not carried out; end the run.",
   "marvel0.autonomy.waitreason.subtask_not_released": "The round was not released in terminal D.",
   "marvel0.autonomy.waitreason.action_refused": "The action guard refused one action before it was sent; the arm stands where it was and was not homed.",
+  "marvel0.autonomy.waitreason.first_reset_unconfirmed": "After the automatic re-grasp, the reset policy's first action was not acknowledged; the arm stands where it is. End this run; a person looks before a new one starts.",
   "marvel0.autonomy.waitreason.grasp_assist_aborted": "The takeover ended; the policy gate stays closed, end the run.",
   "marvel0.autonomy.waitreason.preflight_failed": "The preflight check failed (health monitor or robot state).",
   "marvel0.autonomy.waitreason.reset_horizon_exhausted": "The reset policy used all its steps without resetting the scene.",
