@@ -115,6 +115,7 @@ def test_the_default_pin_has_neither_capability(tmp_path, monkeypatch):
                 "main-4b93fb34",
                 "main-d5645c55",
                 "main-b93e22ad",
+                "main-5ea0b542",
             )
         ), pid
     assert aeri_state.PROFILES["harvest-5bc750ca"].early_check is False

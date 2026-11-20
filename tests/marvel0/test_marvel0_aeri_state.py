@@ -1356,6 +1356,7 @@ def test_the_profiles_and_their_capabilities():
         "main-4b93fb34",
         "main-d5645c55",
         "main-b93e22ad",
+        "main-5ea0b542",
     }
     # The older pins stay in the table for a rollback.
     assert {pid for pid, p in st.PROFILES.items() if p.grasp_assist} == {
@@ -1364,11 +1365,13 @@ def test_the_profiles_and_their_capabilities():
         "main-4b93fb34",
         "main-d5645c55",
         "main-b93e22ad",
+        "main-5ea0b542",
     }
     assert {pid for pid, p in st.PROFILES.items() if p.auto_grasp} == {
         "main-4b93fb34",
         "main-d5645c55",
         "main-b93e22ad",
+        "main-5ea0b542",
     }
     assert st.PROFILES["harvest-5bc750ca"].start_home
     assert not st.PROFILES["bfdee2cf"].start_home

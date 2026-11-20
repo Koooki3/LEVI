@@ -280,6 +280,7 @@ def test_the_capable_main_profiles_have_the_takeover_and_the_default_is_unchange
         "main-4b93fb34": True,
         "main-d5645c55": True,
         "main-b93e22ad": True,
+        "main-5ea0b542": True,
     }
     # the takeover implies the reverse reset role it hands over to
     for pid in (
@@ -288,6 +289,7 @@ def test_the_capable_main_profiles_have_the_takeover_and_the_default_is_unchange
         "main-4b93fb34",
         "main-d5645c55",
         "main-b93e22ad",
+        "main-5ea0b542",
     ):
         assert DATA["profiles"][pid]["capabilities"]["reset_policy"] is True
     # the newer profile has the same capabilities as the one before it
@@ -377,7 +379,7 @@ def test_the_automatic_profile_pins_the_fixed_code_and_its_own_capability():
         pid
         for pid, p in DATA["profiles"].items()
         if p["capabilities"].get("auto_grasp")
-    } == {"main-4b93fb34", "main-d5645c55", "main-b93e22ad"}
+    } == {"main-4b93fb34", "main-d5645c55", "main-b93e22ad", "main-5ea0b542"}
     assert set(profile["sources_sha256"]) == set(
         regen.SOURCES + regen.SOURCES_GRASP_ASSIST + regen.SOURCES_AUTO_GRASP
     )
@@ -424,3 +426,13 @@ def test_the_release_heading_profile_pins_its_own_code_with_the_same_capabilitie
     assert profile["capabilities"] == DATA["profiles"]["main-d5645c55"]["capabilities"]
     assert profile["assist_keys"] == DATA["profiles"]["main-d5645c55"]["assist_keys"]
     assert st.profile_head_ok("main-b93e22ad", profile["commit"])
+
+
+def test_the_settled_release_profile_pins_its_own_code_with_the_same_capabilities():
+    """main-5ea0b542 (2026-11-20): the release pose is judged during the descent
+    only once the tool settled."""
+    profile = DATA["profiles"]["main-5ea0b542"]
+    assert profile["commit"] == "5ea0b5426a874e647e90d2201d087796b1a87c37"
+    assert profile["capabilities"] == DATA["profiles"]["main-b93e22ad"]["capabilities"]
+    assert profile["assist_keys"] == DATA["profiles"]["main-b93e22ad"]["assist_keys"]
+    assert st.profile_head_ok("main-5ea0b542", profile["commit"])

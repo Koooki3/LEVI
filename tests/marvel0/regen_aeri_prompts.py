@@ -29,7 +29,9 @@ locator, final hand-back and physical admission sources as well as the prompts.
 ``main-d5645c55`` (2026-11-20) re-grasps at the forward policy's release pose and
 verifies the first reset command; same capabilities as ``main-4b93fb34``.
 ``main-b93e22ad`` (2026-11-20) settles the release heading with tracking slack
-and falls back to the camera when the release pose is not reached."""
+and falls back to the camera when the release pose is not reached.
+``main-5ea0b542`` (2026-11-20) judges the release pose during the descent only
+once the tool settled."""
 
 import argparse
 import hashlib
@@ -90,6 +92,11 @@ PROFILES = {
         "repo": LAB,
         "commit": "b93e22adb959723d5fb1fee04fe31fdf50aa4bcb",
         "title": "AERI code (b93e22ad): release heading settles with tracking slack, camera fallback",
+    },
+    "main-5ea0b542": {
+        "repo": LAB,
+        "commit": "5ea0b5426a874e647e90d2201d087796b1a87c37",
+        "title": "AERI code (5ea0b542): release pose judged once the tool settled",
     },
 }
 SOURCES = (
@@ -256,6 +263,16 @@ CAPABILITIES = {
         "auto_grasp": True,
     },
     "main-b93e22ad": {
+        "start_home": True,
+        "progress_line": True,
+        "reverse_m": True,
+        "camera_stale": True,
+        "early_check": True,
+        "reset_policy": True,
+        "grasp_assist": True,
+        "auto_grasp": True,
+    },
+    "main-5ea0b542": {
         "start_home": True,
         "progress_line": True,
         "reverse_m": True,

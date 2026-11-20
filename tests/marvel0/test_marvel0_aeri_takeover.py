@@ -724,6 +724,7 @@ def test_every_capable_profile_pins_letters_the_page_types():
     capable = [p for p in st.PROFILES.values() if p.grasp_assist]
     assert sorted(p.id for p in capable) == [
         "main-4b93fb34",
+        "main-5ea0b542",
         "main-ab38c7b1",
         "main-b93e22ad",
         "main-d5645c55",
