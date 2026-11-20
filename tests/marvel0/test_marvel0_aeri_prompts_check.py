@@ -279,9 +279,16 @@ def test_the_capable_main_profiles_have_the_takeover_and_the_default_is_unchange
         "main-e72962fa": True,
         "main-4b93fb34": True,
         "main-d5645c55": True,
+        "main-b93e22ad": True,
     }
     # the takeover implies the reverse reset role it hands over to
-    for pid in ("main-ab38c7b1", "main-e72962fa", "main-4b93fb34", "main-d5645c55"):
+    for pid in (
+        "main-ab38c7b1",
+        "main-e72962fa",
+        "main-4b93fb34",
+        "main-d5645c55",
+        "main-b93e22ad",
+    ):
         assert DATA["profiles"][pid]["capabilities"]["reset_policy"] is True
     # the newer profile has the same capabilities as the one before it
     assert (
@@ -370,7 +377,7 @@ def test_the_automatic_profile_pins_the_fixed_code_and_its_own_capability():
         pid
         for pid, p in DATA["profiles"].items()
         if p["capabilities"].get("auto_grasp")
-    } == {"main-4b93fb34", "main-d5645c55"}
+    } == {"main-4b93fb34", "main-d5645c55", "main-b93e22ad"}
     assert set(profile["sources_sha256"]) == set(
         regen.SOURCES + regen.SOURCES_GRASP_ASSIST + regen.SOURCES_AUTO_GRASP
     )
@@ -407,3 +414,13 @@ def test_automatic_locator_handback_and_admission_drift_refuses_the_profile(
     found = check.check(tree, DATA["profiles"]["main-4b93fb34"])
     assert found["digest"] == [rel]
     assert st.profile_matches(tree, "main-4b93fb34") == (False, f"differs:{rel}")
+
+
+def test_the_release_heading_profile_pins_its_own_code_with_the_same_capabilities():
+    """main-b93e22ad (2026-11-20): the release heading settles with tracking slack
+    and an unreached release pose falls back to the camera."""
+    profile = DATA["profiles"]["main-b93e22ad"]
+    assert profile["commit"] == "b93e22adb959723d5fb1fee04fe31fdf50aa4bcb"
+    assert profile["capabilities"] == DATA["profiles"]["main-d5645c55"]["capabilities"]
+    assert profile["assist_keys"] == DATA["profiles"]["main-d5645c55"]["assist_keys"]
+    assert st.profile_head_ok("main-b93e22ad", profile["commit"])

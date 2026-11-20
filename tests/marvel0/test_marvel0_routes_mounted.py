@@ -248,7 +248,9 @@ def test_the_router_of_the_service_holds_each_route_once():
         for route in api.router.routes
         for method in sorted(route.methods - {"HEAD"})
     ]
-    assert sorted(pairs) == sorted((path, method) for method, path in ROUTES + RESET_ROUTES)
+    assert sorted(pairs) == sorted(
+        (path, method) for method, path in ROUTES + RESET_ROUTES
+    )
     speech = [
         (route.path, method)
         for route in speech_api.router.routes

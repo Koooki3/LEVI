@@ -27,7 +27,9 @@ older profiles stay in the table so an old pin remains usable for a rollback.
 ``main-4b93fb34`` adds automatic grasp and unattended rounds, pinning their
 locator, final hand-back and physical admission sources as well as the prompts.
 ``main-d5645c55`` (2026-11-20) re-grasps at the forward policy's release pose and
-verifies the first reset command; same capabilities as ``main-4b93fb34``."""
+verifies the first reset command; same capabilities as ``main-4b93fb34``.
+``main-b93e22ad`` (2026-11-20) settles the release heading with tracking slack
+and falls back to the camera when the release pose is not reached."""
 
 import argparse
 import hashlib
@@ -83,6 +85,11 @@ PROFILES = {
         "repo": LAB,
         "commit": "d5645c55d65225243ade7a547e83b6cd2d8f714b",
         "title": "AERI code (d5645c55): re-grasp at the release pose, verified first reset command",
+    },
+    "main-b93e22ad": {
+        "repo": LAB,
+        "commit": "b93e22adb959723d5fb1fee04fe31fdf50aa4bcb",
+        "title": "AERI code (b93e22ad): release heading settles with tracking slack, camera fallback",
     },
 }
 SOURCES = (
@@ -239,6 +246,16 @@ CAPABILITIES = {
         "auto_grasp": True,
     },
     "main-d5645c55": {
+        "start_home": True,
+        "progress_line": True,
+        "reverse_m": True,
+        "camera_stale": True,
+        "early_check": True,
+        "reset_policy": True,
+        "grasp_assist": True,
+        "auto_grasp": True,
+    },
+    "main-b93e22ad": {
         "start_home": True,
         "progress_line": True,
         "reverse_m": True,
