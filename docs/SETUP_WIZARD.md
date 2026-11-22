@@ -586,6 +586,8 @@ and ships its norm stats only under `assets/`, so it stays out (the site file
 lists it under `excluded` besides). Root-level problems of the folder (for
 example it is missing) are in `problems`.
 
+A serving config named `pi05_fr3_sim_*` (pi0.5 trained on simulated FR3 data only) is not in openpi's own config list: `openpi/lab/sim_pi05_v3/configs.py` registers it. The unit runs such a model with `lab/sim_pi05_v3/serve_sim.py` (RTC: `serve_sim_rtc.py`) of the openpi checkout instead of `scripts/serve_policy*.py`; the wrapper registers the config and runs the same script with the same flags, so the log lines and the client contract are those of `pi05_fr3_all_state`. A deploy of such a model also records the sha256 of the two wrappers and of `configs.py`, and is refused (`runtime_files_missing`) while a wrapper is missing. Add the config names to `known_configs` to offer these checkpoints.
+
 Only the `cfg_configs` take `--cfg-guidance-scale`. The family `pi05_fr3_sp` (and
 any `restricted_prefixes`) takes only the client's two task instructions. An option not
 in `verified` carries the label `unverified`: no real-GPU serving check is

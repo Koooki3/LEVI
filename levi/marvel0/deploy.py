@@ -404,9 +404,26 @@ FIXED_ENV = {"PYTHONUNBUFFERED": "1", "no_proxy": "localhost,127.0.0.1,::1"}
 SHOW_ENVIRONMENT = ["systemctl", "--user", "show-environment"]
 
 
-def serve_script(rtc, mode=None) -> str:
+# The sim-only pi05 configs (pi05_fr3_sim_*) are registered by openpi/lab/sim_pi05_v3/configs.py, not by
+# openpi's config.py, and the unit unsets PYTHONPATH: their own wrappers register them, then run the same
+# scripts/serve_policy*.py unchanged (same flags, same log lines).
+SIM_CONFIG_PREFIX = "pi05_fr3_sim_"
+SIM_SCRIPTS = {
+    False: "lab/sim_pi05_v3/serve_sim.py",
+    True: "lab/sim_pi05_v3/serve_sim_rtc.py",
+}
+SIM_SOURCE_FILES = ("lab/sim_pi05_v3/configs.py",)
+
+
+def is_sim_config(config) -> bool:
+    return isinstance(config, str) and config.startswith(SIM_CONFIG_PREFIX)
+
+
+def serve_script(rtc, mode=None, config=None) -> str:
     if mode == "vlash":
         return inference_mode.VLASH_SCRIPT
+    if is_sim_config(config):
+        return SIM_SCRIPTS[bool(rtc)]
     return "scripts/serve_policy_rtc.py" if rtc else "scripts/serve_policy.py"
 
 
@@ -425,7 +442,7 @@ def server_argv(
     )
     if mode == "vlash" and not inference_mode.capable(model.config):
         raise ValueError("VLASH requires an audited FR3 state/action contract")
-    argv = [site.python, serve_script(rtc, mode), PORT_FLAG, str(site.port)]
+    argv = [site.python, serve_script(rtc, mode, model.config), PORT_FLAG, str(site.port)]
     if mode == "vlash":
         argv += [
             "--vlash-overlap-steps",
@@ -1233,15 +1250,15 @@ class Supervisor:
             raise Refuse("checkpoint_invalid")
         return str(target)
 
-    def _runtime_files(self, site, rtc, mode=None):
-        script = Path(site.openpi_checkout) / serve_script(rtc, mode)
+    def _runtime_files(self, site, rtc, mode=None, config=None):
+        script = Path(site.openpi_checkout) / serve_script(rtc, mode, config)
         python = site.python
         if not (os.path.isfile(python) and os.access(python, os.X_OK)):
             raise Refuse("runtime_files_missing")
         if not script.is_file():
             raise Refuse("runtime_files_missing")
 
-    def _source(self, site, mode=None) -> dict:
+    def _source(self, site, mode=None, config=None) -> dict:
         """The sha256 of the openpi files the site lists. A manifest named in
         the site file must agree with them; with none they are only recorded."""
         base = Path(site.openpi_checkout)
@@ -1255,6 +1272,8 @@ class Supervisor:
                 "examples/fr3_local/run_robotiq_client.py",
                 "examples/fr3_local/run_robotiq_client_collect_data.py",
             ]
+        if is_sim_config(config):
+            paths += [*SIM_SCRIPTS.values(), *SIM_SOURCE_FILES]
         for rel in dict.fromkeys(paths):
             try:
                 files[rel] = self.host.hash_file(str(base / rel))
@@ -1472,8 +1491,8 @@ class Supervisor:
             else None
         )
         checkpoint = self._checkpoint(site, model)
-        self._runtime_files(site, rtc, inference)
-        source = self._source(site, inference)
+        self._runtime_files(site, rtc, inference, model.config)
+        source = self._source(site, inference, model.config)
         try:
             old = record.read_record(directory)
         except record.RecordCorrupt:

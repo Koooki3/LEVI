@@ -123,6 +123,29 @@ def test_the_script_depends_on_rtc():
     assert deploy.serve_script(False) == "scripts/serve_policy.py"
 
 
+def test_a_sim_config_is_served_by_its_lab_wrapper(site):
+    # pi05_fr3_sim_* lives in openpi/lab/sim_pi05_v3/configs.py, which the plain
+    # scripts cannot import (the unit unsets PYTHONPATH): its wrappers run them.
+    assert deploy.serve_script(True, None, "pi05_fr3_sim_v3_real") == "lab/sim_pi05_v3/serve_sim_rtc.py"
+    assert deploy.serve_script(False, None, "pi05_fr3_sim_v3_base") == "lab/sim_pi05_v3/serve_sim.py"
+    assert deploy.serve_script(True, None, "pi05_fr3_all_state") == "scripts/serve_policy_rtc.py"
+    model = Model("pi05_fr3_sim_v8_real_step14999", "pi05_fr3_sim_v3_real")
+    ckpt = f"{site.checkpoints_root}/{model.id}"
+    for rtc, script in ((True, "serve_sim_rtc.py"), (False, "serve_sim.py")):
+        argv = deploy.server_argv(site, model, rtc, None, ckpt)
+        assert argv == [
+            site.python,
+            f"lab/sim_pi05_v3/{script}",
+            "--port",
+            "8000",
+            "policy:checkpoint",
+            "--policy.config",
+            "pi05_fr3_sim_v3_real",
+            "--policy.dir",
+            ckpt,
+        ]
+
+
 @pytest.mark.parametrize(
     "rtc, model, scale, expected_head, expected_flags",
     [
