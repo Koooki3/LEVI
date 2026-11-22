@@ -126,9 +126,18 @@ def test_the_script_depends_on_rtc():
 def test_a_sim_config_is_served_by_its_lab_wrapper(site):
     # pi05_fr3_sim_* lives in openpi/lab/sim_pi05_v3/configs.py, which the plain
     # scripts cannot import (the unit unsets PYTHONPATH): its wrappers run them.
-    assert deploy.serve_script(True, None, "pi05_fr3_sim_v3_real") == "lab/sim_pi05_v3/serve_sim_rtc.py"
-    assert deploy.serve_script(False, None, "pi05_fr3_sim_v3_base") == "lab/sim_pi05_v3/serve_sim.py"
-    assert deploy.serve_script(True, None, "pi05_fr3_all_state") == "scripts/serve_policy_rtc.py"
+    assert (
+        deploy.serve_script(True, None, "pi05_fr3_sim_v3_real")
+        == "lab/sim_pi05_v3/serve_sim_rtc.py"
+    )
+    assert (
+        deploy.serve_script(False, None, "pi05_fr3_sim_v3_base")
+        == "lab/sim_pi05_v3/serve_sim.py"
+    )
+    assert (
+        deploy.serve_script(True, None, "pi05_fr3_all_state")
+        == "scripts/serve_policy_rtc.py"
+    )
     model = Model("pi05_fr3_sim_v8_real_step14999", "pi05_fr3_sim_v3_real")
     ckpt = f"{site.checkpoints_root}/{model.id}"
     for rtc, script in ((True, "serve_sim_rtc.py"), (False, "serve_sim.py")):
@@ -3857,6 +3866,71 @@ def test_vlash_deploy_uses_separate_entrypoint_and_needs_protocol(marvel0):
     assert view["state"] == "ready"
     assert view["readiness"]["vlash_enabled"] is True
     assert view["readiness"]["rtc_enabled"] is None
+
+
+SIM = "pi05_fr3_sim_v8_real_step14999"
+SIM_FILES = (
+    "lab/sim_pi05_v3/serve_sim.py",
+    "lab/sim_pi05_v3/serve_sim_rtc.py",
+    "lab/sim_pi05_v3/configs.py",
+)
+
+
+def _with_sim_model(marvel0, missing=()):
+    make_checkpoint(marvel0.site.checkpoints_root, SIM, config="pi05_fr3_sim_v3_real")
+    marvel0.catalog.models[SIM] = Model(SIM, "pi05_fr3_sim_v3_real", verified=False)
+    for relative in SIM_FILES:
+        if relative not in missing:
+            target = Path(marvel0.site.openpi_checkout) / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(f"# fake {relative}\n")
+
+
+@pytest.mark.parametrize("rtc", [True, False])
+def test_a_sim_model_deploys_through_its_lab_wrapper(marvel0, rtc):
+    _with_sim_model(marvel0)
+    marvel0.deploy(model=SIM, rtc=rtc, accept_unverified=True)
+    wrapper = (
+        "lab/sim_pi05_v3/serve_sim_rtc.py" if rtc else "lab/sim_pi05_v3/serve_sim.py"
+    )
+    argv = marvel0.units[record.unit_name(SIM)]["argv"]
+    assert wrapper in argv and not any("serve_policy" in a for a in argv)
+    marvel0.sup.invalidate()
+    files = marvel0.sup.status()["deploy"]["source_hash"]["files"]
+    wanted = {wrapper, "lab/sim_pi05_v3/serve_sim.py", "lab/sim_pi05_v3/configs.py"}
+    assert wanted <= set(files)
+    assert ("lab/sim_pi05_v3/serve_sim_rtc.py" in files) == rtc
+
+
+@pytest.mark.parametrize(
+    "missing, rtc, code",
+    [
+        ("lab/sim_pi05_v3/serve_sim_rtc.py", True, "runtime_files_missing"),
+        ("lab/sim_pi05_v3/serve_sim.py", False, "runtime_files_missing"),
+        ("lab/sim_pi05_v3/serve_sim.py", True, "source_file_missing"),
+        ("lab/sim_pi05_v3/configs.py", True, "source_file_missing"),
+    ],
+)
+def test_a_sim_deploy_is_refused_without_its_lab_files(marvel0, missing, rtc, code):
+    _with_sim_model(marvel0, missing=(missing,))
+    refused = marvel0.refused(
+        marvel0.deploy, model=SIM, rtc=rtc, accept_unverified=True
+    )
+    assert refused[1] == code
+    assert not marvel0.units
+
+
+def test_a_sim_deploy_without_the_rtc_wrapper_still_serves_plain(marvel0):
+    _with_sim_model(marvel0, missing=("lab/sim_pi05_v3/serve_sim_rtc.py",))
+    marvel0.deploy(model=SIM, rtc=False, accept_unverified=True)
+    assert record.unit_name(SIM) in marvel0.units
+
+
+def test_a_non_sim_deploy_hashes_no_sim_files(marvel0):
+    marvel0.deploy()
+    marvel0.sup.invalidate()
+    files = marvel0.sup.status()["deploy"]["source_hash"]["files"]
+    assert not set(SIM_FILES) & set(files)
 
 
 @pytest.mark.parametrize(

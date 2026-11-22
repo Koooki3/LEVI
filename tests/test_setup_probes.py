@@ -577,6 +577,19 @@ def test_robot_quiet_guard(proc, tmp_path):
     assert "SECRET" not in text and "--token" not in text  # no command line leaves
 
 
+def test_the_robot_quiet_guard_sees_a_sim_policy_server(proc, tmp_path):
+    # The sim-only pi05 runs through openpi/lab/sim_pi05_v3/serve_sim*.py, whose
+    # command names do not contain serve_policy.
+    proc.process(
+        503,
+        "python",
+        ["python", "lab/sim_pi05_v3/serve_sim_rtc.py", "--port", "8000"],
+    )
+    guard = probe().status(P.Context(proc=str(proc.root)))["guard"]
+    assert guard["quiet"] is False
+    assert [r["name"] for r in guard["robot"]] == ["serve_sim_rtc"]
+
+
 def test_guard_banner_while_the_controller_is_active(proc, tmp_path):
     health = tmp_path / "h.json"
     health.write_text(
@@ -636,6 +649,7 @@ def test_guard_quiet_and_unknown(proc):
     [
         (["ros2", "launch", "pkg", "x.launch.py"], ["ros2", "x.launch"]),
         (["uv", "run", "scripts/serve_policy.py"], ["uv", "serve_policy"]),
+        (["python", "lab/sim_pi05_v3/serve_sim_rtc.py"], ["python", "serve_sim_rtc"]),
         (["python3", "-c", "import franka_server"], ["python3"]),
         (["/usr/bin/franka_server"], ["franka_server"]),
         (["timeout", "5", "bash", "run.sh"], ["timeout", "bash", "run"]),

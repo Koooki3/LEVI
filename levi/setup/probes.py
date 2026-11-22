@@ -118,6 +118,7 @@ ROBOT_PROCESSES = (
     "run_robotiq_client",
     "policy_server",
     "serve_policy",
+    "serve_sim",  # the sim-only pi05 wrappers of openpi/lab/sim_pi05_v3 (serve_sim, serve_sim_rtc)
 )
 INTERPRETERS = re.compile(
     r"^(python[0-9.]*|pypy[0-9.]*|bash|sh|dash|zsh|env|uv|ros2|node|nice|ionice|"

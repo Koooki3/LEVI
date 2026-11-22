@@ -412,7 +412,9 @@ SIM_SCRIPTS = {
     False: "lab/sim_pi05_v3/serve_sim.py",
     True: "lab/sim_pi05_v3/serve_sim_rtc.py",
 }
-SIM_SOURCE_FILES = ("lab/sim_pi05_v3/configs.py",)
+# Hashed at a sim deploy besides the wrapper it runs: serve_sim_rtc.py imports serve_sim.py, and
+# configs.py defines what is served.
+SIM_SOURCE_FILES = (SIM_SCRIPTS[False], "lab/sim_pi05_v3/configs.py")
 
 
 def is_sim_config(config) -> bool:
@@ -442,7 +444,12 @@ def server_argv(
     )
     if mode == "vlash" and not inference_mode.capable(model.config):
         raise ValueError("VLASH requires an audited FR3 state/action contract")
-    argv = [site.python, serve_script(rtc, mode, model.config), PORT_FLAG, str(site.port)]
+    argv = [
+        site.python,
+        serve_script(rtc, mode, model.config),
+        PORT_FLAG,
+        str(site.port),
+    ]
     if mode == "vlash":
         argv += [
             "--vlash-overlap-steps",
@@ -1258,7 +1265,7 @@ class Supervisor:
         if not script.is_file():
             raise Refuse("runtime_files_missing")
 
-    def _source(self, site, mode=None, config=None) -> dict:
+    def _source(self, site, mode=None, config=None, rtc=False) -> dict:
         """The sha256 of the openpi files the site lists. A manifest named in
         the site file must agree with them; with none they are only recorded."""
         base = Path(site.openpi_checkout)
@@ -1273,7 +1280,7 @@ class Supervisor:
                 "examples/fr3_local/run_robotiq_client_collect_data.py",
             ]
         if is_sim_config(config):
-            paths += [*SIM_SCRIPTS.values(), *SIM_SOURCE_FILES]
+            paths += [serve_script(rtc, mode, config), *SIM_SOURCE_FILES]
         for rel in dict.fromkeys(paths):
             try:
                 files[rel] = self.host.hash_file(str(base / rel))
@@ -1492,7 +1499,7 @@ class Supervisor:
         )
         checkpoint = self._checkpoint(site, model)
         self._runtime_files(site, rtc, inference, model.config)
-        source = self._source(site, inference, model.config)
+        source = self._source(site, inference, model.config, rtc)
         try:
             old = record.read_record(directory)
         except record.RecordCorrupt:
