@@ -304,6 +304,11 @@ export default function ReplayPanel({
               : "viewer.replay3d.mode.pose",
           )}
         </Badge>
+        {data.reconstructed && (
+          <Badge tone="warning" icon={null}>
+            {t("viewer.replay3d.mode.reconstructed")}
+          </Badge>
+        )}
         <span className="vw-r3d-spacer" />
         <Button
           size="sm"
@@ -325,7 +330,9 @@ export default function ReplayPanel({
             aria-label={t(
               joints
                 ? "viewer.replay3d.viewportJoints"
-                : "viewer.replay3d.viewportPose",
+                : data.reconstructed
+                  ? "viewer.replay3d.viewportReconstructed"
+                  : "viewer.replay3d.viewportPose",
             )}
             aria-describedby={readoutId}
           >
@@ -356,7 +363,7 @@ export default function ReplayPanel({
                 />
               </SceneBoundary>
             )}
-            {status === "loading" && joints && (
+            {status === "loading" && (joints || data.reconstructed) && (
               <p className="vw-r3d-status vw-r3d-status--over" role="status">
                 {t("viewer.replay3d.loading")}
               </p>
@@ -548,6 +555,9 @@ function ReplayLegend({
           </li>
         </>
       )}
+      {data.reconstructed && (
+        <li>{t("viewer.replay3d.legendReconstructed")}</li>
+      )}
       {joints && data.eeFrame && (
         <li>
           <SeriesSwatch index={0} />
@@ -577,6 +587,20 @@ function ReplayNotes({ data }: { data: ReplayData }) {
           {fill(t("viewer.replay3d.frameDeclared"), {
             frame: data.eeFrame.name,
             distance: frameDistanceMm(data),
+          })}
+        </li>
+      )}
+      {data.reconstructed && data.eeFrame && (
+        <li>
+          {fill(t("viewer.replay3d.reconstructedNote"), {
+            frame: data.eeFrame.name,
+          })}
+        </li>
+      )}
+      {data.reconstructed && data.reconstructed.failed > 0 && (
+        <li>
+          {fill(t("viewer.replay3d.reconstructedFailed"), {
+            rows: data.reconstructed.failed,
           })}
         </li>
       )}

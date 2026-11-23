@@ -6885,5 +6885,10 @@
   "viewer.replay3d.actionUncheckedThinned": "没有把 action 与下一帧状态比较：本片段可能被抽稀，相邻的行不是相邻的帧。",
   "viewer.replay3d.legendGripperOpen": "轨迹与尾迹颜色：夹爪张开",
   "viewer.replay3d.legendGripperClosed": "夹爪闭合（中间色为实测开度）",
-  "viewer.replay3d.legendGripperClosedCommand": "夹爪指令为闭合"
+  "viewer.replay3d.legendGripperClosedCommand": "夹爪指令为闭合",
+  "viewer.replay3d.mode.reconstructed": "机械臂为重建，肘部未实测",
+  "viewer.replay3d.viewportReconstructed": "由末端位姿重建的 FR3 机械臂，回放该片段",
+  "viewer.replay3d.reconstructedNote": "机械臂为重建（肘部未实测）：关节角由记录的 {frame} 位姿逐行反解，从实验台机械臂的一个典型姿态开始。手部就是记录的位姿；肘部和其余关节只是七轴机械臂的一种可能解，不是实测。",
+  "viewer.replay3d.reconstructedFailed": "无法反解的行（机械臂沿用上一个解）：{rows} 行。",
+  "viewer.replay3d.legendReconstructed": "半透明机械臂 = 由位姿重建：手部是记录值，肘部未实测"
 }

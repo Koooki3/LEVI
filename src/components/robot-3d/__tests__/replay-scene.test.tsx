@@ -1,15 +1,32 @@
 import { render, setupDom } from "@/components/ds/__tests__/dom";
 import { act, forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { TimeProvider, useTime } from "@/context/time-context";
-import { FR3_JOINT_LIMITS } from "@/lib/robot-studio/fr3-kinematics";
+import {
+  FR3_JOINT_LIMITS,
+  forwardPose,
+} from "@/lib/robot-studio/fr3-kinematics";
+import {
+  episodeDeclarations,
+  parseReplayMeta,
+} from "@/lib/replay/declarations";
 import { detectFr3Replay } from "@/lib/replay/fr3-columns";
 import { buildReplayData, type ReplayData } from "@/lib/replay/frames";
+import {
+  composePose,
+  quaternionFromRpy,
+  rpyFromQuaternion,
+} from "@/lib/replay/pose";
+import { RIG_SEED_JOINTS } from "@/lib/replay/reconstruct";
+import { tintReconstructed } from "../replay-rig";
 
 // Canvas is a plain div here: no WebGL. The arm is a recorder that remembers
 // every pose it is given and which instance (solid or ghost) got it.
 type Call = { ghost: boolean; joints: number[] };
 let calls: Call[] = [];
+// What each mounted arm is decorated with (a tint), in mount order.
+let decorations: unknown[] = [];
 let failLoad = false;
 // A model that loads when the test says so (and ignores poses until then, as the real one does).
 let holdLoads = false;
@@ -39,9 +56,12 @@ mock.module("../fr3-model", () => ({
   Fr3CameraView: () => null,
   Fr3Robot: forwardRef<
     { setJoints: (q: ArrayLike<number>) => void },
-    { ghost?: boolean; onLoad: (ok: boolean) => void }
-  >(function FakeRobot({ ghost = false, onLoad }, ref) {
+    { ghost?: boolean; onLoad: (ok: boolean) => void; decorate?: unknown }
+  >(function FakeRobot({ ghost = false, onLoad, decorate }, ref) {
     const loaded = useRef(false);
+    useEffect(() => {
+      decorations.push(decorate);
+    }, [decorate]);
     useImperativeHandle(ref, () => ({
       setJoints: (q) => {
         if (loaded.current) calls.push({ ghost, joints: Array.from(q) });
@@ -64,6 +84,7 @@ setupDom();
 const consoleError = console.error;
 beforeEach(() => {
   calls = [];
+  decorations = [];
   failLoad = false;
   holdLoads = false;
   loadGates = [];
@@ -451,5 +472,88 @@ describe("ReplayScene: the orbit camera and reduced motion", () => {
     } finally {
       window.matchMedia = matchMedia;
     }
+  });
+});
+
+describe("ReplayScene: the reconstructed arm (pose-only data, declared frame)", () => {
+  const frameRecord = {
+    schema: "levi.replay.v1",
+    ee_frames: {
+      franka_hand_tcp: {
+        parent: "fr3_link8",
+        xyz: [0, 0, 0.1034],
+        rpy: [0, 0, -Math.PI / 4],
+      },
+    },
+    episodes: { "0": { ee_frame: "franka_hand_tcp" } },
+  };
+  /** Poses of a joint motion (franka_hand_tcp), as a pose-only dataset records them. */
+  function reconstructedReplay(): ReplayData {
+    const names6 = ["x", "y", "z", "rx", "ry", "rz"];
+    const rows = Array.from({ length: 8 }, (_, i) => {
+      const q = RIG_SEED_JOINTS.map((v, c) => v + 0.02 * i * (c % 2 ? 1 : -1));
+      const flange = forwardPose(q);
+      const position = [0, 0, 0];
+      const quaternion = [0, 0, 0, 1];
+      composePose(
+        flange.position,
+        flange.quaternion,
+        {
+          position: [0, 0, 0.1034],
+          rotation: quaternionFromRpy(0, 0, -Math.PI / 4),
+        },
+        position,
+        quaternion,
+      );
+      const rpy = rpyFromQuaternion(quaternion);
+      const values = [...position, ...rpy];
+      return {
+        timestamp: i,
+        ...Object.fromEntries(
+          names6.map((n, k) => [`observation.state | ${n}`, values[k]]),
+        ),
+      };
+    });
+    return buildReplayData(
+      detectFr3Replay({ robot_type: "generic_arm" }, [
+        "timestamp",
+        ...names6.map((n) => `observation.state | ${n}`),
+      ]),
+      rows,
+      episodeDeclarations(parseReplayMeta(frameRecord), 0),
+    )!;
+  }
+
+  test("an arm is mounted, drawn see-through, and posed with the solved joints", async () => {
+    const replay = reconstructedReplay();
+    expect(replay.mode).toBe("pose");
+    expect(replay.reconstructed!.failed).toBe(0);
+    const sources = makeClockSources();
+    let loaded: boolean | null = null;
+    await render(
+      scene(sources, replay, { onLoad: (ok: boolean) => (loaded = ok) }),
+    );
+    expect(loaded).toBe(true);
+    expect(decorations.at(-1)).toBe(tintReconstructed);
+    await act(async () => sources.seek(3));
+    const solved = Array.from(
+      replay.reconstructed!.track.values.subarray(21, 28),
+    );
+    solidCalls()
+      .at(-1)!
+      .joints.forEach((value, c) => expect(value).toBeCloseTo(solved[c], 9));
+  });
+
+  test("the see-through tint leaves no mesh opaque", () => {
+    const group = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshStandardMaterial(),
+    );
+    group.add(mesh);
+    tintReconstructed(group);
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    expect(material.transparent).toBe(true);
+    expect(material.opacity).toBeLessThan(1);
   });
 });

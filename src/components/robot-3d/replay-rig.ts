@@ -72,6 +72,24 @@ function axesMarker(size: number, dot: string, opacity: number) {
   return marker;
 }
 
+/**
+ * The reconstructed arm (pose-only data, reconstruct.ts) is see-through in its
+ * own paint: never the solid look of a measured arm, never the action's tint.
+ * For Fr3Robot's `decorate`; a stable function, so the model loads once.
+ */
+export function tintReconstructed(object: THREE.Object3D) {
+  object.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    for (const material of Array.isArray(child.material)
+      ? child.material
+      : [child.material]) {
+      material.transparent = true;
+      material.opacity = 0.55;
+      material.depthWrite = false;
+    }
+  });
+}
+
 export function createReplayRig(
   data: ReplayData,
   sampler: ReplaySampler,

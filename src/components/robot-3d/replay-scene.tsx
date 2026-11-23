@@ -29,7 +29,7 @@ import {
   type Fr3RobotHandle,
   type Fr3View,
 } from "./fr3-model";
-import { createReplayRig } from "./replay-rig";
+import { createReplayRig, tintReconstructed } from "./replay-rig";
 import { createGuardedRenderer } from "./webgl-guard";
 
 export interface ReplayScenePropsBase {
@@ -66,6 +66,8 @@ function ReplayContents({
   // drei's OrbitControls keeps turning after a drag (damping) unless told not to.
   const reducedMotion = usePrefersReducedMotion();
   const sampler = useMemo(() => createReplaySampler(data), [data]);
+  // An arm is drawn from measured joints, or reconstructed from the pose.
+  const drawsArm = data.mode === "joints" || data.reconstructed !== null;
   const rig = useMemo(() => createReplayRig(data, sampler), [data, sampler]);
   useEffect(() => () => rig.dispose(), [rig]);
 
@@ -81,14 +83,14 @@ function ReplayContents({
     (t: number) => {
       lastTime.current = t;
       const frame = sampler.at(t);
-      if (data.mode === "joints") solid.current?.setJoints(frame.joints);
+      if (drawsArm) solid.current?.setJoints(frame.joints);
       if (flags.current.showAction && data.actionMode === "joints") {
         ghost.current?.setJoints(frame.actionJoints);
       }
       rig.update(frame, flags.current);
       invalidate();
     },
-    [data, sampler, rig, invalidate],
+    [data, sampler, rig, invalidate, drawsArm],
   );
 
   // Show the current time now, and again whenever a toggle changes what is drawn.
@@ -110,19 +112,20 @@ function ReplayContents({
   const ghostLoaded = useCallback((ok: boolean) => {
     if (ok) applyRef.current(lastTime.current);
   }, []);
-  // Pose mode has no model to wait for.
+  // Pose mode without a reconstructed arm has no model to wait for.
   useEffect(() => {
-    if (data.mode === "pose") onLoadRef.current(true);
-  }, [data.mode]);
+    if (!drawsArm) onLoadRef.current(true);
+  }, [drawsArm]);
 
   return (
     <>
       <Fr3Backdrop />
-      {data.mode === "joints" && (
+      {drawsArm && (
         <Fr3Robot
           ref={solid}
           joints={sampler.frame.joints}
           onLoad={solidLoaded}
+          decorate={data.reconstructed ? tintReconstructed : undefined}
         />
       )}
       {data.mode === "joints" && data.actionMode === "joints" && showAction && (

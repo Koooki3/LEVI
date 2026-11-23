@@ -11,6 +11,7 @@ import {
   type EeFrame,
   type EpisodeDeclarations,
 } from "./declarations";
+import { reconstructJoints, type Reconstruction } from "./reconstruct";
 import type {
   Fr3GripperKind,
   Fr3ReplayDetection,
@@ -85,6 +86,13 @@ export interface ReplayData {
   eeFrame: EeFrame | null;
   /** The declared frame name, known to the viewer or not; null when none is declared. */
   eeFrameName: string | null;
+  /**
+   * Pose mode with a declared, known frame on a robot that may be an FR3
+   * (FR3 family or a generic arm): joints solved from the pose at load
+   * (reconstruct.ts), drawn as an arm labelled "reconstructed". The hand is
+   * the recorded pose; the elbow is not measured. Null otherwise.
+   */
+  reconstructed: Reconstruction | null;
   /** Episode-relative seconds of the first and last row. */
   startS: number;
   endS: number;
@@ -258,10 +266,18 @@ export function buildReplayData(
         )
       : null;
 
+  const reconstructed =
+    detection.mode === "pose" &&
+    declarations.eeFrame &&
+    detection.family !== "other"
+      ? reconstructJoints(state, detection.rotation, declarations.eeFrame)
+      : null;
+
   return {
     mode: detection.mode,
     state,
     stateRaw,
+    reconstructed,
     actionCheck,
     gripperLevels,
     rotation: detection.rotation,

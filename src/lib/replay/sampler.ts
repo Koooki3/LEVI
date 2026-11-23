@@ -29,9 +29,10 @@ export interface ReplayFrame {
   /** Row at or before the time (state track). */
   index: number;
   /**
-   * Seven FR3 joints (joints mode only), always inside the FR3 limits: before
-   * the first sample they are the first row without a hole, or
-   * `FR3_INITIAL_JOINTS` when every row has one (and in pose mode).
+   * Seven FR3 joints, always inside the FR3 limits: the measured ones in
+   * joints mode, the reconstructed ones in pose mode with `data.reconstructed`.
+   * Before the first sample they are the first row without a hole, or
+   * `FR3_INITIAL_JOINTS` when every row has one (and in pose mode without an arm).
    */
   joints: Float64Array;
   /** The action as seven joints (when `actionMode` is joints); seeded like `joints`. */
@@ -151,7 +152,10 @@ export function createReplaySampler(data: ReplayData): ReplaySampler {
     actionQuaternion: Float64Array.of(0, 0, 0, 1),
     gripper: null,
   };
-  seedJoints(data.mode === "joints" ? data.state : null, frame.joints);
+  // The arm's track: the measured joints, or the joints reconstructed from the pose.
+  const armTrack =
+    data.mode === "joints" ? data.state : (data.reconstructed?.track ?? null);
+  seedJoints(armTrack, frame.joints);
   seedJoints(
     data.actionMode === "joints" ? data.action : null,
     frame.actionJoints,
@@ -161,6 +165,7 @@ export function createReplaySampler(data: ReplayData): ReplaySampler {
     ? new Float64Array(data.action.width)
     : null;
   const gripperScratch = new Float64Array(1);
+  const armScratch = new Float64Array(7);
   const stateKinds =
     data.mode === "pose"
       ? data.rotation === "quaternion"
@@ -223,6 +228,13 @@ export function createReplaySampler(data: ReplayData): ReplaySampler {
       endEffector(frame.joints, frame.position, frame.quaternion);
     } else {
       readPose(stateScratch, data.rotation, frame.position, frame.quaternion);
+      if (armTrack) {
+        sampleAt(t, armTrack, "linear", armScratch);
+        if (finite(armScratch, 7)) {
+          frame.joints.set(armScratch);
+          clampToLimits(frame.joints);
+        }
+      }
     }
     if (data.action && actionScratch) {
       sampleAt(t, data.action, actionKinds, actionScratch);

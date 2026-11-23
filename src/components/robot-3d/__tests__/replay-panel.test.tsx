@@ -907,3 +907,38 @@ describe("ReplayPanel: a robot that is not an FR3 (D6)", () => {
     expect(scene!.data.mode).toBe("pose");
   });
 });
+
+describe("ReplayPanel: the reconstructed arm", () => {
+  test("pose-only data with a declared frame: a labelled, see-through arm and what it is not", async () => {
+    serveRecord();
+    const { host } = await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    expect(scene!.data.reconstructed).not.toBeNull();
+    const text = host.textContent ?? "";
+    expect(text).toContain("Arm reconstructed, elbow not measured");
+    expect(text).toContain(
+      "Arm reconstructed (elbow not measured): its joints are solved from the recorded franka_hand_tcp pose",
+    );
+    expect(text).toContain("See-through arm = reconstructed from the pose");
+    expect(
+      host.querySelector(".vw-r3d-viewport")!.getAttribute("aria-label"),
+    ).toBe(
+      "FR3 arm reconstructed from the end-effector pose, replaying the episode",
+    );
+  });
+
+  test("without a declared frame there is no arm and no such label", async () => {
+    const { host } = await render(
+      panel({ detection: poseDetection, rows: poseRows }),
+    );
+    expect(scene!.data.reconstructed).toBeNull();
+    expect(host.textContent).not.toContain("Arm reconstructed");
+  });
+});

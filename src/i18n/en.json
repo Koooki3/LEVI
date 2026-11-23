@@ -6885,5 +6885,10 @@
   "viewer.replay3d.actionUncheckedThinned": "The action was not compared with the next state: this episode may be thinned, so neighbouring rows are not neighbouring frames.",
   "viewer.replay3d.legendGripperOpen": "Path and trail colour: gripper open",
   "viewer.replay3d.legendGripperClosed": "gripper closed (in between: the measured opening)",
-  "viewer.replay3d.legendGripperClosedCommand": "gripper commanded closed"
+  "viewer.replay3d.legendGripperClosedCommand": "gripper commanded closed",
+  "viewer.replay3d.mode.reconstructed": "Arm reconstructed, elbow not measured",
+  "viewer.replay3d.viewportReconstructed": "FR3 arm reconstructed from the end-effector pose, replaying the episode",
+  "viewer.replay3d.reconstructedNote": "Arm reconstructed (elbow not measured): its joints are solved from the recorded {frame} pose, row by row, starting from a typical pose of the rig's arm. The hand is the recorded pose; the elbow and the other joints are one plausible solution of a seven-joint arm, not a measurement.",
+  "viewer.replay3d.reconstructedFailed": "Rows that could not be solved (the arm holds the previous solution): {rows}.",
+  "viewer.replay3d.legendReconstructed": "See-through arm = reconstructed from the pose: the hand is recorded, the elbow is not measured"
 }
