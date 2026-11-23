@@ -6876,5 +6876,14 @@
   "viewer.replay3d.legendFrame": "Axes at the hand = {frame} from the joints: the frame the dataset's poses are in",
   "viewer.replay3d.frameDeclared": "Pose frame, as the capture declares it: {frame}, {distance} mm beyond the flange (fr3_link8). The recorded poses (x, y, z and the rotation) are of that point.",
   "viewer.replay3d.frameUnknown": "The capture declares the pose frame \"{frame}\", which this viewer does not know, so the poses are not placed on the arm.",
-  "viewer.replay3d.actionFrameNote": "The action is a pose in a frame the dataset does not declare. Its axes can sit away from the arm's flange without any tracking error: the Franka Hand TCP, for one, is 103.4 mm beyond it."
+  "viewer.replay3d.actionFrameNote": "The action is a pose in a frame the dataset does not declare. Its axes can sit away from the arm's flange without any tracking error: the Franka Hand TCP, for one, is 103.4 mm beyond it.",
+  "viewer.replay3d.showActionNext": "Show next state (the action column)",
+  "viewer.replay3d.legendActionNext": "Translucent arm = the action column, which in this episode is the next recorded state",
+  "viewer.replay3d.legendActionNextPose": "Faint axes = the action column, which in this episode is the next recorded state",
+  "viewer.replay3d.actionIsNextState": "Checked: in this episode action[t] equals observation.state[t+1] in every row ({rows} rows compared), so the action column is the next recorded state, not a separate command.",
+  "viewer.replay3d.actionDiffers": "Checked: the action differs from the next recorded state in {differing} of {rows} rows, so it is a target in its own right, not a measurement.",
+  "viewer.replay3d.actionUncheckedThinned": "The action was not compared with the next state: this episode may be thinned, so neighbouring rows are not neighbouring frames.",
+  "viewer.replay3d.legendGripperOpen": "Path and trail colour: gripper open",
+  "viewer.replay3d.legendGripperClosed": "gripper closed (in between: the measured opening)",
+  "viewer.replay3d.legendGripperClosedCommand": "gripper commanded closed"
 }

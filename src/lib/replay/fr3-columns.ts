@@ -44,6 +44,12 @@ export interface Fr3ReplayDetection {
   actionMode: Fr3ReplayMode;
   actionCols: string[];
   /**
+   * For each of `actionCols`, the `observation.state` column of the same
+   * name, to check whether the action is just the next state (LEVI's
+   * conversion writes action[t] = state[t+1]); empty when one is missing.
+   */
+  actionPairCols: string[];
+  /**
    * An observation gripper column, or null when there is none. A measured
    * width column wins over a command column (`gripperKind` says which it is).
    */
@@ -84,6 +90,7 @@ const STATE_FEATURE_PRIORITY = [
   "observation.state",
 ];
 const ACTION_FEATURE = "action";
+const STATE_FEATURE = "observation.state";
 
 /**
  * True when `robot_type` is the one LEVI's conversion writes by default, so a
@@ -245,6 +252,7 @@ function none(reason: string): Fr3ReplayDetection {
     stateCols: [],
     actionMode: "none",
     actionCols: [],
+    actionPairCols: [],
     gripperCol: null,
     gripperKind: null,
     rotation: null,
@@ -283,6 +291,26 @@ function detectAction(
   return empty;
 }
 
+/** `observation.state | <name>` for each `action | <name>`, or [] when one is missing. */
+function pairedStateCols(
+  features: Map<string, Column[]>,
+  actionCols: readonly string[],
+): string[] {
+  const state = new Map(
+    (features.get(STATE_FEATURE) ?? [])
+      .filter((column) => column.name !== null)
+      .map((column) => [column.name, column.key]),
+  );
+  const pairs: string[] = [];
+  for (const key of actionCols) {
+    const name = key.slice(key.indexOf(DELIMITER) + DELIMITER.length);
+    const pair = state.get(name);
+    if (!pair) return [];
+    pairs.push(pair);
+  }
+  return pairs;
+}
+
 /**
  * Joints first (7 named joint columns in an observation feature; FR3 family
  * only), then pose (x, y, z + rx, ry, rz or qx, qy, qz, qw; FR3 family and
@@ -303,7 +331,11 @@ export function detectFr3Replay(
   const features = groupByFeature(flatKeys);
   const ordered = observationFeatures(features);
   const isFr3 = family === "fr3";
-  const action = detectAction(features.get(ACTION_FEATURE), isFr3);
+  const detected = detectAction(features.get(ACTION_FEATURE), isFr3);
+  const action = {
+    ...detected,
+    actionPairCols: pairedStateCols(features, detected.actionCols),
+  };
   const gripper = findGripper(
     features,
     ordered,

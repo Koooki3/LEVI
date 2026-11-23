@@ -33,7 +33,12 @@ import type {
   Fr3GripperKind,
   Fr3ReplayDetection,
 } from "@/lib/replay/fr3-columns";
-import { buildReplayData, type ReplayData } from "@/lib/replay/frames";
+import {
+  GRIPPER_CLOSED_SERIES,
+  GRIPPER_OPEN_SERIES,
+  buildReplayData,
+  type ReplayData,
+} from "@/lib/replay/frames";
 import type { ReplayVideoSource } from "@/lib/replay/playback-clock";
 import { composePose } from "@/lib/replay/pose";
 import {
@@ -377,7 +382,11 @@ export default function ReplayPanel({
             />
             {data.actionMode !== "none" && (
               <Switch
-                label={t("viewer.replay3d.showAction")}
+                label={t(
+                  data.actionCheck.kind === "next-state"
+                    ? "viewer.replay3d.showActionNext"
+                    : "viewer.replay3d.showAction",
+                )}
                 checked={prefs.action}
                 onChange={(event) =>
                   changePrefs({ action: event.target.checked })
@@ -408,7 +417,7 @@ export default function ReplayPanel({
                 <p>
                   {fill(t("viewer.replay3d.readoutJoints"), {
                     values: Array.from({ length: 7 }, (_, c) => {
-                      const v = data.state.values[at + c] * DEG;
+                      const v = data.stateRaw[at + c] * DEG;
                       return Number.isFinite(v) ? v.toFixed(1) : "–";
                     }).join(", "),
                   })}
@@ -509,12 +518,34 @@ function ReplayLegend({
           <li>
             <SeriesSwatch index={1} />
             {t(
-              data.actionMode === "joints"
-                ? "viewer.replay3d.legendAction"
-                : "viewer.replay3d.legendActionPose",
+              data.actionCheck.kind === "next-state"
+                ? data.actionMode === "joints"
+                  ? "viewer.replay3d.legendActionNext"
+                  : "viewer.replay3d.legendActionNextPose"
+                : data.actionMode === "joints"
+                  ? "viewer.replay3d.legendAction"
+                  : "viewer.replay3d.legendActionPose",
             )}
           </li>
-          <li>{t("viewer.replay3d.legendNextState")}</li>
+          {data.actionCheck.kind === "unchecked" && (
+            <li>{t("viewer.replay3d.legendNextState")}</li>
+          )}
+        </>
+      )}
+      {data.gripperLevels && (trail || data.mode === "pose") && (
+        <>
+          <li>
+            <SeriesSwatch index={GRIPPER_OPEN_SERIES} />
+            {t("viewer.replay3d.legendGripperOpen")}
+          </li>
+          <li>
+            <SeriesSwatch index={GRIPPER_CLOSED_SERIES} />
+            {t(
+              data.gripperKind === "width"
+                ? "viewer.replay3d.legendGripperClosed"
+                : "viewer.replay3d.legendGripperClosedCommand",
+            )}
+          </li>
         </>
       )}
       {joints && data.eeFrame && (
@@ -556,6 +587,26 @@ function ReplayNotes({ data }: { data: ReplayData }) {
           })}
         </li>
       )}
+      {data.actionCheck.kind === "next-state" && (
+        <li>
+          {fill(t("viewer.replay3d.actionIsNextState"), {
+            rows: data.actionCheck.rows,
+          })}
+        </li>
+      )}
+      {data.actionCheck.kind === "differs" && (
+        <li>
+          {fill(t("viewer.replay3d.actionDiffers"), {
+            rows: data.actionCheck.rows,
+            differing: data.actionCheck.differing,
+          })}
+        </li>
+      )}
+      {data.actionMode !== "none" &&
+        data.actionCheck.kind === "unchecked" &&
+        data.actionCheck.reason === "thinned" && (
+          <li>{t("viewer.replay3d.actionUncheckedThinned")}</li>
+        )}
       {data.mode === "joints" &&
         data.actionMode === "pose" &&
         !data.eeFrame && <li>{t("viewer.replay3d.actionFrameNote")}</li>}

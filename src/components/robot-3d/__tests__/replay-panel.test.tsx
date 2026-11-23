@@ -326,6 +326,14 @@ describe("ReplayPanel: what it says", () => {
     expect(text).toContain(
       "State rows with a joint beyond the FR3 limits (clamped to them): 1, 1 of them by more than 0.1 rad",
     );
+    // a possibly thinned episode: the action is not compared with the next
+    // state, and the legend keeps the conditional sentence
+    expect(text).toContain(
+      "The action was not compared with the next state: this episode may be thinned",
+    );
+    expect(text).not.toContain("Checked:");
+    await click(switchNamed(host, "Show action"));
+    expect(host.textContent).toContain("it leads the state by one frame only");
   });
 
   test("fewer than two rows: a sentence instead of a viewport", async () => {
@@ -387,7 +395,10 @@ describe("ReplayPanel: switches and views", () => {
     expect(text).toContain(
       "Translucent arm = action, a commanded target, not a measurement",
     );
-    expect(text).toContain("it leads the state by one frame only");
+    // jointRows' action is checked against the next state and differs, so the
+    // conditional sentence about a next-state action is not needed.
+    expect(text).not.toContain("it leads the state by one frame only");
+    expect(text).toContain("differs from the next recorded state");
     await click(switchNamed(host, "Show action"));
     expect(scene!.showAction).toBe(false);
     expect(host.textContent).not.toContain("Translucent arm = action");
@@ -793,5 +804,89 @@ describe("ReplayPanel: what the dataset declares (meta/levi_replay.json)", () =>
     expect(host.textContent).toContain(
       "The action is a pose in a frame the dataset does not declare",
     );
+  });
+});
+
+describe("ReplayPanel: what the data means", () => {
+  test("the readout shows a joint beyond its limit as recorded, not clamped", async () => {
+    const rows = jointRows(10);
+    rows[0]["observation.state | joint_1"] = FR3_JOINT_LIMITS[0].upper + 0.05;
+    const { host } = await render(panel({ rows }));
+    const recorded = (
+      ((FR3_JOINT_LIMITS[0].upper + 0.05) * 180) /
+      Math.PI
+    ).toFixed(1);
+    expect(host.textContent).toContain(`Joints (deg): ${recorded},`);
+    // the arm still gets the clamped value
+    expect(scene!.data.state.values[0]).toBe(FR3_JOINT_LIMITS[0].upper);
+  });
+
+  test("an action that is the next state is called that: switch, legend and note", async () => {
+    const rows = poseRows.map((row, i) => {
+      const next = poseRows[Math.min(i + 1, poseRows.length - 1)];
+      return {
+        ...row,
+        ...Object.fromEntries(
+          poseNames
+            .slice(0, 6)
+            .map((n) => [
+              `action | ${n}`,
+              next[`observation.state | ${n}` as keyof typeof next],
+            ]),
+        ),
+      };
+    });
+    const detection = detectFr3Replay({ robot_type: "generic_arm" }, [
+      "timestamp",
+      ...keys("observation.state", poseNames),
+      ...keys("action", poseNames.slice(0, 6)),
+    ]);
+    const { host } = await render(panel({ detection, rows }));
+    const text = host.textContent ?? "";
+    expect(text).toContain("Show next state (the action column)");
+    expect(text).toContain(
+      "Checked: in this episode action[t] equals observation.state[t+1] in every row (9 rows compared)",
+    );
+    await click(host.querySelector('input[type="checkbox"]'));
+    const after = host.textContent ?? "";
+    expect(after).toContain("which in this episode is the next recorded state");
+    expect(after).not.toContain("If the dataset's action is the next state");
+  });
+
+  test("an action that differs from the next state is counted", async () => {
+    const { host } = await render(panel());
+    // jointRows: the action falls while the state rises
+    expect(host.textContent).toContain(
+      "Checked: the action differs from the next recorded state in 9 of 9 rows",
+    );
+    expect(host.textContent).toContain("Show action (target)");
+  });
+
+  test("a joint action with a pose state has no switch: nothing would be drawn (D10)", async () => {
+    const detection = detectFr3Replay({ robot_type: "fr3" }, [
+      "timestamp",
+      ...keys("observation.state", poseNames),
+      ...keys("action", jointNames),
+    ]);
+    const rows = poseRows.map((row) => ({
+      ...row,
+      ...Object.fromEntries(
+        jointNames.map((n, c) => [`action | ${n}`, mid(c)]),
+      ),
+    }));
+    const { host } = await render(panel({ detection, rows }));
+    expect(host.textContent).not.toContain("Show action");
+    expect(scene!.data.actionMode).toBe("none");
+  });
+
+  test("the path's colours are in the legend when the gripper's meaning is known", async () => {
+    const rows = poseRows.map((row, i) => ({
+      ...row,
+      "observation.state | gripper": i < 5 ? 1 : 0,
+    }));
+    const { host } = await render(panel({ detection: poseDetection, rows }));
+    const text = host.textContent ?? "";
+    expect(text).toContain("Path and trail colour: gripper open");
+    expect(text).toContain("gripper commanded closed");
   });
 });

@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
+import { mediaColor } from "@/components/viewer/data-palette";
 import { NO_DECLARATIONS } from "@/lib/replay/declarations";
 import { detectFr3Replay } from "@/lib/replay/fr3-columns";
-import { buildReplayData } from "@/lib/replay/frames";
+import {
+  GRIPPER_CLOSED_SERIES,
+  GRIPPER_OPEN_SERIES,
+  buildReplayData,
+} from "@/lib/replay/frames";
 import {
   FR3_JOINT_LIMITS,
   forwardPose,
@@ -211,5 +216,95 @@ describe("replay rig (joints mode)", () => {
         marker.position.z - flange[2],
       ),
     ).toBeCloseTo(0.1034, 6);
+  });
+});
+
+describe("replay rig: the path and the trail say whether the gripper is open", () => {
+  const poseWithGripper = (gripper: (i: number) => number) => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({
+      timestamp: i,
+      "observation.state | x": i / 100,
+      "observation.state | y": 0.5,
+      "observation.state | z": 0.25,
+      "observation.state | rx": Math.PI / 2,
+      "observation.state | ry": 0,
+      "observation.state | rz": 0.1,
+      "observation.state | gripper": gripper(i),
+    }));
+    const data = buildReplayData(
+      detectFr3Replay({ robot_type: "generic_arm" }, [
+        "timestamp",
+        ...keys("observation.state"),
+        "observation.state | gripper",
+      ]),
+      rows,
+    )!;
+    const sampler = createReplaySampler(data);
+    return { data, sampler, rig: createReplayRig(data, sampler) };
+  };
+  const open = new THREE.Color(mediaColor(GRIPPER_OPEN_SERIES));
+  const closed = new THREE.Color(mediaColor(GRIPPER_CLOSED_SERIES));
+  const colorAt = (attribute: THREE.BufferAttribute, i: number) => [
+    attribute.getX(i),
+    attribute.getY(i),
+    attribute.getZ(i),
+  ];
+  const expectColor = (got: number[], want: THREE.Color) => {
+    expect(got[0]).toBeCloseTo(want.r, 6);
+    expect(got[1]).toBeCloseTo(want.g, 6);
+    expect(got[2]).toBeCloseTo(want.b, 6);
+  };
+
+  test("the whole path: open rows in the state's colour, closed rows in the closed colour", () => {
+    const { rig } = poseWithGripper((i) => (i < 5 ? 1 : 0));
+    const path = (find(rig.group, "Line") as THREE.Line[]).find(
+      (line) => line.geometry.getAttribute("position").count === 10,
+    )!;
+    const colors = path.geometry.getAttribute("color") as THREE.BufferAttribute;
+    expect(colors).toBeDefined();
+    expect((path.material as THREE.LineBasicMaterial).vertexColors).toBe(true);
+    expectColor(colorAt(colors, 2), open);
+    expectColor(colorAt(colors, 7), closed);
+  });
+
+  test("the trail carries the same colours, and its live point the gripper now", () => {
+    const { sampler, rig } = poseWithGripper((i) => (i < 5 ? 1 : 0));
+    rig.update(sampler.at(6.5), { showAction: false, trail: true });
+    const [trail] = (find(rig.group, "Line") as THREE.Line[]).filter(
+      (line) =>
+        line.geometry.getAttribute("position").count === MAX_TRAIL_POINTS,
+    );
+    const colors = trail.geometry.getAttribute(
+      "color",
+    ) as THREE.BufferAttribute;
+    expectColor(colorAt(colors, 1), open); // row 1
+    expectColor(colorAt(colors, 5), closed); // row 5
+    expectColor(colorAt(colors, 6), closed); // the live point at 6.5 s
+  });
+
+  test("a gripper column of unknown meaning colours nothing", () => {
+    const rows = Array.from({ length: 4 }, (_, i) => ({
+      timestamp: i,
+      "observation.state | x": i,
+      "observation.state | y": 0,
+      "observation.state | z": 0,
+      "observation.state | rx": 0,
+      "observation.state | ry": 0,
+      "observation.state | rz": 0,
+      "observation.state | gripper": i % 2,
+    }));
+    const data = buildReplayData(
+      detectFr3Replay({ robot_type: "franka_panda" }, [
+        "timestamp",
+        ...keys("observation.state"),
+        "observation.state | gripper",
+      ]),
+      rows,
+    )!;
+    expect(data.gripperKind).toBe("unknown");
+    const rig = createReplayRig(data, createReplaySampler(data));
+    for (const line of find(rig.group, "Line") as THREE.Line[]) {
+      expect(line.geometry.getAttribute("color")).toBeUndefined();
+    }
   });
 });

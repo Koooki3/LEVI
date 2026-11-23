@@ -6876,5 +6876,14 @@
   "viewer.replay3d.legendFrame": "手部坐标轴 = 由关节角计算的 {frame}，即数据集位姿所在的坐标系",
   "viewer.replay3d.frameDeclared": "采集声明的位姿坐标系：{frame}，位于法兰（fr3_link8）外 {distance} 毫米。记录的位姿（x、y、z 与姿态）就是这个点。",
   "viewer.replay3d.frameUnknown": "采集声明的位姿坐标系为“{frame}”，查看器不认识它，所以位姿没有放到机械臂上。",
-  "viewer.replay3d.actionFrameNote": "动作是一个位姿，数据集没有声明它所在的坐标系。它的坐标轴可能离机械臂法兰有一段距离，这并不是跟踪误差：例如 Franka Hand 的 TCP 就在法兰外 103.4 毫米。"
+  "viewer.replay3d.actionFrameNote": "动作是一个位姿，数据集没有声明它所在的坐标系。它的坐标轴可能离机械臂法兰有一段距离，这并不是跟踪误差：例如 Franka Hand 的 TCP 就在法兰外 103.4 毫米。",
+  "viewer.replay3d.showActionNext": "显示下一帧状态（action 列）",
+  "viewer.replay3d.legendActionNext": "半透明机械臂 = action 列，在本片段中它就是下一帧记录的状态",
+  "viewer.replay3d.legendActionNextPose": "淡色坐标轴 = action 列，在本片段中它就是下一帧记录的状态",
+  "viewer.replay3d.actionIsNextState": "已核对：本片段每一行的 action[t] 都等于 observation.state[t+1]（比较了 {rows} 行），所以 action 列是下一帧记录的状态，不是单独的指令。",
+  "viewer.replay3d.actionDiffers": "已核对：{rows} 行中有 {differing} 行的 action 与下一帧记录的状态不同，所以它是单独的目标，不是实测。",
+  "viewer.replay3d.actionUncheckedThinned": "没有把 action 与下一帧状态比较：本片段可能被抽稀，相邻的行不是相邻的帧。",
+  "viewer.replay3d.legendGripperOpen": "轨迹与尾迹颜色：夹爪张开",
+  "viewer.replay3d.legendGripperClosed": "夹爪闭合（中间色为实测开度）",
+  "viewer.replay3d.legendGripperClosedCommand": "夹爪指令为闭合"
 }
