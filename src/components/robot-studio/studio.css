@@ -86,7 +86,8 @@
   border-bottom: 1px solid var(--ds-separator);
 }
 .rs-control-hint,
-.rs-readiness {
+.rs-readiness,
+.rs-viewport-note {
   padding: var(--ds-space-3) var(--ds-space-4);
   border-bottom: 1px solid var(--ds-separator);
   background: var(--ds-surface-2);
@@ -207,6 +208,12 @@
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-caption-size);
   margin: var(--ds-space-2) 0 var(--ds-space-3);
+}
+/* The mount note is a row of the viewport card, like the follow hint above
+   it: the card's inner padding, not the panel text's outer margin (it used
+   to sit flush against the card's left edge). */
+.rs-meta.rs-viewport-note {
+  margin: 0;
 }
 .rs-panel-section fieldset {
   border: 0;

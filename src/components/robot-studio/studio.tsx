@@ -543,7 +543,10 @@ export default function RobotStudio() {
               )}
             </div>
           )}
-          <p className="rs-meta" data-testid="tool-mount-status">
+          <p
+            className="rs-meta rs-viewport-note"
+            data-testid="tool-mount-status"
+          >
             {t(
               toolDraft.mount === null
                 ? "robotStudio.state.mountUncalibrated"

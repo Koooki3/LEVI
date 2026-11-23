@@ -2,6 +2,8 @@ import { click, press, render, setupDom } from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import { act, useEffect, type ComponentProps } from "react";
 import { describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ROBOTIQ_STROKE_M } from "@/lib/robot-studio/robotiq-2f85";
 import type { RobotStudioMeasurement } from "@/types/robotStudio";
 import {
@@ -574,6 +576,16 @@ test("unknown measured gripper stays hidden when entering target edit", async ()
     host.querySelector('[data-testid="tool-mount-status"]')?.textContent,
   ).toContain("unverified draft");
   expect(scene.toolVisible).toBe(false);
+});
+
+test("the mount note is a row of the viewport card, padded like the follow hint (it sat flush against the card edge)", async () => {
+  const { host } = await render(<RobotStudio />);
+  const note = host.querySelector('[data-testid="tool-mount-status"]')!;
+  expect(note.classList.contains("rs-viewport-note")).toBe(true);
+  const css = readFileSync(join(import.meta.dir, "../studio.css"), "utf8");
+  const rule = css.match(/([^{}]*\.rs-viewport-note[^{}]*)\{([^}]*)\}/);
+  expect(rule?.[1]).toContain(".rs-control-hint");
+  expect(rule?.[2]).toContain("padding: var(--ds-space-3) var(--ds-space-4)");
 });
 
 describe("viewport toolbar", () => {
