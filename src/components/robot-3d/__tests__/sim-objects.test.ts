@@ -6,7 +6,7 @@ import {
   parseSimObjectsFile,
   simObjectSeries,
 } from "@/lib/replay/sim-objects";
-import { createSimObjects } from "../sim-objects";
+import { LABEL_GAP_M, createSimObjects } from "../sim-objects";
 
 const declared = parseSimObjectDeclarations([
   {
@@ -43,7 +43,7 @@ const track = parseSimObjectsFile(
       ],
       distractor_0: [
         [0.3, -0.2, 0, 0, 0, 0, 1],
-        [0.3, -0.2, 0, 0, 0, 0, 1],
+        [0.3, -0.2, 0, half, 0, 0, half], // tipped over: its 8 cm side stands up
       ],
     },
   },
@@ -108,6 +108,32 @@ describe("createSimObjects", () => {
     expect(objects.group.children[1].position.toArray()).toEqual([
       0.3, -0.2, 0,
     ]);
+  });
+
+  test("a label hangs above its box in the base frame, however the object is turned", () => {
+    const objects = createSimObjects(track);
+    const [ball, lemon] = objects.boxes;
+    expect(objects.group.children).not.toContain(ball.anchor); // not turned with the box
+    objects.update(0);
+    expect(lemon.anchor.position.toArray().map((v) => +v.toFixed(9))).toEqual([
+      0.3,
+      -0.2,
+      +(0.025 + LABEL_GAP_M).toFixed(9),
+    ]);
+    objects.update(0.1);
+    // the ball's box turned 90 degrees about x: the anchor stays straight above its centre
+    expect(ball.anchor.position.x).toBeCloseTo(ball.group.position.x, 9);
+    expect(ball.anchor.position.y).toBeCloseTo(ball.group.position.y, 9);
+    expect(ball.anchor.position.z).toBeCloseTo(
+      ball.group.position.z + 0.03 + LABEL_GAP_M,
+      9,
+    );
+    // the tipped lemon: half its 8 cm side above the centre, not half of 5 cm
+    expect(lemon.anchor.position.z).toBeCloseTo(0.04 + LABEL_GAP_M, 9);
+  });
+
+  test("neighbouring labels are lifted by different steps", () => {
+    expect(createSimObjects(track).boxes.map((b) => b.level)).toEqual([0, 1]);
   });
 
   test("dispose frees the geometries and materials once", () => {

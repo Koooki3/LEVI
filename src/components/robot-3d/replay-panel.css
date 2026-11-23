@@ -108,17 +108,44 @@
   align-items: center;
   gap: var(--ds-space-2);
 }
-/* A simulated object's name beside its box (drei Html over the viewport,
-   which is media: black in both themes). Decorative: the legend names it. */
+/* A simulated object's name above its box (drei Html over the viewport,
+   which is media: black in both themes). Decorative: the legend names it.
+   The Html element sits at the label anchor (a point above the box); the
+   label stands on it, lifted by --vw-r3d-lift steps with a thin line back
+   down to the anchor, so neighbouring labels do not cover each other. */
 .vw-r3d-object-label {
+  --vw-r3d-lift: calc(var(--vw-r3d-level, 0) * 1.7em + 4px);
+  position: absolute;
+  left: 0;
+  bottom: 0;
   padding: 0 var(--ds-space-1);
   border-radius: var(--ds-radius-sm);
   background: var(--ds-media-scrim);
   color: var(--ds-on-media);
   font-size: var(--ds-text-caption-size);
+  line-height: 1.4;
   white-space: nowrap;
+  transform: translate(-50%, calc(-1 * var(--vw-r3d-lift)));
   pointer-events: none;
   user-select: none;
+}
+.vw-r3d-object-label[data-level="1"] {
+  --vw-r3d-level: 1;
+}
+.vw-r3d-object-label[data-level="2"] {
+  --vw-r3d-level: 2;
+}
+.vw-r3d-object-label[data-level="3"] {
+  --vw-r3d-level: 3;
+}
+.vw-r3d-object-label::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 1px;
+  height: var(--vw-r3d-lift);
+  background: var(--ds-on-media-secondary);
 }
 /* "Simulated episode, not the real robot": shown with the panel closed too. */
 .vw-r3d-sim {

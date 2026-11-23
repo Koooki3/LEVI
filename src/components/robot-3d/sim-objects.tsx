@@ -2,9 +2,15 @@
 // The objects of a simulated episode in the 3D replay: one oriented box per
 // object (`sim-objects.ts`), a translucent fill with solid edges in the
 // object's data colour (dashed edges: a size the capture says it does not
-// know), and its name beside it. Drawn in the robot base frame, metres, like
+// know), and its name above it. Drawn in the robot base frame, metres, like
 // the trail and the safety envelope. The scene poses the boxes on every
 // update (`update(t)`); nothing on that path goes through React.
+//
+// A label hangs from an anchor straight above its box in the base frame
+// (world up, not the object's own z: a tipped or rolled object would carry
+// it sideways or under the box), and labels of neighbouring objects are
+// lifted by different amounts with a thin line down to their anchor, so
+// boxes that sit close together keep readable names.
 import { forwardRef, useEffect, useImperativeHandle, useMemo } from "react";
 import * as THREE from "three";
 import { Html } from "@react-three/drei";
@@ -15,10 +21,24 @@ import {
   type SimObjectsTrack,
 } from "@/lib/replay/sim-objects";
 
+/** Labels are lifted by 0..LABEL_LEVELS-1 steps (by drawn object), then repeat. */
+export const LABEL_LEVELS = 4;
+/** Gap between a box's top and its label anchor (metres). */
+export const LABEL_GAP_M = 0.01;
+
 export interface SimObjectsObject {
   group: THREE.Group;
-  /** Per drawn object, its own group (posed by `update`) and declaration index. */
-  boxes: { group: THREE.Group; index: number; height: number }[];
+  /**
+   * Per drawn object: its box (posed by `update`), its label anchor (above
+   * the box in the base frame, not part of `group`), its declaration index
+   * and how many steps its label is lifted.
+   */
+  boxes: {
+    group: THREE.Group;
+    anchor: THREE.Object3D;
+    index: number;
+    level: number;
+  }[];
   update(t: number): void;
   dispose(): void;
 }
@@ -53,7 +73,14 @@ export function createSimObjects(track: SimObjectsTrack): SimObjectsObject {
     geometries.push(geometry, edgesGeometry);
     materials.push(fill, edgeMaterial);
     group.add(box);
-    boxes.push({ group: box, index, height: object.extents[2] });
+    const anchor = new THREE.Object3D();
+    anchor.name = `sim-object-label:${object.name}`;
+    boxes.push({
+      group: box,
+      anchor,
+      index,
+      level: boxes.length % LABEL_LEVELS,
+    });
   });
   const scratch = {
     sample: new Float64Array(7),
@@ -65,13 +92,22 @@ export function createSimObjects(track: SimObjectsTrack): SimObjectsObject {
     group,
     boxes,
     update(t: number) {
-      for (const { group: box, index } of boxes) {
+      for (const { group: box, anchor, index } of boxes) {
         simObjectBoxAt(track, index, t, scratch);
         const [x, y, z] = scratch.position;
         const [qx, qy, qz, qw] = scratch.quaternion;
         if (![x, y, z, qx, qy, qz, qw].every(Number.isFinite)) continue;
         box.position.set(x, y, z);
         box.quaternion.set(qx, qy, qz, qw);
+        // Half the box's height in the base frame: the z row of its rotation
+        // against its extents.
+        const [ex, ey, ez] = track.objects[index].extents!;
+        const half =
+          0.5 *
+          (Math.abs(2 * (qx * qz - qw * qy)) * ex +
+            Math.abs(2 * (qy * qz + qw * qx)) * ey +
+            Math.abs(1 - 2 * (qx * qx + qy * qy)) * ez);
+        anchor.position.set(x, y, z + half + LABEL_GAP_M);
       }
     },
     dispose() {
@@ -102,19 +138,21 @@ export const SimObjects = forwardRef<
   useImperativeHandle(ref, () => ({ update: objects.update }), [objects]);
   return (
     <group name="sim-objects" visible={visible}>
-      {objects.boxes.map(({ group, index, height }) => (
-        <primitive key={track.objects[index].name} object={group}>
+      <primitive object={objects.group} />
+      {objects.boxes.map(({ anchor, index, level }) => (
+        <primitive key={track.objects[index].name} object={anchor}>
           {visible && (
             // Html passes unknown props to a three group, so the label's
             // own element carries aria-hidden: the legend and the readout
-            // name every object in text, this label repeats it beside the box.
-            <Html
-              position={[0, 0, height / 2 + 0.015]}
-              center
-              pointerEvents="none"
-              className="vw-r3d-object-label"
-            >
-              <span aria-hidden="true">{track.objects[index].label}</span>
+            // name every object in text, this label repeats it by the box.
+            <Html pointerEvents="none">
+              <span
+                className="vw-r3d-object-label"
+                data-level={level}
+                aria-hidden="true"
+              >
+                {track.objects[index].label}
+              </span>
             </Html>
           )}
         </primitive>
