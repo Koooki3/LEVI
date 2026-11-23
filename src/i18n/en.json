@@ -6090,7 +6090,7 @@
   "robotStudio.axes": "Handle axes",
   "robotStudio.base": "Base",
   "robotStudio.flange": "Flange",
-  "robotStudio.loadError": "The 3D model could not load. Check WebGL support and reload the model.",
+  "robotStudio.loadError": "The 3D view is unavailable: the model did not load, or WebGL could not start or was lost. The rest of the page still works; reload the model to try again.",
   "robotStudio.loading": "Loading FR3 model…",
   "robotStudio.retry": "Reload model",
   "robotStudio.modelLabel": "FR3 · model preview",

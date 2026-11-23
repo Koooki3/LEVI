@@ -189,7 +189,7 @@ describe("Robot Studio interaction", () => {
   test("loading failure disables pose writes and exposes retry", async () => {
     const { host } = await renderEditing();
     await act(async () => scene.onLoad(false));
-    expect(host.textContent).toContain("The 3D model could not load");
+    expect(host.textContent).toContain("The 3D view is unavailable");
     expect((button(host, "Add pose") as HTMLButtonElement).disabled).toBe(true);
     expect(scene.mode).toBe("view");
     expect(button(host, "Reload model")).not.toBeNull();

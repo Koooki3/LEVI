@@ -6090,7 +6090,7 @@
   "robotStudio.axes": "手柄坐标轴",
   "robotStudio.base": "基坐标系",
   "robotStudio.flange": "法兰坐标系",
-  "robotStudio.loadError": "三维模型加载失败。请检查浏览器 WebGL 支持并重新加载模型。",
+  "robotStudio.loadError": "三维视图不可用：模型未能加载，或 WebGL 无法启动或已丢失。页面其余部分仍可使用；请重新加载模型再试。",
   "robotStudio.loading": "正在加载 FR3 模型…",
   "robotStudio.retry": "重新加载模型",
   "robotStudio.modelLabel": "FR3 · 模型预览",

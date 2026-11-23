@@ -31,7 +31,7 @@ import {
 } from "./fr3-model";
 import { createReplayRig, tintReconstructed } from "./replay-rig";
 import { SafetyEnvelope } from "./safety-envelope";
-import { createGuardedRenderer } from "./webgl-guard";
+import { createGuardedRenderer, useContextLossWatch } from "./webgl-guard";
 
 export interface ReplayScenePropsBase {
   data: ReplayData;
@@ -169,8 +169,14 @@ export default function ReplayScene(props: ReplayScenePropsBase) {
       }),
     [],
   );
+  // A context lost later (GPU reset, eviction) is reported the same way: the
+  // panel shows its retry state, and Retry mounts a new scene.
+  const canvas = useContextLossWatch(() => {
+    console.warn("3D replay: the WebGL context was lost.");
+    onLoadRef.current(false);
+  });
   return (
-    <Canvas {...FR3_CANVAS_PROPS} gl={gl}>
+    <Canvas {...FR3_CANVAS_PROPS} gl={gl} ref={canvas}>
       <ReplayContents {...props} />
     </Canvas>
   );

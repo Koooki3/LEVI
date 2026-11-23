@@ -10,6 +10,12 @@
 // blank canvas and a stream of uncaught errors. Passing `gl` as a function
 // moves the construction into our hands: one attempt per mount, the failure
 // reported once.
+//
+// A context that is lost later (a GPU reset, a driver hiccup, the browser
+// evicting the oldest of too many contexts) fires `webglcontextlost` on the
+// canvas and nothing else: the viewport freezes or goes black with no message.
+// `useContextLossWatch` turns that event into the same failure report.
+import { useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
 
 type RendererParameters = THREE.WebGLRendererParameters;
@@ -40,4 +46,48 @@ export function createGuardedRenderer(
     }
     return new Promise<THREE.WebGLRenderer>(() => {});
   };
+}
+
+/**
+ * Call `onLost` once when the canvas's WebGL context is lost. The event is
+ * cancelled (`preventDefault`), which tells the browser the page handles the
+ * loss; the page shows its failure state and Retry mounts a new scene with a
+ * new context, rather than restoring this one in place. Returns the function
+ * that stops watching.
+ */
+export function watchContextLoss(
+  canvas: EventTarget,
+  onLost: () => void,
+): () => void {
+  let reported = false;
+  const lost = (event: Event) => {
+    event.preventDefault();
+    if (reported) return;
+    reported = true;
+    onLost();
+  };
+  canvas.addEventListener("webglcontextlost", lost);
+  return () => canvas.removeEventListener("webglcontextlost", lost);
+}
+
+/**
+ * A ref for `<Canvas ref={…}>` (React Three Fiber hands it the `<canvas>`
+ * element) that reports a lost context through `onLost` while the scene is
+ * mounted. `onLost` may change between renders. Unmounting stops the watch
+ * before R3F force-loses the context of an unmounted Canvas (500 ms later, in
+ * `unmountComponentAtNode`), so taking a scene down, or Retry replacing it,
+ * is never reported as a failure.
+ */
+export function useContextLossWatch(
+  onLost: () => void,
+): RefObject<HTMLCanvasElement | null> {
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const report = useRef(onLost);
+  report.current = onLost;
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    return watchContextLoss(element, () => report.current());
+  }, []);
+  return canvas;
 }

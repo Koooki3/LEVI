@@ -8,10 +8,15 @@ import { bindTargetControls, type TargetCallbacks } from "./transform-session";
 import { mediaColor } from "@/components/viewer/data-palette";
 import {
   FR3_CANVAS_PROPS,
+  FR3_GL_PARAMETERS,
   Fr3Backdrop,
   Fr3CameraView,
   Fr3Robot,
 } from "@/components/robot-3d/fr3-model";
+import {
+  createGuardedRenderer,
+  useContextLossWatch,
+} from "@/components/robot-3d/webgl-guard";
 import type { PreviewPose, Waypoint } from "./preview-state";
 import ToolModel, { tintMeasured } from "./tool-model";
 import type { ToolDraft } from "./tool-draft";
@@ -195,9 +200,33 @@ function SceneContents(props: Props) {
 }
 
 export default function RobotStudioScene(props: Props) {
+  // No WebGL, or a context lost later, reaches the page as onLoad(false), so
+  // its error state with "Reload model" comes up (see webgl-guard.ts). Such a
+  // failure is final for this mount: a model that finishes loading afterwards
+  // must not report the dead scene ready again. Reload mounts a new scene.
+  const onLoadRef = useRef(props.onLoad);
+  onLoadRef.current = props.onLoad;
+  const failed = useRef(false);
+  const report = useCallback((ok: boolean) => {
+    if (failed.current) return;
+    if (!ok) failed.current = true;
+    onLoadRef.current(ok);
+  }, []);
+  const gl = useMemo(
+    () =>
+      createGuardedRenderer(FR3_GL_PARAMETERS, (error) => {
+        console.warn("Robot studio: could not create a WebGL context.", error);
+        report(false);
+      }),
+    [report],
+  );
+  const canvas = useContextLossWatch(() => {
+    console.warn("Robot studio: the WebGL context was lost.");
+    report(false);
+  });
   return (
-    <Canvas {...FR3_CANVAS_PROPS}>
-      <SceneContents {...props} />
+    <Canvas {...FR3_CANVAS_PROPS} gl={gl} ref={canvas}>
+      <SceneContents {...props} onLoad={report} />
     </Canvas>
   );
 }
