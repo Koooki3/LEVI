@@ -2,7 +2,10 @@
 // Loads a dataset's `meta/levi_replay.json` (declarations.ts) once per dataset
 // for the 3D replay panel. A dataset without the file (any dataset LEVI did
 // not convert, or converted before the file existed), a failed or slow request
-// and a file that does not parse all mean the same: nothing is declared.
+// and a file that does not parse all mean the same now: nothing is declared.
+// Only a clean answer is kept (the file, or a 404); a failed or slow request
+// is asked again on the next mount, so one network hiccup does not hide the
+// declarations for minutes.
 import { useEffect, useMemo, useState } from "react";
 import {
   NO_DECLARATIONS,
@@ -24,17 +27,26 @@ const cache = new Map<
   { promise: Promise<ReplayMeta | null>; expiry: number }
 >();
 
-async function fetchReplayMeta(url: string): Promise<ReplayMeta | null> {
+/** `settled`: an answer to keep (the file, a 404, a file that does not parse). */
+async function fetchReplayMeta(
+  url: string,
+): Promise<{ meta: ReplayMeta | null; settled: boolean }> {
+  let response: Response;
   try {
-    const response = await fetch(url, {
+    response = await fetch(url, {
       headers: authHeaders(url),
       cache: "no-store",
       signal: AbortSignal.timeout(REPLAY_META_TIMEOUT_MS),
     });
-    if (!response.ok) return null;
-    return parseReplayMeta(await response.json());
   } catch {
-    return null;
+    return { meta: null, settled: false }; // network error or timeout
+  }
+  if (response.status === 404) return { meta: null, settled: true };
+  if (!response.ok) return { meta: null, settled: false };
+  try {
+    return { meta: parseReplayMeta(await response.json()), settled: true };
+  } catch {
+    return { meta: null, settled: true };
   }
 }
 
@@ -47,10 +59,18 @@ export function loadReplayMeta(
   const now = Date.now();
   const hit = cache.get(url);
   if (hit && now < hit.expiry) return hit.promise;
-  const promise = fetchReplayMeta(url);
-  cache.set(url, { promise, expiry: now + TTL_MS });
+  const entry = {
+    promise: Promise.resolve<ReplayMeta | null>(null),
+    expiry: now + TTL_MS,
+  };
+  entry.promise = fetchReplayMeta(url).then(({ meta, settled }) => {
+    // A request that failed is not an answer: ask again next time.
+    if (!settled && cache.get(url) === entry) cache.delete(url);
+    return meta;
+  });
+  cache.set(url, entry);
   while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
-  return promise;
+  return entry.promise;
 }
 
 /** For tests. */
