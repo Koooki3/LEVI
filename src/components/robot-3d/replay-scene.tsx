@@ -30,6 +30,7 @@ import {
   type Fr3View,
 } from "./fr3-model";
 import { createReplayRig, tintReconstructed } from "./replay-rig";
+import { SafetyEnvelope } from "./safety-envelope";
 import { createGuardedRenderer } from "./webgl-guard";
 
 export interface ReplayScenePropsBase {
@@ -38,6 +39,8 @@ export interface ReplayScenePropsBase {
   showAction: boolean;
   /** Draw the last <= 300 end-effector positions. */
   trail: boolean;
+  /** Draw the safety limits (when the data has them and they can be placed). */
+  safety?: boolean;
   view: Fr3View;
   /** Bump to re-apply `view` (the view buttons do, so a second click resets the camera). */
   viewRevision: number;
@@ -55,6 +58,7 @@ function ReplayContents({
   data,
   showAction,
   trail,
+  safety = true,
   view,
   viewRevision,
   subscribe,
@@ -94,7 +98,7 @@ function ReplayContents({
   );
 
   // Show the current time now, and again whenever a toggle changes what is drawn.
-  useEffect(() => apply(lastTime.current), [apply, showAction, trail]);
+  useEffect(() => apply(lastTime.current), [apply, showAction, trail, safety]);
   useEffect(
     () => startReplayClock({ subscribe, video, onTime: apply }),
     [subscribe, video, apply],
@@ -137,6 +141,9 @@ function ReplayContents({
         />
       )}
       <primitive object={rig.group} />
+      {data.safety && data.safetyDrawn && (
+        <SafetyEnvelope limits={data.safety} visible={safety} />
+      )}
       <OrbitControls
         makeDefault
         enableDamping={!reducedMotion}

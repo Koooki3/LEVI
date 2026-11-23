@@ -40,13 +40,19 @@ import {
   type ReplayData,
 } from "@/lib/replay/frames";
 import type { ReplayVideoSource } from "@/lib/replay/playback-clock";
-import { composePose } from "@/lib/replay/pose";
+import {
+  composePose,
+  normalizedQuaternion,
+  rpyFromQuaternion,
+} from "@/lib/replay/pose";
+import { ENVELOPE_SERIES } from "@/lib/replay/safety";
 import {
   FR3_JOINT_LIMITS,
   forwardPose,
 } from "@/lib/robot-studio/fr3-kinematics";
 import { ROBOTIQ_STROKE_M } from "@/lib/robot-studio/robotiq-2f85";
 import type { Fr3View } from "./fr3-model";
+import { SafetyReadout } from "./safety-readout";
 import { useReplayDeclarations } from "./use-replay-declarations";
 import {
   readBrowserStorage,
@@ -67,11 +73,14 @@ const VIEWS: readonly Fr3View[] = ["perspective", "front", "top"];
 interface Prefs {
   action: boolean;
   trail: boolean;
+  /** The safety limits, shown by default when an episode has them. */
+  safety: boolean;
   view: Fr3View;
 }
 const DEFAULT_PREFS: Prefs = {
   action: false,
   trail: false,
+  safety: true,
   view: "perspective",
 };
 
@@ -85,6 +94,7 @@ function readPrefs(): Prefs {
     return {
       action: parsed.action === true,
       trail: parsed.trail === true,
+      safety: parsed.safety !== false,
       view: VIEWS.includes(parsed.view) ? parsed.view : DEFAULT_PREFS.view,
     };
   } catch {
@@ -172,6 +182,14 @@ export interface ReplayPanelProps {
 
 /** The end effector of a joints row in the declared frame (FK, then the frame); null when it cannot be computed. */
 function declaredEndEffector(data: ReplayData, at: number): number[] | null {
+  return declaredEndEffectorPose(data, at)?.position ?? null;
+}
+
+/** Position and orientation of that point. */
+function declaredEndEffectorPose(
+  data: ReplayData,
+  at: number,
+): { position: number[]; quaternion: number[] } | null {
   if (!data.eeFrame || data.mode !== "joints") return null;
   const joints = Array.from({ length: 7 }, (_, c) =>
     Math.min(
@@ -182,14 +200,41 @@ function declaredEndEffector(data: ReplayData, at: number): number[] | null {
   if (!joints.every(Number.isFinite)) return null;
   const flange = forwardPose(joints);
   const position = [0, 0, 0];
+  const quaternion = [0, 0, 0, 1];
   composePose(
     flange.position,
     flange.quaternion,
     data.eeFrame,
     position,
-    [0, 0, 0, 1],
+    quaternion,
   );
-  return position;
+  return { position, quaternion };
+}
+
+/**
+ * The point the safety limits apply to, at a row: the recorded pose (pose
+ * mode), or the declared frame computed from the joints.
+ */
+function safetyPoint(
+  data: ReplayData,
+  at: number,
+): { position: number[] | null; rpy: number[] | null } {
+  const v = data.state.values;
+  if (data.mode === "pose") {
+    return {
+      position: [v[at], v[at + 1], v[at + 2]],
+      rpy:
+        data.rotation === "quaternion"
+          ? rpyFromQuaternion(
+              normalizedQuaternion(v[at + 3], v[at + 4], v[at + 5], v[at + 6]),
+            )
+          : [v[at + 3], v[at + 4], v[at + 5]],
+    };
+  }
+  const pose = declaredEndEffectorPose(data, at);
+  return pose
+    ? { position: pose.position, rpy: rpyFromQuaternion(pose.quaternion) }
+    : { position: null, rpy: null };
 }
 
 export default function ReplayPanel({
@@ -354,6 +399,7 @@ export default function ReplayPanel({
                   data={data}
                   showAction={prefs.action && data.actionMode !== "none"}
                   trail={prefs.trail}
+                  safety={prefs.safety}
                   view={prefs.view}
                   viewRevision={viewRevision}
                   subscribe={subscribe}
@@ -405,11 +451,21 @@ export default function ReplayPanel({
               checked={prefs.trail}
               onChange={(event) => changePrefs({ trail: event.target.checked })}
             />
+            {data.safetyDrawn && (
+              <Switch
+                label={t("viewer.replay3d.safetySwitch")}
+                checked={prefs.safety}
+                onChange={(event) =>
+                  changePrefs({ safety: event.target.checked })
+                }
+              />
+            )}
           </div>
           <ReplayLegend
             data={data}
             showAction={prefs.action && data.actionMode !== "none"}
             trail={prefs.trail}
+            safety={prefs.safety && data.safetyDrawn}
           />
           <div id={readoutId} className="vw-r3d-readout">
             <p>
@@ -462,6 +518,9 @@ export default function ReplayPanel({
               </>
             )}
           </div>
+          {data.safety && data.safetyDrawn && (
+            <SafetyReadout limits={data.safety} {...safetyPoint(data, at)} />
+          )}
           {data.gripper && (
             <div className="vw-r3d-gripper">
               <div
@@ -503,10 +562,12 @@ function ReplayLegend({
   data,
   showAction,
   trail,
+  safety,
 }: {
   data: ReplayData;
   showAction: boolean;
   trail: boolean;
+  safety: boolean;
 }) {
   const { t } = useLocale();
   const joints = data.mode === "joints";
@@ -567,6 +628,12 @@ function ReplayLegend({
         </li>
       )}
       {trail && <li>{t("viewer.replay3d.legendTrail")}</li>}
+      {safety && (
+        <li>
+          <SeriesSwatch index={ENVELOPE_SERIES} />
+          {t("viewer.replay3d.legendSafety")}
+        </li>
+      )}
     </ul>
   );
 }
@@ -603,6 +670,9 @@ function ReplayNotes({ data }: { data: ReplayData }) {
             rows: data.reconstructed.failed,
           })}
         </li>
+      )}
+      {data.safety && !data.safetyDrawn && (
+        <li>{t("viewer.replay3d.safety.notDrawn")}</li>
       )}
       {data.eeFrameName && !data.eeFrame && (
         <li>

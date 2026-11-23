@@ -942,3 +942,103 @@ describe("ReplayPanel: the reconstructed arm", () => {
     expect(host.textContent).not.toContain("Arm reconstructed");
   });
 });
+
+describe("ReplayPanel: the safety limits recorded with the episode", () => {
+  const safety = {
+    min_z: 0.025,
+    max_xy: 0.85,
+    max_step_m: 0.1,
+    max_step_rad: 0.35,
+    rx_range: [1.5, 4.03],
+    ry_range: [-0.74, 0.96],
+    rz_range: [-2.44, 0.77],
+    note: "Poses are commanded and recorded in the Desk 'Franka Hand' TCP frame.",
+  };
+  const withSafety = {
+    ...declaredRecord,
+    safety: [safety],
+    episodes: {
+      "3": { ee_frame: "franka_hand_tcp", safety: 0 },
+      "5": { safety: 0 },
+    },
+  };
+
+  test("pose mode: the envelope is on, with a switch, a legend line and each limit in words", async () => {
+    serveRecord(withSafety);
+    const { host } = await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 5,
+      }),
+    );
+    await settle();
+    expect(scene!.safety).toBe(true);
+    expect(scene!.data.safety!.maxXy).toBe(0.85);
+    const text = host.textContent ?? "";
+    expect(text).toContain("Floor: z ≥ 0.025 m; now 0.400 m, inside");
+    expect(text).toContain(
+      "Square: |x|, |y| ≤ 0.850 m; now 0.300, 0.000 m, inside",
+    );
+    // poseRows: roll 3, pitch 0.1, yaw -0.2 rad
+    expect(text).toContain(
+      "rx from 1.50 to 4.03 rad (modulo 2π); now 3.00 rad, inside",
+    );
+    expect(text).toContain(
+      "rz from -2.44 to 0.77 rad (modulo 2π); now -0.20 rad, inside",
+    );
+    expect(text).toContain("The capture's note: Poses are commanded");
+    expect(text).toContain("Red floor and square");
+    await click(switchNamed(host, "Safety limits"));
+    expect(scene!.safety).toBe(false);
+  });
+
+  test("a value outside a range says so", async () => {
+    serveRecord(withSafety);
+    const rows = poseRows.map((row) => ({
+      ...row,
+      "observation.state | rx": 0.5,
+    }));
+    const { host } = await render(
+      panel({ detection: poseDetection, rows, ...dataset, episodeIndex: 5 }),
+    );
+    await settle();
+    expect(host.textContent).toContain("now 0.50 rad, outside");
+  });
+
+  test("joints mode without a declared frame: the limits are not placed, and the panel says why", async () => {
+    serveRecord({ ...withSafety, episodes: { "3": { safety: 0 } } });
+    const { host } = await render(
+      panel({
+        detection: fr3ViewDetection,
+        rows: fr3ViewRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    expect(host.textContent).toContain(
+      "The safety limits recorded with this episode are not drawn",
+    );
+    expect(switchNamed(host, "Safety limits")).toBeNull();
+    expect(scene!.data.safetyDrawn).toBe(false);
+  });
+
+  test("joints mode with the frame declared: the limits are checked at that point", async () => {
+    serveRecord(withSafety);
+    const { host } = await render(
+      panel({
+        detection: fr3ViewDetection,
+        rows: fr3ViewRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    expect(scene!.data.safetyDrawn).toBe(true);
+    expect(host.textContent).toMatch(
+      /Floor: z ≥ 0\.025 m; now -?\d+\.\d{3} m, (inside|outside)/,
+    );
+  });
+});

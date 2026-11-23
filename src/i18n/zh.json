@@ -6890,5 +6890,16 @@
   "viewer.replay3d.viewportReconstructed": "由末端位姿重建的 FR3 机械臂，回放该片段",
   "viewer.replay3d.reconstructedNote": "机械臂为重建（肘部未实测）：关节角由记录的 {frame} 位姿逐行反解，从实验台机械臂的一个典型姿态开始。手部就是记录的位姿；肘部和其余关节只是七轴机械臂的一种可能解，不是实测。",
   "viewer.replay3d.reconstructedFailed": "无法反解的行（机械臂沿用上一个解）：{rows} 行。",
-  "viewer.replay3d.legendReconstructed": "半透明机械臂 = 由位姿重建：手部是记录值，肘部未实测"
+  "viewer.replay3d.legendReconstructed": "半透明机械臂 = 由位姿重建：手部是记录值，肘部未实测",
+  "viewer.replay3d.safetySwitch": "安全限位",
+  "viewer.replay3d.legendSafety": "红色地面与方框 = 本片段记录的安全限位（min_z；|x|、|y| ≤ max_xy）",
+  "viewer.replay3d.safety.title": "采集客户端对记录的末端点施加的安全限位：",
+  "viewer.replay3d.safety.minZ": "地面：z ≥ {limit} 米；当前 {value} 米，{state}",
+  "viewer.replay3d.safety.maxXy": "方框：|x|、|y| ≤ {limit} 米；当前 {x}、{y} 米，{state}",
+  "viewer.replay3d.safety.range": "{axis} 范围 {lo} 到 {hi} 弧度（模 2π）；当前 {value} 弧度，{state}",
+  "viewer.replay3d.safety.inside": "在范围内",
+  "viewer.replay3d.safety.outside": "超出",
+  "viewer.replay3d.safety.unknown": "无数值",
+  "viewer.replay3d.safety.note": "采集记录的说明：{note}",
+  "viewer.replay3d.safety.notDrawn": "本片段记录的安全限位没有绘制：它们作用于记录的末端点，而数据集没有声明这个点在机械臂上的位置。"
 }

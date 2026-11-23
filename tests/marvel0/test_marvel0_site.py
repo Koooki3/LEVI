@@ -5,6 +5,7 @@ and the missing or invalid answers every marvel0 route gives. Temporary paths
 only; nothing of the real machine is looked at."""
 
 import copy
+import dataclasses
 import json
 import math
 import os
@@ -957,6 +958,20 @@ def test_the_public_view_is_the_contract(tmp_path):
         "stack the plates of same color together",
     ]
     assert view["source_hash"] == {"manifest": False, "files": 5}
+
+
+def test_the_public_view_carries_the_whole_safety_block_read_only(tmp_path):
+    site = make_site(tmp_path)
+    view = S.public_view(site)
+    safety = dataclasses.asdict(site.safety)
+    expected = {
+        key: list(value) if isinstance(value, tuple) else value
+        for key, value in safety.items()
+    }
+    assert view["safety"] == expected
+    # every field of the configured block, and JSON as the page reads it
+    assert set(view["safety"]) == {f.name for f in dataclasses.fields(S.Safety)}
+    assert json.loads(json.dumps(view["safety"])) == expected
 
 
 def test_the_public_view_holds_no_path_and_no_machine_name(tmp_path):

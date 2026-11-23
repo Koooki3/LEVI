@@ -6890,5 +6890,16 @@
   "viewer.replay3d.viewportReconstructed": "FR3 arm reconstructed from the end-effector pose, replaying the episode",
   "viewer.replay3d.reconstructedNote": "Arm reconstructed (elbow not measured): its joints are solved from the recorded {frame} pose, row by row, starting from a typical pose of the rig's arm. The hand is the recorded pose; the elbow and the other joints are one plausible solution of a seven-joint arm, not a measurement.",
   "viewer.replay3d.reconstructedFailed": "Rows that could not be solved (the arm holds the previous solution): {rows}.",
-  "viewer.replay3d.legendReconstructed": "See-through arm = reconstructed from the pose: the hand is recorded, the elbow is not measured"
+  "viewer.replay3d.legendReconstructed": "See-through arm = reconstructed from the pose: the hand is recorded, the elbow is not measured",
+  "viewer.replay3d.safetySwitch": "Safety limits",
+  "viewer.replay3d.legendSafety": "Red floor and square = the safety limits recorded with this episode (min_z; |x|, |y| ≤ max_xy)",
+  "viewer.replay3d.safety.title": "Safety limits the recording client enforced on the recorded end-effector point:",
+  "viewer.replay3d.safety.minZ": "Floor: z ≥ {limit} m; now {value} m, {state}",
+  "viewer.replay3d.safety.maxXy": "Square: |x|, |y| ≤ {limit} m; now {x}, {y} m, {state}",
+  "viewer.replay3d.safety.range": "{axis} from {lo} to {hi} rad (modulo 2π); now {value} rad, {state}",
+  "viewer.replay3d.safety.inside": "inside",
+  "viewer.replay3d.safety.outside": "outside",
+  "viewer.replay3d.safety.unknown": "no value",
+  "viewer.replay3d.safety.note": "The capture's note: {note}",
+  "viewer.replay3d.safety.notDrawn": "The safety limits recorded with this episode are not drawn: they apply to the recorded end-effector point, and this dataset does not declare where that point is on the arm."
 }

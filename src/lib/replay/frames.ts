@@ -10,6 +10,7 @@ import {
   NO_DECLARATIONS,
   type EeFrame,
   type EpisodeDeclarations,
+  type SafetyLimits,
 } from "./declarations";
 import { reconstructJoints, type Reconstruction } from "./reconstruct";
 import type {
@@ -93,6 +94,14 @@ export interface ReplayData {
    * the recorded pose; the elbow is not measured. Null otherwise.
    */
   reconstructed: Reconstruction | null;
+  /**
+   * The safety limits the recording client enforced (per episode, declared),
+   * or null. They apply to the recorded end-effector point, so they are drawn
+   * only where that point is: pose mode, or joints mode with a declared frame
+   * (`safetyDrawn`).
+   */
+  safety: SafetyLimits | null;
+  safetyDrawn: boolean;
   /** Episode-relative seconds of the first and last row. */
   startS: number;
   endS: number;
@@ -273,11 +282,16 @@ export function buildReplayData(
       ? reconstructJoints(state, detection.rotation, declarations.eeFrame)
       : null;
 
+  const safety = declarations.safety;
   return {
     mode: detection.mode,
     state,
     stateRaw,
     reconstructed,
+    safety,
+    safetyDrawn:
+      safety !== null &&
+      (detection.mode === "pose" || declarations.eeFrame !== null),
     actionCheck,
     gripperLevels,
     rotation: detection.rotation,

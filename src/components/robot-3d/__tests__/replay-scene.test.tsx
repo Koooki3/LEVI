@@ -78,6 +78,15 @@ mock.module("../fr3-model", () => ({
     return null;
   }),
 }));
+// The safety envelope records what it is given (its three objects are tested
+// in safety-envelope.test.ts).
+let envelopes: Array<{ visible?: boolean; limits: unknown }> = [];
+mock.module("../safety-envelope", () => ({
+  SafetyEnvelope: (props: { visible?: boolean; limits: unknown }) => {
+    envelopes.push(props);
+    return null;
+  },
+}));
 const { default: ReplayScene } = await import("../replay-scene");
 setupDom();
 
@@ -85,6 +94,7 @@ const consoleError = console.error;
 beforeEach(() => {
   calls = [];
   decorations = [];
+  envelopes = [];
   failLoad = false;
   holdLoads = false;
   loadGates = [];
@@ -555,5 +565,31 @@ describe("ReplayScene: the reconstructed arm (pose-only data, declared frame)", 
     const material = mesh.material as THREE.MeshStandardMaterial;
     expect(material.transparent).toBe(true);
     expect(material.opacity).toBeLessThan(1);
+  });
+});
+
+describe("ReplayScene: the safety envelope", () => {
+  const limits = {
+    minZ: 0.025,
+    maxXy: 0.85,
+    rxRange: [1.5, 4.03] as [number, number],
+    ryRange: null,
+    rzRange: null,
+    note: null,
+  };
+  test("mounted when the episode's limits can be placed, and hidden by the switch", async () => {
+    const replay = { ...poseReplay(), safety: limits, safetyDrawn: true };
+    const sources = makeClockSources();
+    const { rerender } = await render(scene(sources, replay));
+    expect(envelopes.at(-1)!.limits).toBe(limits);
+    expect(envelopes.at(-1)!.visible).toBe(true);
+    await rerender(scene(sources, replay, { safety: false }));
+    expect(envelopes.at(-1)!.visible).toBe(false);
+  });
+
+  test("not mounted where the point the limits apply to is not drawn", async () => {
+    const replay = { ...data(), safety: limits, safetyDrawn: false };
+    await render(scene(makeClockSources(), replay));
+    expect(envelopes).toHaveLength(0);
   });
 });

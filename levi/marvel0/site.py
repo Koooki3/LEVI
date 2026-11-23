@@ -1038,6 +1038,23 @@ def public_view(site: Site) -> dict:
             "floor": site.safety.min_z_floor,
             "default": site.safety.min_z_default,
         },
+        # The whole safety block as configured, for display only (the 3D
+        # safety envelope of the robot studio and the replay,
+        # src/lib/replay/safety.ts): the limits the policy client enforces on
+        # the end-effector pose it sends. Read only; nothing here changes them.
+        "safety": {
+            "min_z_floor": site.safety.min_z_floor,
+            "min_z_default": site.safety.min_z_default,
+            "max_xy": site.safety.max_xy,
+            "max_step_m": site.safety.max_step_m,
+            "max_step_rad": site.safety.max_step_rad,
+            "rx_range": list(site.safety.rx_range),
+            "ry_range": list(site.safety.ry_range),
+            "rz_range": list(site.safety.rz_range),
+            "binarize_gripper": site.safety.binarize_gripper,
+            "require_matching_server": site.safety.require_matching_server,
+            "allow_unknown_prompt": site.safety.allow_unknown_prompt,
+        },
         "caps": {
             "max_steps": {"default": caps.max_steps_default, "cap": caps.max_steps_cap},
             "eval_num": {"default": caps.eval_num_default, "cap": caps.eval_num_cap},
