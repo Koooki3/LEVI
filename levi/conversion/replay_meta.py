@@ -30,6 +30,7 @@ and a malformed value is left out rather than repaired.
 
 import json
 import math
+import re
 from pathlib import Path
 
 SCHEMA = "levi.replay.v1"
@@ -59,6 +60,11 @@ EE_FRAMES = {
     },
 }
 SAFETY_NUMBERS = ("min_z", "max_xy", "max_step_m", "max_step_rad")
+# Free text copied from a capture is bounded: a frame is a short identifier
+# (anything else is not a frame name and is left out), and the client's note
+# is shortened, so an odd capture cannot blow up a file every page loads.
+FRAME_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+NOTE_MAX = 300
 SAFETY_RANGES = ("rx_range", "ry_range", "rz_range")
 
 
@@ -83,7 +89,9 @@ def ee_frame(meta: dict) -> str | None:
     policy = meta.get("policy")
     server = policy.get("server_metadata") if isinstance(policy, dict) else None
     value = server.get("ee_frame") if isinstance(server, dict) else None
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    if not isinstance(value, str) or not FRAME_NAME.fullmatch(value.strip()):
+        return None
+    return value.strip()
 
 
 def safety(meta: dict) -> dict | None:
@@ -107,7 +115,10 @@ def safety(meta: dict) -> dict | None:
     if isinstance(block.get("binarize_gripper"), bool):
         out["binarize_gripper"] = block["binarize_gripper"]
     if isinstance(block.get("note"), str) and block["note"].strip():
-        out["note"] = block["note"].strip()
+        note = block["note"].strip()
+        if len(note) > NOTE_MAX:
+            note = note[: NOTE_MAX - 1].rstrip() + "…"
+        out["note"] = note
     return out or None
 
 

@@ -160,3 +160,21 @@ def test_the_viewer_reads_the_file_the_writer_names():
     assert flange and all(
         frame["parent"] == flange[1] for frame in replay_meta.EE_FRAMES.values()
     )
+
+
+def test_free_text_from_the_capture_is_bounded():
+    # a frame name is a short identifier; anything else is not one
+    for name in ("x" * 65, "franka hand tcp", "tcp\nrx", "<b>tcp</b>"):
+        meta = {"policy": {"server_metadata": {"ee_frame": name}}}
+        assert replay_meta.ee_frame(meta) is None, name
+    assert (
+        replay_meta.ee_frame({"policy": {"server_metadata": {"ee_frame": "x" * 64}}})
+        == "x" * 64
+    )
+    # the client's note is kept, shortened
+    long = "Poses are recorded in the Desk TCP frame. " * 40
+    note = replay_meta.safety({"safety": {"min_z": 0.02, "note": long}})["note"]
+    assert len(note) == replay_meta.NOTE_MAX and note.endswith("…")
+    assert note.startswith("Poses are recorded in the Desk TCP frame.")
+    short = replay_meta.safety({"safety": {"min_z": 0.02, "note": "short"}})
+    assert short["note"] == "short"
