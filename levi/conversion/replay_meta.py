@@ -18,6 +18,12 @@ file next to ``info.json`` (the viewer's reader is
   (``safety``: ``min_z``, ``max_xy``, the ``rx``/``ry``/``rz`` ranges, ...),
   per episode: they change between sessions of one capture.
 
+- **Simulation** (only for a capture that says so): ``metadata.json``
+  ``sim`` marks the episode as simulated (run, task, seed, outcome,
+  progress), and its objects with their boxes (``sim_objects.py``), whose
+  poses are in ``meta/levi_sim_objects/``. A real capture has neither, and its
+  file is what it was before these keys existed.
+
 and, for the whole dataset, what the ``gripper`` dimension of
 ``observation.state`` / ``action`` is: the open = 1 / closed = 0 *command*
 LEVI's conversion always writes there (``levi_conversion.json`` says the same
@@ -32,6 +38,8 @@ import json
 import math
 import re
 from pathlib import Path
+
+from . import sim_objects
 
 SCHEMA = "levi.replay.v1"
 FILE = "meta/levi_replay.json"
@@ -123,15 +131,24 @@ def safety(meta: dict) -> dict | None:
 
 
 def read_demo(demo: Path) -> dict:
-    """``{"ee_frame": name | None, "safety": block | None}`` of one demo."""
+    """``{"ee_frame": name | None, "safety": block | None}`` of one demo, plus
+    ``"simulation"`` when its metadata has a ``sim`` block."""
     meta = _metadata(demo)
-    return {"ee_frame": ee_frame(meta), "safety": safety(meta)}
+    found = {"ee_frame": ee_frame(meta), "safety": safety(meta)}
+    simulated = sim_objects.simulation(meta)
+    if simulated is not None:
+        found["simulation"] = simulated
+    return found
 
 
 def record(per_episode: list[dict]) -> dict:
     """``meta/levi_replay.json`` for episodes 0..n-1 (``read_demo`` each, in
-    episode order). Distinct safety blocks are listed once; an episode names
-    the index of its block. Episodes that declare nothing are left out."""
+    episode order, with ``objects`` / ``objects_error`` from
+    ``sim_objects.read`` when the pipeline found the file). Distinct safety
+    blocks are listed once; an episode names the index of its block.
+    Episodes that declare nothing are left out, and the simulation keys
+    (``sim_objects`` for the dataset; ``simulation``, ``objects``,
+    ``objects_error`` per episode) appear only when an episode has them."""
     blocks: list[dict] = []
     keys: dict[str, int] = {}
     episodes = {}
@@ -145,10 +162,13 @@ def record(per_episode: list[dict]) -> dict:
                 keys[key] = len(blocks)
                 blocks.append(found["safety"])
             entry["safety"] = keys[key]
+        for key in ("simulation", "objects", "objects_error"):
+            if found.get(key) is not None:
+                entry[key] = found[key]
         if entry:
             episodes[str(index)] = entry
     named = sorted({e["ee_frame"] for e in episodes.values() if "ee_frame" in e})
-    return {
+    out = {
         "schema": SCHEMA,
         "pose_features": list(POSE_FEATURES),
         "gripper": dict(GRIPPER),
@@ -156,3 +176,6 @@ def record(per_episode: list[dict]) -> dict:
         "safety": blocks,
         "episodes": episodes,
     }
+    if any("objects" in e for e in episodes.values()):
+        out["sim_objects"] = dict(sim_objects.DECLARATION)
+    return out

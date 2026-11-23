@@ -33,7 +33,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from ..catalog import atomic
-from . import dataset, joint_states, media, raw, replay_meta
+from . import dataset, joint_states, media, raw, replay_meta, sim_objects
 from .episodes import SourceEpisode
 from .inputs.robot_capture import output_fps, plan_positions
 from .options import Options
@@ -190,6 +190,16 @@ def plan_episode(
         # The end-effector frame and safety limits metadata.json declares, for
         # meta/levi_replay.json (replay_meta.py).
         "replay": replay_meta.read_demo(demo),
+        # A simulated episode's object poses (sim_object_poses.csv), at the
+        # retained rows; None without the file, {"error": ...} when unusable.
+        # Never fails the episode (sim_objects.py).
+        "sim_objects": sim_objects.select(
+            sim_objects.read(
+                demo,
+                pose.get("source_frame_index", pose.frame_index).to_numpy(),
+            ),
+            positions,
+        ),
         # A capture staged by an earlier LEVI run keeps the original ids and
         # times in source_* columns; provenance always points at the original.
         "frame_ids": pose.get("source_frame_index", pose.frame_index)
@@ -396,6 +406,9 @@ def _write(
                 table[joint_states.GRIPPER_FEATURE] = pa.array(
                     joints.gripper_width, type=pa.float32()
                 )
+        objects = p["sim_objects"]
+        if objects and "poses" in objects:
+            sim_objects.write(root, ep, objects, fps)
         part = root / f"data/chunk-{ep // 1000:03d}/episode_{ep:06d}.parquet"
         part.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.table(table), part, compression="snappy")
@@ -604,7 +617,7 @@ def _write(
     )
     atomic(root / "meta/stats.json", dataset.aggregate(epstats))
     dataset.jsonl(root / "meta/levi_provenance.jsonl", provenance)
-    atomic(root / replay_meta.FILE, replay_meta.record([p["replay"] for p in plans]))
+    atomic(root / replay_meta.FILE, replay_meta.record([_replay(p) for p in plans]))
     output_format.finalize(root, episodes_meta, info, settings)
     atomic(
         root / "meta/levi_conversion.json",
@@ -643,6 +656,18 @@ def _write(
             + "; ".join(validation["failures"][:10])
         )
     return {"validation": validation, "video_modes": modes}
+
+
+def _replay(plan) -> dict:
+    """The episode's entry for ``replay_meta.record``: what its metadata
+    declares, and its objects (or why they were left out)."""
+    found = dict(plan["replay"])
+    objects = plan["sim_objects"]
+    if objects and "poses" in objects:
+        found["objects"] = objects["objects"]
+    elif objects and "error" in objects:
+        found["objects_error"] = objects["error"]
+    return found
 
 
 def _joint_record(layout, robot_type, options) -> dict:
