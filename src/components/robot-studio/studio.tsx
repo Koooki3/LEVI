@@ -569,9 +569,11 @@ export default function RobotStudio() {
                 }
                 openingRatio={openingRatio}
                 toolDraft={toolDraft}
+                // The sample's own array: a copy per render re-posed the
+                // overlay on every render, not on every new sample.
                 measuredJoints={
                   !following && latestMeasuredRef.current
-                    ? [...latestMeasuredRef.current.joints_rad]
+                    ? latestMeasuredRef.current.joints_rad
                     : null
                 }
                 measuredOpeningRatio={measuredOpeningRatio(

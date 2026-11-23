@@ -6,6 +6,8 @@ import * as THREE from "three";
 import { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { bindTargetControls, type TargetCallbacks } from "./transform-session";
 import { mediaColor } from "@/components/viewer/data-palette";
+import { usePrefersReducedMotion } from "@/lib/design/motion";
+import { FR3_INITIAL_JOINTS } from "@/lib/robot-studio/fr3-kinematics";
 import {
   FR3_CANVAS_PROPS,
   FR3_GL_PARAMETERS,
@@ -52,7 +54,11 @@ function Robot({
   joints,
   onLoad,
   measured = false,
-}: Pick<Props, "joints" | "onLoad"> & { measured?: boolean }) {
+}: {
+  joints: readonly number[];
+  onLoad: Props["onLoad"];
+  measured?: boolean;
+}) {
   return (
     <Fr3Robot
       joints={joints}
@@ -64,9 +70,14 @@ function Robot({
 
 function SceneContents(props: Props) {
   const { onLoad } = props;
+  // drei's OrbitControls keeps turning after a drag (damping) unless told not to.
+  const reducedMotion = usePrefersReducedMotion();
   const [dragging, setDragging] = useState(false);
   const [armReady, setArmReady] = useState<boolean | null>(null);
   const [toolReady, setToolReady] = useState<boolean | null>(null);
+  // The measured overlay is mounted at the first edit and kept from then on.
+  const [overlayMounted, setOverlayMounted] = useState(false);
+  if (props.measuredJoints !== null && !overlayMounted) setOverlayMounted(true);
   const armLoaded = useCallback((ok: boolean) => setArmReady(ok), []);
   const toolLoaded = useCallback((ok: boolean) => setToolReady(ok), []);
   useEffect(() => {
@@ -138,17 +149,27 @@ function SceneContents(props: Props) {
           />
         </group>
       </group>
-      {props.measuredJoints && (
-        <Robot joints={props.measuredJoints} onLoad={IGNORE_LOAD} measured />
-      )}
-      {props.measuredJoints && props.measuredOpeningRatio !== null && (
-        <ToolModel
-          joints={props.measuredJoints}
-          openingRatio={props.measuredOpeningRatio}
-          draft={props.toolDraft}
-          onLoad={IGNORE_LOAD}
-          measured
-        />
+      {/* The measured overlay (edit mode), once mounted, is only shown or
+          hidden: mounted on demand, every follow-to-edit switch and every
+          flicker of the gripper feedback fetched and parsed the arm and the
+          gripper again. While hidden it holds the illustrative pose. */}
+      {overlayMounted && (
+        <group visible={props.measuredJoints !== null}>
+          <Robot
+            joints={props.measuredJoints ?? FR3_INITIAL_JOINTS}
+            onLoad={IGNORE_LOAD}
+            measured
+          />
+          <group visible={props.measuredOpeningRatio !== null}>
+            <ToolModel
+              joints={props.measuredJoints ?? FR3_INITIAL_JOINTS}
+              openingRatio={props.measuredOpeningRatio ?? 1}
+              draft={props.toolDraft}
+              onLoad={IGNORE_LOAD}
+              measured
+            />
+          </group>
+        </group>
       )}
       {props.workspaceBox && (
         <mesh
@@ -190,6 +211,7 @@ function SceneContents(props: Props) {
       <OrbitControls
         makeDefault
         enabled={!dragging}
+        enableDamping={!reducedMotion}
         minDistance={0.35}
         maxDistance={4}
         target={[0.25, 0, 0.4]}

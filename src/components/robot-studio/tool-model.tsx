@@ -49,7 +49,7 @@ export default function ToolModel({
   onLoad,
   measured = false,
 }: {
-  joints: number[];
+  joints: readonly number[];
   openingRatio: number;
   draft: ToolDraft;
   onLoad: (ready: boolean) => void;
