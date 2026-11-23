@@ -1,4 +1,7 @@
-import { Euler, Quaternion } from "three";
+import {
+  quaternionFromRpyDegrees,
+  rpyDegreesFromQuaternion,
+} from "@/lib/robot-studio/rpy";
 import type { PoseFields, PreviewPose } from "./preview-state";
 
 /** Unmeasured transforms are null, never an implicit identity calibration. */
@@ -43,7 +46,6 @@ export const EMPTY_TELEOP_DRAFT: TeleopDraft = Object.freeze({
 
 export type TeleopDraftFields = Record<keyof TeleopDraft, string>;
 
-const RAD = Math.PI / 180;
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const finiteTuple = (value: unknown, length: number): value is number[] =>
@@ -85,21 +87,23 @@ export function cloneToolDraft(value: ToolDraft): ToolDraft {
   return { mount: clonePose(value.mount), tcp: clonePose(value.tcp) };
 }
 
-/** Independent of preview-state at runtime: its exporter consumes these helpers. */
+/**
+ * Independent of preview-state at runtime: its exporter consumes these helpers.
+ * Angles are roll, pitch, yaw in degrees about the fixed X, Y, Z axes of the
+ * parent frame (R = Rz·Ry·Rx), so a URDF `<origin rpy>` is typed as it is.
+ */
 export function toolPoseFields(pose: PreviewPose | null): PoseFields {
   if (pose === null) return ["", "", "", "", "", ""];
   if (!isValidPreviewPose(pose)) throw new RangeError("Invalid tool pose");
-  const euler = new Euler().setFromQuaternion(
-    new Quaternion(...pose.quaternion),
-    "XYZ",
-  );
   return [
     ...pose.position.map((value) => (value * 1000).toFixed(1)),
-    ...[euler.x, euler.y, euler.z].map((value) => (value / RAD).toFixed(1)),
+    ...rpyDegreesFromQuaternion(pose.quaternion).map((value) =>
+      value.toFixed(1),
+    ),
   ] as PoseFields;
 }
 
-/** Millimeters/XYZ degrees match the flange editor's broad UI field ranges. */
+/** Millimeters and roll/pitch/yaw degrees match the flange editor's broad UI field ranges. */
 export function parseToolPoseFields(fields: PoseFields): PreviewPose | null {
   if (
     !Array.isArray(fields) ||
@@ -118,12 +122,9 @@ export function parseToolPoseFields(fields: PoseFields): PreviewPose | null {
     values.slice(3).some((value) => Math.abs(value) > 360)
   )
     return null;
-  const quaternion = new Quaternion().setFromEuler(
-    new Euler(values[3] * RAD, values[4] * RAD, values[5] * RAD, "XYZ"),
-  );
   const pose: PreviewPose = {
     position: [values[0] / 1000, values[1] / 1000, values[2] / 1000],
-    quaternion: [quaternion.x, quaternion.y, quaternion.z, quaternion.w],
+    quaternion: quaternionFromRpyDegrees(values[3], values[4], values[5]),
   };
   return isValidPreviewPose(pose) ? pose : null;
 }

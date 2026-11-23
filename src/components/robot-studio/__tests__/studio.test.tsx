@@ -186,6 +186,21 @@ describe("Robot Studio interaction", () => {
     expect(scene.target).toEqual(target);
     expect(scene.joints).toEqual([...FR3_INITIAL_JOINTS]);
   });
+  test("the orientation fields name their convention: roll, pitch, yaw about the fixed base axes, as datasets", async () => {
+    const { host } = await renderEditing();
+    expect(host.textContent).toContain(
+      "Orientation · roll RX, pitch RY, yaw RZ about fixed X, Y, Z",
+    );
+    for (const name of ["RX", "RY", "RZ"]) {
+      const field = host.querySelector(`[aria-label="${name} (°)"]`)!;
+      const hint = document.getElementById(
+        field.getAttribute("aria-describedby") ?? "",
+      );
+      expect(hint?.textContent).toContain(
+        "Turns about the fixed base axes X, then Y, then Z",
+      );
+    }
+  });
   test("loading failure disables pose writes and exposes retry", async () => {
     const { host } = await renderEditing();
     await act(async () => scene.onLoad(false));

@@ -5,6 +5,7 @@ import {
   Component,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -84,6 +85,7 @@ class SceneBoundary extends Component<
 
 export default function RobotStudio() {
   const { t } = useLocale();
+  const orientationHintId = useId();
   const [openingRatio, setOpeningRatio] = useState(1);
   const [previewGripperMeasured, setPreviewGripperMeasured] = useState(false);
   const [previewOpeningEdited, setPreviewOpeningEdited] = useState(false);
@@ -723,6 +725,7 @@ export default function RobotStudio() {
                       <input
                         className="ds-input ds-focus"
                         aria-label={`${name} (°)`}
+                        aria-describedby={orientationHintId}
                         type="number"
                         step="0.1"
                         min="-360"
@@ -740,6 +743,9 @@ export default function RobotStudio() {
                     </label>
                   ))}
                 </div>
+                <p className="rs-meta" id={orientationHintId}>
+                  {t("robotStudio.orientationHint")}
+                </p>
               </fieldset>
               <Button type="submit" disabled={!editable}>
                 {t("robotStudio.apply")}

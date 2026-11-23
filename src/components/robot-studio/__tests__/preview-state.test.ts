@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Quaternion } from "three";
+import { Quaternion, Vector3 } from "three";
 import {
   FR3_INITIAL_JOINTS,
   forwardPose,
@@ -12,8 +12,60 @@ import {
   type PoseFields,
 } from "../preview-state";
 
+// demo_0073, first row, of the plates capture: the logged Desk EE
+// quaternion (xyzw) and the rx, ry, rz its converted dataset stores
+// (src/lib/robot-studio/__tests__/rpy.test.ts has the provenance).
+const DEMO_0073_TCP: [number, number, number, number] = [
+  0.904744114, -0.424599389, -0.028633739, 0.0182637,
+];
+
+describe("orientation fields use the datasets' roll, pitch, yaw", () => {
+  test("demo_0073: the fields show the dataset's rx, ry, rz (176.71, 2.08, -50.34)", () => {
+    const fields = poseFields({
+      position: [0.45, -0.05, 0.25],
+      quaternion: DEMO_0073_TCP,
+    });
+    // The old three.js "XYZ" fields said 179.5, -3.9, 50.3 for this rotation.
+    expect(fields).toEqual([
+      "450.0",
+      "-50.0",
+      "250.0",
+      "176.7",
+      "2.1",
+      "-50.3",
+    ]);
+  });
+
+  test("typing the dataset's angles gives back the logged rotation", () => {
+    const parsed = parsePoseFields([
+      "450",
+      "-50",
+      "250",
+      "176.71",
+      "2.08",
+      "-50.34",
+    ])!;
+    expect(
+      new Quaternion(...parsed.quaternion).angleTo(
+        new Quaternion(...DEMO_0073_TCP),
+      ),
+    ).toBeLessThan(0.0004); // the fixture's 0.01 degree rounding
+  });
+
+  test("two non-zero angles turn about the fixed base axes (a URDF rpy, not three.js XYZ)", () => {
+    const q = parsePoseFields(["0", "0", "0", "90", "0", "90"])!.quaternion;
+    const turn = (v: [number, number, number]) =>
+      new Vector3(...v)
+        .applyQuaternion(new Quaternion(...q))
+        .toArray()
+        .map((x) => Math.round(x * 1e9) / 1e9 + 0);
+    expect(turn([1, 0, 0])).toEqual([0, 1, 0]);
+    expect(turn([0, 0, 1])).toEqual([1, 0, 0]);
+  });
+});
+
 describe("offline preview input and export", () => {
-  test("round-trips meters and xyzw through millimeters and XYZ degrees", () => {
+  test("round-trips meters and xyzw through millimeters and roll/pitch/yaw degrees", () => {
     const pose = forwardPose(FR3_INITIAL_JOINTS);
     const parsed = parsePoseFields(poseFields(pose))!;
     pose.position.forEach((value, i) =>

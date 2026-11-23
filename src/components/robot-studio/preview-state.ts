@@ -1,5 +1,8 @@
-import { Euler, Quaternion } from "three";
 import { forwardPose } from "@/lib/robot-studio/fr3-kinematics";
+import {
+  quaternionFromRpyDegrees,
+  rpyDegreesFromQuaternion,
+} from "@/lib/robot-studio/rpy";
 import {
   angleToOpeningWidthM,
   openingRatioToAngle,
@@ -37,16 +40,16 @@ export type ExecutionDraft = {
   workspaceBox: WorkspaceBox | null;
 };
 export const MAX_WAYPOINTS = 100;
-const RAD = Math.PI / 180;
 
+/**
+ * Millimetres, then roll, pitch, yaw in degrees about the fixed base X, Y, Z
+ * axes (R = Rz·Ry·Rx): the convention of a dataset's rx, ry, rz and a URDF
+ * rpy (`rpy.ts`), so a pose copied between them means the same rotation.
+ */
 export function poseFields(pose: PreviewPose): PoseFields {
-  const euler = new Euler().setFromQuaternion(
-    new Quaternion(...pose.quaternion),
-    "XYZ",
-  );
   return [
     ...pose.position.map((v) => (v * 1000).toFixed(1)),
-    ...[euler.x, euler.y, euler.z].map((v) => (v / RAD).toFixed(1)),
+    ...rpyDegreesFromQuaternion(pose.quaternion).map((v) => v.toFixed(1)),
   ] as PoseFields;
 }
 
@@ -58,12 +61,9 @@ export function parsePoseFields(fields: PoseFields): PreviewPose | null {
     v.slice(3).some((x) => Math.abs(x) > 360)
   )
     return null;
-  const q = new Quaternion().setFromEuler(
-    new Euler(v[3] * RAD, v[4] * RAD, v[5] * RAD, "XYZ"),
-  );
   return {
     position: [v[0] / 1000, v[1] / 1000, v[2] / 1000],
-    quaternion: [q.x, q.y, q.z, q.w],
+    quaternion: quaternionFromRpyDegrees(v[3], v[4], v[5]),
   };
 }
 

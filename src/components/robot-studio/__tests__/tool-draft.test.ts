@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Euler, Quaternion } from "three";
+import { Euler, Quaternion, Vector3 } from "three";
 import type { PoseFields, PreviewPose } from "../preview-state";
 import {
   cloneTeleopDraft,
@@ -80,8 +80,36 @@ describe("tool and teleoperation configuration drafts", () => {
     expect(saved.mount!.quaternion).toEqual(shared.quaternion);
   });
 
-  test("round-trips meters/xyzw through millimeters and XYZ degrees", () => {
-    const q = new Quaternion().setFromEuler(new Euler(0.2, -0.3, 0.4, "XYZ"));
+  test("mount and TCP angles are a URDF <origin rpy>: roll, pitch, yaw about the fixed axes", () => {
+    // rpy="0.2 -0.3 0.4" as URDF (and fr3-kinematics) reads it: R = Rz·Ry·Rx.
+    const urdf = new Quaternion().setFromEuler(
+      new Euler(0.2, -0.3, 0.4, "ZYX"),
+    );
+    const deg = (rad: number) => ((rad * 180) / Math.PI).toFixed(1);
+    const fields = toolPoseFields({
+      position: [0, 0, 0.1034],
+      quaternion: [urdf.x, urdf.y, urdf.z, urdf.w],
+    });
+    expect(fields).toEqual([
+      "0.0",
+      "0.0",
+      "103.4",
+      deg(0.2),
+      deg(-0.3),
+      deg(0.4),
+    ]);
+    const typed = parseToolPoseFields(["0", "0", "0", "90", "0", "90"])!;
+    const turn = (v: [number, number, number]) =>
+      new Vector3(...v)
+        .applyQuaternion(new Quaternion(...typed.quaternion))
+        .toArray()
+        .map((x) => Math.round(x * 1e9) / 1e9 + 0);
+    expect(turn([1, 0, 0])).toEqual([0, 1, 0]);
+    expect(turn([0, 0, 1])).toEqual([1, 0, 0]);
+  });
+
+  test("round-trips meters/xyzw through millimeters and roll/pitch/yaw degrees", () => {
+    const q = new Quaternion().setFromEuler(new Euler(0.2, -0.3, 0.4, "ZYX"));
     const original: PreviewPose = {
       position: [0.0123, -0.0456, 0.0789],
       quaternion: [q.x, q.y, q.z, q.w],
