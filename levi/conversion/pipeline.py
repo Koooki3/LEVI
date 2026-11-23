@@ -33,7 +33,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from ..catalog import atomic
-from . import dataset, joint_states, media, raw
+from . import dataset, joint_states, media, raw, replay_meta
 from .episodes import SourceEpisode
 from .inputs.robot_capture import output_fps, plan_positions
 from .options import Options
@@ -173,6 +173,9 @@ def plan_episode(
         "state": state,
         "action": action,
         "joints": None if measured is None else measured.select(positions),
+        # The end-effector frame and safety limits metadata.json declares, for
+        # meta/levi_replay.json (replay_meta.py).
+        "replay": replay_meta.read_demo(demo),
         # A capture staged by an earlier LEVI run keeps the original ids and
         # times in source_* columns; provenance always points at the original.
         "frame_ids": pose.get("source_frame_index", pose.frame_index)
@@ -569,6 +572,7 @@ def _write(
     )
     atomic(root / "meta/stats.json", dataset.aggregate(epstats))
     dataset.jsonl(root / "meta/levi_provenance.jsonl", provenance)
+    atomic(root / replay_meta.FILE, replay_meta.record([p["replay"] for p in plans]))
     output_format.finalize(root, episodes_meta, info, settings)
     atomic(
         root / "meta/levi_conversion.json",

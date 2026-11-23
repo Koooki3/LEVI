@@ -1,8 +1,10 @@
 // The replay's own three.js objects, besides the arm: the end-effector trail,
-// and in pose mode the whole trajectory with coordinate axes at the current
-// pose (and at the action's). Plain three, no React and no WebGL: the scene
-// hangs `group` in the Canvas and calls `update` with each new frame, which
-// writes into buffers made once here. Colours come from the data palette.
+// in pose mode the whole trajectory with coordinate axes at the current pose,
+// in joints mode axes at the declared end-effector frame (when the dataset
+// declares one), and axes at the action's pose. Plain three, no React and no
+// WebGL: the scene hangs `group` in the Canvas and calls `update` with each
+// new frame, which writes into buffers made once here. Colours come from the
+// data palette.
 import * as THREE from "three";
 import { mediaColor } from "@/components/viewer/data-palette";
 import type { ReplayData } from "@/lib/replay/frames";
@@ -90,6 +92,11 @@ export function createReplayRig(
     group.add(pathLine);
     geometries.push(pathGeometry);
     materials.push(pathMaterial);
+    stateMarker = axesMarker(0.08, STATE_COLOR, 1);
+    group.add(stateMarker);
+  } else if (data.eeFrame) {
+    // Joints mode with a declared frame: where the recorded pose (and a pose
+    // action) would be, computed from the joints.
     stateMarker = axesMarker(0.08, STATE_COLOR, 1);
     group.add(stateMarker);
   }

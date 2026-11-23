@@ -52,9 +52,10 @@ export interface Fr3ReplayDetection {
   rotation: Fr3Rotation | null;
   actionRotation: Fr3Rotation | null;
   /**
-   * Always false: which frame a pose is in (flange `fr3_link8` or a TCP, and
-   * relative to which base) has not been verified (design §2.1), so pose
-   * mode is labelled "pose frame not verified" and never solved into joints.
+   * Always false: the column names never say which frame a pose is in
+   * (flange `fr3_link8` or a TCP, and relative to which base). A dataset can
+   * declare it (`meta/levi_replay.json`, `declarations.ts`), which the panel
+   * reads; without that, pose mode says the frame is not declared.
    */
   poseFrameVerified: false;
   /** One English sentence for logs and tests; the UI shows its own translated text. */

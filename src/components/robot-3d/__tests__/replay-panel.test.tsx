@@ -31,6 +31,7 @@ function FakeScene(props: SceneProps) {
 }
 mock.module("next/dynamic", () => ({ default: () => FakeScene }));
 const { default: ReplayPanel } = await import("../replay-panel");
+const { clearReplayMetaCache } = await import("../use-replay-declarations");
 setupDom();
 
 type Time = ReturnType<typeof useTime>;
@@ -40,15 +41,18 @@ function Grab() {
   return null;
 }
 const consoleError = console.error;
+const realFetch = globalThis.fetch;
 beforeEach(() => {
   scene = null;
   behavior = "ok";
   mounts = 0;
   window.sessionStorage.clear();
   window.localStorage.clear();
+  clearReplayMetaCache();
 });
 afterEach(() => {
   console.error = consoleError;
+  globalThis.fetch = realFetch;
 });
 
 const keys = (feature: string, names: readonly string[]) =>
@@ -203,13 +207,13 @@ describe("ReplayPanel: what it says", () => {
     );
   });
 
-  test("pose mode: says the frame is not verified and draws no joints", async () => {
+  test("pose mode: says the frame is not declared and draws no joints", async () => {
     const { host } = await render(
       panel({ detection: poseDetection, rows: poseRows }),
     );
     const text = host.textContent ?? "";
     expect(text).toContain("End-effector pose only");
-    expect(text).toContain("Pose frame not verified");
+    expect(text).toContain("Pose frame not declared");
     expect(text).toContain("Position (m): 0.300, 0.000, 0.400");
     expect(text).toContain(
       "Rotation (rad, roll, pitch, yaw): 3.00, 0.10, -0.20",
@@ -589,5 +593,205 @@ describe("ReplayPanel: text and motion", () => {
       "utf8",
     );
     expect(source).not.toMatch(/requestAnimationFrame|lerp|tween|gsap/);
+  });
+});
+
+// meta/levi_replay.json as levi/conversion/replay_meta.py writes it.
+const declaredRecord = {
+  schema: "levi.replay.v1",
+  pose_features: ["observation.state", "action"],
+  gripper: {
+    features: ["observation.state", "action"],
+    name: "gripper",
+    meaning: "command",
+    open: 1,
+    closed: 0,
+  },
+  ee_frames: {
+    franka_hand_tcp: {
+      parent: "fr3_link8",
+      xyz: [0, 0, 0.1034],
+      rpy: [0, 0, -Math.PI / 4],
+    },
+  },
+  safety: [],
+  episodes: {
+    "3": { ee_frame: "franka_hand_tcp" },
+    "4": { ee_frame: "robotiq_fingertip_guess" },
+  },
+};
+const requested: string[] = [];
+/** fetch answers the record (or `status`), and remembers what was asked. */
+function serveRecord(body: unknown = declaredRecord, status = 200) {
+  requested.length = 0;
+  globalThis.fetch = mock((url: string | URL | Request) => {
+    requested.push(String(url));
+    return Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  }) as unknown as typeof fetch;
+}
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+const dataset = { repoId: "local/plates", version: "v2.1" };
+const fr3ViewKeys = [
+  "timestamp",
+  ...keys("observation.joint_positions", jointNames),
+  ...keys("observation.state", poseNames),
+  ...keys("action", poseNames.slice(0, 6)),
+];
+const fr3ViewDetection = detectFr3Replay(
+  { robot_type: "franka_fr3" },
+  fr3ViewKeys,
+);
+const fr3ViewRows = Array.from({ length: 10 }, (_, i) => {
+  const row: Record<string, number> = { timestamp: i * 0.5 };
+  jointNames.forEach((name, c) => {
+    row[`observation.joint_positions | ${name}`] = mid(c) + i * 0.01;
+  });
+  poseNames.forEach((name) => {
+    row[`observation.state | ${name}`] = name === "gripper" ? 1 : 0.1;
+    if (name !== "gripper") row[`action | ${name}`] = 0.1;
+  });
+  return row;
+});
+
+describe("ReplayPanel: what the dataset declares (meta/levi_replay.json)", () => {
+  test("it is read from the dataset's own meta folder", async () => {
+    serveRecord();
+    await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    expect(requested).toEqual(["/api/levi/files/plates/meta/levi_replay.json"]);
+  });
+
+  test("a declared frame replaces 'not declared' with the frame and its distance from the flange", async () => {
+    serveRecord();
+    const { host } = await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    const text = host.textContent ?? "";
+    expect(text).toContain(
+      "Pose frame, as the capture declares it: franka_hand_tcp, 103.4 mm beyond the flange (fr3_link8)",
+    );
+    expect(text).not.toContain("Pose frame not declared");
+    expect(scene!.data.eeFrame!.name).toBe("franka_hand_tcp");
+  });
+
+  test("another episode of the same dataset may declare nothing, or a frame the viewer does not know", async () => {
+    serveRecord();
+    const unlisted = await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 0,
+      }),
+    );
+    await settle();
+    expect(unlisted.host.textContent).toContain("Pose frame not declared");
+    const unknown = await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 4,
+      }),
+    );
+    await settle();
+    const text = unknown.host.textContent ?? "";
+    expect(text).toContain('declares the pose frame "robotiq_fingertip_guess"');
+    expect(text).toContain("Pose frame not declared");
+    expect(scene!.data.eeFrame).toBeNull();
+  });
+
+  test("a dataset without the file declares nothing (a 404 is not an error)", async () => {
+    serveRecord({ detail: "Asset not found" }, 404);
+    const { host } = await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    expect(host.textContent).toContain("Pose frame not declared");
+    expect(host.querySelector('[data-testid="fake-scene"]')).not.toBeNull();
+  });
+
+  test("while the file loads nothing is drawn and nothing is said about the frame", async () => {
+    globalThis.fetch = mock(
+      () => new Promise<Response>(() => {}),
+    ) as unknown as typeof fetch;
+    const { host } = await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    expect(host.querySelector('[data-testid="fake-scene"]')).toBeNull();
+    expect(host.textContent).toContain("Loading the 3D model");
+    expect(host.textContent).not.toContain("Pose frame");
+  });
+
+  test("joints mode: the declared frame's position from the joints, its legend, and the gripper the dataset declares a command", async () => {
+    serveRecord();
+    expect(fr3ViewDetection.mode).toBe("joints");
+    // robot_type franka_fr3 alone does not make `gripper` LEVI's command
+    expect(fr3ViewDetection.gripperKind).toBe("unknown");
+    const { host } = await render(
+      panel({
+        detection: fr3ViewDetection,
+        rows: fr3ViewRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    const text = host.textContent ?? "";
+    expect(text).toMatch(
+      /franka_hand_tcp position \(m, from the joints\): -?\d+\.\d{3}, -?\d+\.\d{3}, -?\d+\.\d{3}/,
+    );
+    expect(text).toContain(
+      "Axes at the hand = franka_hand_tcp from the joints",
+    );
+    expect(text).toContain("Gripper command: 1.00 (1 = open");
+    expect(text).not.toContain("frame the dataset does not declare");
+  });
+
+  test("joints mode with a pose action and no declared frame: the frames are named, not blamed on tracking", async () => {
+    serveRecord({ detail: "Asset not found" }, 404);
+    const { host } = await render(
+      panel({
+        detection: fr3ViewDetection,
+        rows: fr3ViewRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    expect(host.textContent).toContain(
+      "The action is a pose in a frame the dataset does not declare",
+    );
   });
 });

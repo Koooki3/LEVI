@@ -15,7 +15,12 @@ import {
 } from "@/lib/robot-studio/fr3-kinematics";
 import { indexAt, sampleAt, type ReplayTrack, type SampleKind } from "./clock";
 import type { ReplayData } from "./frames";
-import { normalizedQuaternion, quaternionFromRpy, type Quat } from "./pose";
+import {
+  composePose,
+  normalizedQuaternion,
+  quaternionFromRpy,
+  type Quat,
+} from "./pose";
 
 /** The trail is the last this many rows (the same cap as the URDF viewer's trail). */
 export const MAX_TRAIL_POINTS = 300;
@@ -32,11 +37,13 @@ export interface ReplayFrame {
   /** The action as seven joints (when `actionMode` is joints); seeded like `joints`. */
   actionJoints: Float64Array;
   /**
-   * The state's end effector: the flange from forward kinematics in joints
-   * mode, the x, y, z columns in pose mode. Metres.
+   * The state's end effector, metres. Joints mode: forward kinematics to the
+   * flange, then the declared frame's transform when the dataset declares one
+   * (`data.eeFrame`), so it is the same point as the recorded pose columns;
+   * pose mode: the x, y, z columns.
    */
   position: Float64Array;
-  /** [x, y, z, w]; flange orientation (joints) or the pose columns (pose). */
+  /** [x, y, z, w]; of the same point (joints) or the pose columns (pose). */
   quaternion: Float64Array;
   /** The action as a pose (when `actionMode` is pose). */
   actionPosition: Float64Array;
@@ -177,12 +184,32 @@ export function createReplaySampler(data: ReplayData): ReplaySampler {
     const row = Array.from(joints);
     return jointsWithinLimits(row) ? forwardPose(row) : null;
   };
+  /** The end effector of a joints row into the two buffers: the flange, or the declared frame on it. */
+  const endEffector = (
+    joints: ArrayLike<number>,
+    position: Float64Array,
+    quaternion: Float64Array,
+  ): boolean => {
+    const pose = flange(joints);
+    if (!pose) return false;
+    if (data.eeFrame) {
+      composePose(
+        pose.position,
+        pose.quaternion,
+        data.eeFrame,
+        position,
+        quaternion,
+      );
+    } else {
+      position.set(pose.position);
+      quaternion.set(pose.quaternion);
+    }
+    return true;
+  };
 
   // Before the first sample the frame already shows the seed pose, not zeros.
-  const seed = data.mode === "joints" ? flange(frame.joints) : null;
-  if (seed) {
-    frame.position.set(seed.position);
-    frame.quaternion.set(seed.quaternion);
+  if (data.mode === "joints") {
+    endEffector(frame.joints, frame.position, frame.quaternion);
   }
 
   const at = (t: number): ReplayFrame => {
@@ -193,11 +220,7 @@ export function createReplaySampler(data: ReplayData): ReplaySampler {
         frame.joints.set(stateScratch);
         clampToLimits(frame.joints);
       }
-      const pose = flange(frame.joints);
-      if (pose) {
-        frame.position.set(pose.position);
-        frame.quaternion.set(pose.quaternion);
-      }
+      endEffector(frame.joints, frame.position, frame.quaternion);
     } else {
       readPose(stateScratch, data.rotation, frame.position, frame.quaternion);
     }
@@ -235,14 +258,15 @@ export function createReplaySampler(data: ReplayData): ReplaySampler {
   const buildPath = (): Float32Array => {
     const out = new Float32Array(data.rows * 3);
     const joints = new Float64Array(7);
+    const position = new Float64Array(3);
+    const quaternion = new Float64Array(4);
     let x = 0;
     let y = 0;
     let z = 0;
     for (let i = 0; i < data.rows; i++) {
       if (data.mode === "joints") {
         for (let c = 0; c < 7; c++) joints[c] = data.state.values[i * 7 + c];
-        const pose = flange(joints);
-        if (pose) [x, y, z] = pose.position;
+        if (endEffector(joints, position, quaternion)) [x, y, z] = position;
       } else {
         const w = data.state.width;
         const row = data.state.values;

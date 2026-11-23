@@ -6846,7 +6846,7 @@
   "viewer.replay3d.gripperBar": "Gripper command",
   "viewer.replay3d.gripper": "Gripper command: {value} (1 = open, 0 = closed; a command, not a measured width)",
   "viewer.replay3d.noGripperModel": "There is no gripper model yet; the gripper is shown as a value only.",
-  "viewer.replay3d.poseNote": "Pose frame not verified: the axes show the recorded end-effector pose. Whether it is the flange or the gripper tip, and relative to which base, has not been checked. No arm is drawn.",
+  "viewer.replay3d.poseNote": "Pose frame not declared: the axes show the recorded end-effector pose, but the dataset does not say whether it is the flange or a point on the gripper, or relative to which base. No arm is drawn.",
   "viewer.replay3d.sampled": "This episode has {rows} rows, the most the viewer keeps (evenly spaced), so it may be thinned out; motion between rows is interpolated.",
   "viewer.replay3d.warnClampedState": "State rows with a joint beyond the FR3 limits (clamped to them): {rows}, {far} of them by more than 0.1 rad. Are the values in radians?",
   "viewer.replay3d.warnClampedAction": "Action rows with a joint beyond the FR3 limits (clamped to them): {rows}, {far} of them by more than 0.1 rad. Are the values in radians?",
@@ -6871,5 +6871,10 @@
   "viewer.replay3d.gripperWidth": "Gripper opening, measured: {value} m (0 = closed)",
   "viewer.replay3d.gripperUnknownBar": "Gripper value",
   "viewer.replay3d.gripperUnknown": "Gripper: {value}",
-  "viewer.replay3d.gripperUnknownNote": "The dataset does not say what its gripper column is (a command or a measurement) or which way is open, so the value is shown as it is."
+  "viewer.replay3d.gripperUnknownNote": "The dataset does not say what its gripper column is (a command or a measurement) or which way is open, so the value is shown as it is.",
+  "viewer.replay3d.readoutFrame": "{frame} position (m, from the joints): {values}",
+  "viewer.replay3d.legendFrame": "Axes at the hand = {frame} from the joints: the frame the dataset's poses are in",
+  "viewer.replay3d.frameDeclared": "Pose frame, as the capture declares it: {frame}, {distance} mm beyond the flange (fr3_link8). The recorded poses (x, y, z and the rotation) are of that point.",
+  "viewer.replay3d.frameUnknown": "The capture declares the pose frame \"{frame}\", which this viewer does not know, so the poses are not placed on the arm.",
+  "viewer.replay3d.actionFrameNote": "The action is a pose in a frame the dataset does not declare. Its axes can sit away from the arm's flange without any tracking error: the Franka Hand TCP, for one, is 103.4 mm beyond it."
 }

@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
+import { NO_DECLARATIONS } from "@/lib/replay/declarations";
 import { detectFr3Replay } from "@/lib/replay/fr3-columns";
 import { buildReplayData } from "@/lib/replay/frames";
+import {
+  FR3_JOINT_LIMITS,
+  forwardPose,
+} from "@/lib/robot-studio/fr3-kinematics";
 import { quaternionFromRpy } from "@/lib/replay/pose";
 import { MAX_TRAIL_POINTS, createReplaySampler } from "@/lib/replay/sampler";
 import { createReplayRig } from "../replay-rig";
@@ -143,5 +148,68 @@ describe("replay rig (pose mode)", () => {
       rig.dispose();
       rig.dispose();
     }).not.toThrow();
+  });
+});
+
+describe("replay rig (joints mode)", () => {
+  const jointNames = Array.from({ length: 7 }, (_, i) => `joint_${i + 1}`);
+  const mid = (c: number) =>
+    (FR3_JOINT_LIMITS[c].lower + FR3_JOINT_LIMITS[c].upper) / 2;
+  function joints(declarations = NO_DECLARATIONS) {
+    const rows = Array.from({ length: 5 }, (_, i) =>
+      Object.fromEntries([
+        ["timestamp", i],
+        ...jointNames.map((n, c) => [
+          `observation.state | ${n}`,
+          mid(c) + i * 0.02,
+        ]),
+      ]),
+    );
+    const data = buildReplayData(
+      detectFr3Replay({ robot_type: "fr3" }, [
+        "timestamp",
+        ...jointNames.map((n) => `observation.state | ${n}`),
+      ]),
+      rows,
+      declarations,
+    )!;
+    const sampler = createReplaySampler(data);
+    return { sampler, rig: createReplayRig(data, sampler) };
+  }
+  const markers = (group: THREE.Group) =>
+    group.children.filter((child) => child.type === "Group");
+
+  test("no declared frame: the arm alone, no axes at the hand", () => {
+    expect(markers(joints().rig.group)).toHaveLength(0);
+  });
+
+  test("a declared frame: axes at that point, computed from the joints", () => {
+    const tcp = {
+      ...NO_DECLARATIONS,
+      eeFrame: {
+        name: "franka_hand_tcp",
+        position: [0, 0, 0.1034] as const,
+        rotation: quaternionFromRpy(0, 0, -Math.PI / 4),
+      },
+      eeFrameName: "franka_hand_tcp",
+    };
+    const { sampler, rig } = joints(tcp);
+    const frame = sampler.at(2);
+    rig.update(frame, { showAction: false, trail: false });
+    const [marker] = markers(rig.group);
+    expect(marker).toBeDefined();
+    expect(marker.position.x).toBeCloseTo(frame.position[0], 9);
+    expect(marker.position.z).toBeCloseTo(frame.position[2], 9);
+    // 0.1034 m from the flange
+    const flange = forwardPose(
+      Array.from(frame.joints) as unknown as number[],
+    ).position;
+    expect(
+      Math.hypot(
+        marker.position.x - flange[0],
+        marker.position.y - flange[1],
+        marker.position.z - flange[2],
+      ),
+    ).toBeCloseTo(0.1034, 6);
   });
 });

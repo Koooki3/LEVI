@@ -1155,6 +1155,9 @@ function EpisodeViewerInner({
             detection={viewKind.detection}
             rows={data.flatChartData}
             video={primaryVideo}
+            repoId={datasetInfo.repoId}
+            version={datasetInfo.codebase_version}
+            episodeIndex={episodeId}
           />
         </Suspense>
       </div>

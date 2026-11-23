@@ -35,8 +35,14 @@ import type {
 } from "@/lib/replay/fr3-columns";
 import { buildReplayData, type ReplayData } from "@/lib/replay/frames";
 import type { ReplayVideoSource } from "@/lib/replay/playback-clock";
+import { composePose } from "@/lib/replay/pose";
+import {
+  FR3_JOINT_LIMITS,
+  forwardPose,
+} from "@/lib/robot-studio/fr3-kinematics";
 import { ROBOTIQ_STROKE_M } from "@/lib/robot-studio/robotiq-2f85";
 import type { Fr3View } from "./fr3-model";
+import { useReplayDeclarations } from "./use-replay-declarations";
 import {
   readBrowserStorage,
   writeBrowserStorage,
@@ -149,18 +155,55 @@ export interface ReplayPanelProps {
   rows: readonly Record<string, number>[];
   /** The primary video, from `SimpleVideosPlayer`'s `onPrimaryVideo`; keep it stable. */
   video: ReplayVideoSource | null;
+  /**
+   * The dataset, for what it declares about its poses
+   * (`meta/levi_replay.json`); without it nothing is declared.
+   */
+  repoId?: string | null;
+  version?: string | null;
+  /** The episode index, for its own declarations. */
+  episodeIndex?: number | null;
+}
+
+/** The end effector of a joints row in the declared frame (FK, then the frame); null when it cannot be computed. */
+function declaredEndEffector(data: ReplayData, at: number): number[] | null {
+  if (!data.eeFrame || data.mode !== "joints") return null;
+  const joints = Array.from({ length: 7 }, (_, c) =>
+    Math.min(
+      FR3_JOINT_LIMITS[c].upper,
+      Math.max(FR3_JOINT_LIMITS[c].lower, data.state.values[at + c]),
+    ),
+  );
+  if (!joints.every(Number.isFinite)) return null;
+  const flange = forwardPose(joints);
+  const position = [0, 0, 0];
+  composePose(
+    flange.position,
+    flange.quaternion,
+    data.eeFrame,
+    position,
+    [0, 0, 0, 1],
+  );
+  return position;
 }
 
 export default function ReplayPanel({
   detection,
   rows,
   video,
+  repoId = null,
+  version = null,
+  episodeIndex = null,
 }: ReplayPanelProps) {
   const { t } = useLocale();
   const { currentTime, subscribe } = useTime();
+  // undefined while the dataset's declarations load: nothing is drawn or
+  // said about the frame until they are known.
+  const declarations = useReplayDeclarations(repoId, version, episodeIndex);
   const data = useMemo(
-    () => buildReplayData(detection, rows),
-    [detection, rows],
+    () =>
+      declarations ? buildReplayData(detection, rows, declarations) : null,
+    [detection, rows, declarations],
   );
   // Open by default in both modes (the 3D view is meant to sit beside the
   // video); a choice the user made is kept for the session.
@@ -201,6 +244,18 @@ export default function ReplayPanel({
   const bodyId = useId();
   const readoutId = useId();
 
+  if (!declarations) {
+    return (
+      <section className="vw-card vw-r3d" aria-labelledby={titleId}>
+        <h2 id={titleId} className="vw-label">
+          {t("viewer.replay3d.title")}
+        </h2>
+        <p className="vw-r3d-note" role="status">
+          {t("viewer.replay3d.loading")}
+        </p>
+      </section>
+    );
+  }
   if (!data) {
     return (
       <section className="vw-card vw-r3d" aria-labelledby={titleId}>
@@ -349,14 +404,29 @@ export default function ReplayPanel({
               })}
             </p>
             {joints ? (
-              <p>
-                {fill(t("viewer.replay3d.readoutJoints"), {
-                  values: Array.from({ length: 7 }, (_, c) => {
-                    const v = data.state.values[at + c] * DEG;
-                    return Number.isFinite(v) ? v.toFixed(1) : "–";
-                  }).join(", "),
-                })}
-              </p>
+              <>
+                <p>
+                  {fill(t("viewer.replay3d.readoutJoints"), {
+                    values: Array.from({ length: 7 }, (_, c) => {
+                      const v = data.state.values[at + c] * DEG;
+                      return Number.isFinite(v) ? v.toFixed(1) : "–";
+                    }).join(", "),
+                  })}
+                </p>
+                {data.eeFrame && (
+                  <p>
+                    {fill(t("viewer.replay3d.readoutFrame"), {
+                      frame: data.eeFrame.name,
+                      values: fixed(
+                        declaredEndEffector(data, at) ?? [NaN, NaN, NaN],
+                        0,
+                        3,
+                        3,
+                      ),
+                    })}
+                  </p>
+                )}
+              </>
             ) : (
               <>
                 <p>
@@ -447,16 +517,48 @@ function ReplayLegend({
           <li>{t("viewer.replay3d.legendNextState")}</li>
         </>
       )}
+      {joints && data.eeFrame && (
+        <li>
+          <SeriesSwatch index={0} />
+          {fill(t("viewer.replay3d.legendFrame"), {
+            frame: data.eeFrame.name,
+          })}
+        </li>
+      )}
       {trail && <li>{t("viewer.replay3d.legendTrail")}</li>}
     </ul>
   );
 }
 
+/** Distance of the declared frame from the flange, in millimetres, for the notes. */
+const frameDistanceMm = (data: ReplayData) =>
+  data.eeFrame ? (Math.hypot(...data.eeFrame.position) * 1000).toFixed(1) : "";
+
 function ReplayNotes({ data }: { data: ReplayData }) {
   const { t } = useLocale();
   return (
     <ul className="vw-r3d-notes">
-      {data.mode === "pose" && <li>{t("viewer.replay3d.poseNote")}</li>}
+      {data.mode === "pose" && !data.eeFrame && (
+        <li>{t("viewer.replay3d.poseNote")}</li>
+      )}
+      {data.eeFrame && (
+        <li>
+          {fill(t("viewer.replay3d.frameDeclared"), {
+            frame: data.eeFrame.name,
+            distance: frameDistanceMm(data),
+          })}
+        </li>
+      )}
+      {data.eeFrameName && !data.eeFrame && (
+        <li>
+          {fill(t("viewer.replay3d.frameUnknown"), {
+            frame: data.eeFrameName,
+          })}
+        </li>
+      )}
+      {data.mode === "joints" &&
+        data.actionMode === "pose" &&
+        !data.eeFrame && <li>{t("viewer.replay3d.actionFrameNote")}</li>}
       {data.gripper && <li>{t("viewer.replay3d.noGripperModel")}</li>}
       {data.gripperKind === "unknown" && (
         <li>{t("viewer.replay3d.gripperUnknownNote")}</li>

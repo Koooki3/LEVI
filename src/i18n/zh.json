@@ -6846,7 +6846,7 @@
   "viewer.replay3d.gripperBar": "夹爪指令",
   "viewer.replay3d.gripper": "夹爪指令：{value}（1 为张开，0 为闭合；是指令值，不是实测开度）",
   "viewer.replay3d.noGripperModel": "还没有夹爪模型，夹爪只以数值显示。",
-  "viewer.replay3d.poseNote": "位姿坐标系未核实：坐标轴显示记录下来的末端位姿，它是法兰还是夹爪尖端、相对哪个基座，都还没有核对。不绘制机械臂。",
+  "viewer.replay3d.poseNote": "位姿坐标系未声明：坐标轴显示记录下来的末端位姿，但数据集没有说明它是法兰还是夹爪上的某个点、相对哪个基座。不绘制机械臂。",
   "viewer.replay3d.sampled": "该片段有 {rows} 行，已达查看器保留的上限（等间隔抽取），可能被抽稀；行与行之间的运动为插值。",
   "viewer.replay3d.warnClampedState": "状态中有关节超出 FR3 限位的行（已按限位截断）：{rows} 行，其中 {far} 行超出超过 0.1 弧度。数值单位是弧度吗？",
   "viewer.replay3d.warnClampedAction": "动作中有关节超出 FR3 限位的行（已按限位截断）：{rows} 行，其中 {far} 行超出超过 0.1 弧度。数值单位是弧度吗？",
@@ -6871,5 +6871,10 @@
   "viewer.replay3d.gripperWidth": "夹爪开度，实测：{value} 米（0 为闭合）",
   "viewer.replay3d.gripperUnknownBar": "夹爪数值",
   "viewer.replay3d.gripperUnknown": "夹爪：{value}",
-  "viewer.replay3d.gripperUnknownNote": "数据集没有说明夹爪列是指令还是实测、哪个方向是张开，所以数值按原样显示。"
+  "viewer.replay3d.gripperUnknownNote": "数据集没有说明夹爪列是指令还是实测、哪个方向是张开，所以数值按原样显示。",
+  "viewer.replay3d.readoutFrame": "{frame} 位置（米，由关节角计算）：{values}",
+  "viewer.replay3d.legendFrame": "手部坐标轴 = 由关节角计算的 {frame}，即数据集位姿所在的坐标系",
+  "viewer.replay3d.frameDeclared": "采集声明的位姿坐标系：{frame}，位于法兰（fr3_link8）外 {distance} 毫米。记录的位姿（x、y、z 与姿态）就是这个点。",
+  "viewer.replay3d.frameUnknown": "采集声明的位姿坐标系为“{frame}”，查看器不认识它，所以位姿没有放到机械臂上。",
+  "viewer.replay3d.actionFrameNote": "动作是一个位姿，数据集没有声明它所在的坐标系。它的坐标轴可能离机械臂法兰有一段距离，这并不是跟踪误差：例如 Franka Hand 的 TCP 就在法兰外 103.4 毫米。"
 }

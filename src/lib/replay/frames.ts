@@ -5,6 +5,11 @@
 // values and checks them. Pure: no DOM, no three.
 import { FR3_JOINT_LIMITS } from "@/lib/robot-studio/fr3-kinematics";
 import { packTrack, type ReplayTrack } from "./clock";
+import {
+  NO_DECLARATIONS,
+  type EeFrame,
+  type EpisodeDeclarations,
+} from "./declarations";
 import type {
   Fr3GripperKind,
   Fr3ReplayDetection,
@@ -44,6 +49,16 @@ export interface ReplayData {
   gripper: ReplayTrack | null;
   /** `width`: measured metres (blended between rows); `command`: open = 1 / closed = 0 (held). */
   gripperKind: Fr3GripperKind | null;
+  /**
+   * The frame the pose columns are in, declared by the dataset
+   * (`meta/levi_replay.json`) with its transform from the flange; null when
+   * nothing is declared or the viewer does not know the named frame. In
+   * joints mode the state's end effector is then this frame (FK of the
+   * joints, then this transform), the point the pose action is compared with.
+   */
+  eeFrame: EeFrame | null;
+  /** The declared frame name, known to the viewer or not; null when none is declared. */
+  eeFrameName: string | null;
   /** Episode-relative seconds of the first and last row. */
   startS: number;
   endS: number;
@@ -101,6 +116,7 @@ export function clampJointRows(
 export function buildReplayData(
   detection: Fr3ReplayDetection,
   rows: readonly Record<string, number>[],
+  declarations: EpisodeDeclarations = NO_DECLARATIONS,
 ): ReplayData | null {
   if (detection.mode === "none") return null;
   const state = packTrack(rows, detection.stateCols);
@@ -132,6 +148,14 @@ export function buildReplayData(
   const gripper = detection.gripperCol
     ? packTrack(rows, [detection.gripperCol])
     : null;
+  // A column the dataset declares to be LEVI's command is one, whatever the
+  // robot_type (a view with measured joints says franka_fr3, not generic_arm).
+  const gripperKind =
+    detection.gripperKind === "unknown" &&
+    detection.gripperCol !== null &&
+    declarations.gripperCommandKeys.includes(detection.gripperCol)
+      ? "command"
+      : detection.gripperKind;
 
   return {
     mode: detection.mode,
@@ -141,7 +165,9 @@ export function buildReplayData(
     actionMode: action ? detection.actionMode : "none",
     actionRotation: action ? detection.actionRotation : null,
     gripper,
-    gripperKind: gripper ? detection.gripperKind : null,
+    gripperKind: gripper ? gripperKind : null,
+    eeFrame: declarations.eeFrame,
+    eeFrameName: declarations.eeFrameName,
     startS: state.t[0],
     endS: state.t[n - 1],
     rows: n,
