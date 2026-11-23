@@ -132,9 +132,9 @@ def export(
         return out.from_dataset(
             source, target, options, Progress(progress_path, pipeline.STAGES)
         )
-    # Joint columns are opt-in for pipeline.run (its other callers, browsing
-    # views and training-pool parts, are not conversions to a dataset that is
-    # replayed); a conversion turns them on here.
+    # Joint columns are opt-in for pipeline.run (training-pool parts never
+    # carry them; browsing views turn on the joint angles alone in
+    # views.build); a conversion turns them on here.
     return pipeline.run(
         source,
         target,

@@ -71,6 +71,9 @@ def build(source: Path, target: Path, options: Options, progress_path=None) -> d
         registry.output_format("lerobot_v21"),
         progress_path,
         strict=False,
+        # The measured joint angles, when every episode has FR3 joints (the
+        # 3D replay draws the arm from them); never the gripper width.
+        joint_columns=base.export_joints,
     )
     view = {
         "schema": VIEW_SCHEMA,
@@ -81,6 +84,7 @@ def build(source: Path, target: Path, options: Options, progress_path=None) -> d
         "source_fingerprint": fingerprint(source),
         "excluded": excluded,
         "skipped": result.get("skipped", {}),
+        "joint_positions": result.get("joint_positions"),
     }
     catalog.atomic(target / "meta/levi_view.json", view)
     progress.finish()

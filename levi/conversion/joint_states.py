@@ -16,7 +16,8 @@ from that file):
   ``joint_7``, radians;
 - ``observation.gripper_width``: float32, shape [1], metres, the *measured*
   aperture. The gripper channel of ``observation.state`` / ``action`` stays
-  the open/close command;
+  the open/close command. A browsing view writes the joint angles only, and
+  only when every episode has usable FR3 joints (``settle_view``);
 - ``robot_type`` becomes ``franka_fr3`` only when the requested one is still
   the default ``generic_arm`` *and* the capture shows these are FR3 joints:
   ``metadata.json`` ``robot_joint_names`` (the teleoperation collector saves
@@ -235,6 +236,62 @@ def read(demo, pose: pd.DataFrame, grip: pd.DataFrame) -> Joints | None:
         ).all()
     )
     return Joints(angles, None if problem else width, problem, _names(demo), within)
+
+
+# Why a browsing view never carries the measured width: the annotation agents
+# read every float vector column of a view and take a dimension whose name says
+# "grip" for a gripper (levi/agent/signals.py), so the width would change what
+# they are given. The joint names are neither a gripper, a position nor a
+# rotation, so the joint angles change nothing (tests/test_view_joints.py).
+VIEW_GRIPPER_REASON = (
+    "browsing views carry the joint angles only: the measured gripper width is "
+    "left out so the annotation agents' signals stay what they were"
+)
+
+
+def settle_view(
+    items: list[tuple[str, Joints | None, str | None]],
+) -> tuple[Layout | None, dict]:
+    """A browsing view's layout and what ``meta/levi_view.json`` says about it,
+    from every planned episode as ``(source, joints, problem)`` (``problem``:
+    why the demo's joint file was refused). The joint angles are written only
+    when every episode has usable joints shown to be FR3 joints, without the
+    measured gripper width. Never raises: anything less leaves the view as it
+    was before joints existed, and the record says why."""
+    have = [source for source, joints, _ in items if joints is not None]
+    refused = [(source, why) for source, _, why in items if why]
+    if not have and not refused:
+        return None, {
+            "exported": False,
+            "reason": f"no {FILE} with joint_N_pos columns",
+        }
+    if refused:
+        source, why = refused[0]
+        return None, {"exported": False, "reason": f"{source}: {why}"}
+    lacking = [source for source, joints, _ in items if joints is None]
+    if lacking:
+        return None, {
+            "exported": False,
+            "reason": f"{FILE} is missing (or in another layout) in "
+            f"{len(lacking)} of {len(items)} episodes, first {lacking[0]}: a "
+            "view's columns are the same for every episode",
+        }
+    for source, joints, _ in items:
+        ok, why = joints.fr3_evidence()
+        if not ok:
+            return None, {
+                "exported": False,
+                "reason": f"{source}: {why}; a view carries joint angles only "
+                "when they are shown to be FR3 joints",
+            }
+    named = sum(1 for _, joints, _ in items if joints.names)
+    basis = (
+        f"{named} demo(s) with robot_joint_names fr3_joint1..7 / "
+        f"panda_joint1..7, {len(items) - named} without names and every "
+        f"angle within the FR3 limits +-{LIMIT_TOLERANCE} rad"
+    )
+    layout = Layout(False, VIEW_GRIPPER_REASON, True, basis)
+    return layout, {"exported": True, "feature": JOINT_FEATURE, "basis": basis}
 
 
 def settle(items: list[tuple[str, Joints | None]]) -> Layout | None:

@@ -136,7 +136,11 @@ def _names(options):
 
 
 def plan_episode(
-    episode: SourceEpisode, options: Options, fps: float, joint_columns: bool = False
+    episode: SourceEpisode,
+    options: Options,
+    fps: float,
+    joint_columns: bool = False,
+    tolerant: bool = False,
 ):
     demo = Path(episode.path)
     pose, grip, xyz, q, command = raw.load(demo)
@@ -162,8 +166,17 @@ def plan_episode(
     keep_all = len(positions) == len(pose)
     # Measured joint angles / gripper width, row for row with the pose file
     # and kept at exactly the retained positions; absent -> None. A source
-    # that is there but unusable raises (the episode fails its preflight).
-    measured = joint_states.read(demo, pose, grip) if joint_columns else None
+    # that is there but unusable raises (the episode fails its preflight),
+    # except in a browsing view (``tolerant``): it keeps the episode, records
+    # why and is written without joint columns (joint_states.settle_view).
+    measured, joint_problem = None, None
+    if joint_columns:
+        try:
+            measured = joint_states.read(demo, pose, grip)
+        except (OSError, ValueError) as exc:  # CaptureError is a ValueError
+            if not tolerant:
+                raise
+            joint_problem = str(exc)
     return {
         "episode": episode,
         "rows": len(pose),
@@ -173,6 +186,7 @@ def plan_episode(
         "state": state,
         "action": action,
         "joints": None if measured is None else measured.select(positions),
+        "joint_problem": joint_problem,
         # The end-effector frame and safety limits metadata.json declares, for
         # meta/levi_replay.json (replay_meta.py).
         "replay": replay_meta.read_demo(demo),
@@ -203,10 +217,14 @@ def run(
     planned are skipped and quality findings (stale state, frozen camera,
     duplicate first frames) are recorded instead of failing the run.
 
-    ``joint_columns`` (set by ``registry.export``, off for views and
-    training-pool parts): also write the capture's measured joint angles and
-    gripper width, see ``joint_states``. Without joint sources in the capture
-    the output is identical to a run without it."""
+    ``joint_columns`` (set by ``registry.export`` and by ``views.build``, off
+    for training-pool parts): also write the capture's measured joint angles
+    and gripper width, see ``joint_states``. Without joint sources in the
+    capture the output is identical to a run without it. In a browsing view
+    (``strict=False``) only the joint angles are written, only when every
+    episode has usable FR3 joints, and a joint file never fails or skips an
+    episode (``joint_states.settle_view``); the result's ``joint_positions``
+    says what was decided."""
     settings = output_format.target_options(options.target_options)
     progress = Progress(progress_path, STAGES)
     workers = options.workers or auto_workers()
@@ -238,7 +256,9 @@ def run(
     plans, errors, skipped = [], {}, {}
     for episode in episodes:
         try:
-            planned = plan_episode(episode, options, fps, joint_columns)
+            planned = plan_episode(
+                episode, options, fps, joint_columns, tolerant=not strict
+            )
             plans.append(planned)
             if planned["errors"]:
                 errors[episode.source_id] = planned["errors"]
@@ -257,8 +277,19 @@ def run(
     if not plans:
         raise ValueError("No episode could be planned: " + json.dumps(skipped))
 
-    layout = joint_states.settle([(p["episode"].source_id, p["joints"]) for p in plans])
-    if layout and layout.gripper_problem:
+    view_joints = None
+    if strict:
+        layout = joint_states.settle(
+            [(p["episode"].source_id, p["joints"]) for p in plans]
+        )
+    elif joint_columns:
+        layout, view_joints = joint_states.settle_view(
+            [(p["episode"].source_id, p["joints"], p["joint_problem"]) for p in plans]
+        )
+    else:
+        layout = None
+        view_joints = {"exported": False, "reason": "export_joints is false"}
+    if strict and layout and layout.gripper_problem:
         note = f"Measured gripper width not exported: {layout.gripper_problem}"
         progress.warn(note)
         print(note, flush=True)
@@ -300,6 +331,7 @@ def run(
         **({"fps_note": fps_note} if fps_note else {}),
         **({"skipped": skipped} if skipped else {}),
         **({"quality_findings": errors} if errors else {}),
+        **({"joint_positions": view_joints} if view_joints else {}),
     }
 
 

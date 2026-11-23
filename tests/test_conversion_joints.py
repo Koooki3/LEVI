@@ -674,7 +674,7 @@ def test_the_pool_and_job_records_do_not_mention_joint_export(tmp_path, monkeypa
     assert off["options"]["export_joints"] is False
 
 
-def test_recap_and_browsing_views_never_carry_joint_columns(tmp_path):
+def test_recap_never_carries_joint_columns_and_a_view_only_the_angles(tmp_path):
     capture = build_capture(tmp_path / "capture")
     recap = Path(
         execute(
@@ -687,12 +687,17 @@ def test_recap_and_browsing_views_never_carry_joint_columns(tmp_path):
         )["dataset_path"]
     )
     view = Path(execute("view", capture, tmp_path / "view", options())["dataset_path"])
-    for dataset in (recap, view):
-        info = read_json(dataset / "meta/info.json")
-        assert info["robot_type"] == "generic_arm"
-        assert not [k for k in info["features"] if "joint" in k or "gripper_width" in k]
-        assert "joint_positions" not in read_json(dataset / "meta/levi_conversion.json")
-        assert "observation.joint_positions" not in episode_frame(dataset).columns
+    info = read_json(recap / "meta/info.json")
+    assert info["robot_type"] == "generic_arm"
+    assert not [k for k in info["features"] if "joint" in k or "gripper_width" in k]
+    assert "joint_positions" not in read_json(recap / "meta/levi_conversion.json")
+    assert "observation.joint_positions" not in episode_frame(recap).columns
+    # A browsing view: the joint angles (FR3 by the limits: no names were
+    # recorded), never the measured width (tests/test_view_joints.py).
+    info = read_json(view / "meta/info.json")
+    assert info["robot_type"] == "franka_fr3"
+    assert JOINT_FEATURE in info["features"] and GRIPPER_FEATURE not in info["features"]
+    assert GRIPPER_FEATURE not in episode_frame(view).columns
 
 
 # --- refusals: nothing is filled, interpolated or zeroed -----------------------------

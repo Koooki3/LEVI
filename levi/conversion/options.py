@@ -44,8 +44,10 @@ class Options(BaseModel):
     # gripper width as observation.joint_positions / observation.gripper_width
     # when it has them, and name the robot "franka_fr3" if robot_type is still
     # the default (see joint_states.py). False converts exactly as before.
-    # Honoured by `convert pipeline` into lerobot_v21; RECAP exports, browsing
-    # views and training-pool parts never carry the columns.
+    # Honoured by `convert pipeline` into lerobot_v21, and by browsing views
+    # (the joint angles only, and only when every demo has FR3 joints; see
+    # joint_states.settle_view); RECAP exports and training-pool parts never
+    # carry the columns.
     export_joints: bool = True
     cameras: dict[str, str] = Field(
         default_factory=lambda: {
