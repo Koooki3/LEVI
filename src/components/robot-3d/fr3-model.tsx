@@ -219,11 +219,26 @@ export const Fr3Robot = forwardRef<Fr3RobotHandle, Fr3RobotProps>(
   },
 );
 
-const VIEW_POSITIONS = {
+/** Where each view preset puts the camera, in `fr3_link0` metres; it looks at FR3_ORBIT_TARGET. */
+export const FR3_VIEW_POSITIONS = {
   perspective: [1.35, 1.35, 1.05],
   front: [1.6, 0, 0.55],
   top: [0.35, 0, 1.8],
-} as const;
+} as const satisfies Record<Fr3View, readonly [number, number, number]>;
+
+/**
+ * The orbit controls R3F holds (`<OrbitControls makeDefault>`), or null.
+ * Checked by shape rather than `instanceof`: a test runner can load a second
+ * copy of three-stdlib (bun does), and the class check then fails silently.
+ */
+export function orbitControlsOf(controls: unknown): OrbitControlsImpl | null {
+  if (!controls || typeof controls !== "object") return null;
+  const orbit = controls as Partial<OrbitControlsImpl>;
+  return typeof orbit.target?.set === "function" &&
+    typeof orbit.update === "function"
+    ? (orbit as OrbitControlsImpl)
+    : null;
+}
 
 export function Fr3CameraView({
   view,
@@ -235,12 +250,13 @@ export function Fr3CameraView({
   const { camera, controls, invalidate } = useThree();
   useEffect(() => {
     camera.up.set(0, 0, 1);
-    const [x, y, z] = VIEW_POSITIONS[view];
+    const [x, y, z] = FR3_VIEW_POSITIONS[view];
     camera.position.set(x, y, z);
     const [tx, ty, tz] = FR3_ORBIT_TARGET;
-    if (controls instanceof OrbitControlsImpl) {
-      controls.target.set(tx, ty, tz);
-      controls.update();
+    const orbit = orbitControlsOf(controls);
+    if (orbit) {
+      orbit.target.set(tx, ty, tz);
+      orbit.update();
     }
     camera.lookAt(tx, ty, tz);
     invalidate();

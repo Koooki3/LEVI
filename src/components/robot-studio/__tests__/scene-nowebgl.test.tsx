@@ -55,7 +55,7 @@ const props = (calls: boolean[]): SceneProps => ({
   mode: "view",
   space: "world",
   view: "perspective",
-  viewRevision: 0,
+  fitRevision: 0,
   cancelRevision: 0,
   waypoints: [],
   onTarget: () => {},

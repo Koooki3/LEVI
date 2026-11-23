@@ -26,7 +26,14 @@ import {
 import * as THREE from "three";
 import { _roots } from "@react-three/fiber";
 import * as realGuardModule from "@/components/robot-3d/webgl-guard";
-import { FR3_INITIAL_JOINTS } from "@/lib/robot-studio/fr3-kinematics";
+import {
+  FR3_ORBIT_TARGET,
+  FR3_VIEW_POSITIONS,
+} from "@/components/robot-3d/fr3-model";
+import {
+  FR3_INITIAL_JOINTS,
+  forwardPose,
+} from "@/lib/robot-studio/fr3-kinematics";
 import {
   ROBOTIQ_MODEL_URL,
   ROBOTIQ_STROKE_M,
@@ -109,6 +116,16 @@ mock.module("../telemetry-panel", () => ({
   },
 }));
 mock.module("../manual-controls", () => ({ default: () => null }));
+type WorkspaceProps = ComponentProps<
+  typeof import("../workspace-panel").default
+>;
+let workspace: WorkspaceProps;
+mock.module("../workspace-panel", () => ({
+  default: (props: WorkspaceProps) => {
+    workspace = props;
+    return null;
+  },
+}));
 mock.module("../gripper-controls", () => ({ default: () => null }));
 // next/dynamic would load the scene lazily; here it is the real scene at once.
 const { default: RealScene } = await import("../scene");
@@ -378,5 +395,101 @@ describe("Robot studio orbit camera and reduced motion (real scene, real Canvas)
     } finally {
       restore();
     }
+  });
+});
+
+describe("Robot studio Fit view (real scene, real Canvas)", () => {
+  const fitButton = (host: HTMLElement) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent === "Fit view",
+    )!;
+  /** Inside the camera's view: projects within the frustum. */
+  const inView = (host: HTMLElement, point: readonly number[]) => {
+    const { camera } = stateOf(host);
+    camera.updateMatrixWorld();
+    const p = new THREE.Vector3(...point).project(camera);
+    return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z > -1 && p.z < 1;
+  };
+  const orbitTarget = (host: HTMLElement) =>
+    (
+      stateOf(host).controls as unknown as { target: THREE.Vector3 }
+    ).target.toArray();
+  const unit = (from: readonly number[], to: readonly number[]) =>
+    new THREE.Vector3(...from).sub(new THREE.Vector3(...to)).normalize();
+
+  test("frames the whole workspace box from the chosen camera's direction", async () => {
+    webgl = true;
+    const { host } = await render(<RobotStudio />);
+    await settle();
+    const box = {
+      min: [-0.9, -0.9, 0] as [number, number, number],
+      max: [0.9, 0.9, 1.4] as [number, number, number],
+    };
+    await act(async () => workspace.onChange(box));
+    await settle();
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [
+      i & 1 ? box.max[0] : box.min[0],
+      i & 2 ? box.max[1] : box.min[1],
+      i & 4 ? box.max[2] : box.min[2],
+    ]);
+    // The preset alone leaves part of this box out of view.
+    expect(corners.every((c) => inView(host, c))).toBe(false);
+    await click(fitButton(host));
+    await settle();
+    expect(corners.every((c) => inView(host, c))).toBe(true);
+    // Nothing else is drawn before the first measured pose: the box's centre.
+    orbitTarget(host).forEach((v, i) =>
+      expect(v).toBeCloseTo((box.min[i] + box.max[i]) / 2, 9),
+    );
+    const { camera } = stateOf(host);
+    expect(
+      unit(camera.position.toArray(), orbitTarget(host)).distanceTo(
+        unit(FR3_VIEW_POSITIONS.perspective, FR3_ORBIT_TARGET),
+      ),
+    ).toBeLessThan(1e-9);
+  });
+
+  test("with the arm shown it frames the arm and the gripper", async () => {
+    webgl = true;
+    const { host } = await render(<RobotStudio />);
+    await settle();
+    const sample = measured(2.5);
+    await act(async () => telemetry.onMeasurement(sample));
+    await settle();
+    const flange = forwardPose(sample.joints_rad).position;
+    await click(fitButton(host));
+    await settle();
+    // The arm's model sits at the base, the gripper at the flange.
+    expect(inView(host, [0, 0, 0])).toBe(true);
+    expect(inView(host, flange)).toBe(true);
+    expect(
+      new THREE.Vector3(...orbitTarget(host)).distanceTo(
+        new THREE.Vector3(...FR3_ORBIT_TARGET),
+      ),
+    ).toBeGreaterThan(0.01);
+  });
+
+  test("choosing a camera still applies its preset", async () => {
+    webgl = true;
+    const { host } = await render(<RobotStudio />);
+    await settle();
+    await act(async () =>
+      workspace.onChange({ min: [-0.9, -0.9, 0], max: [0.9, 0.9, 1.4] }),
+    );
+    await click(fitButton(host));
+    await settle();
+    const select = host.querySelector<HTMLSelectElement>(
+      'select[aria-label="Camera"]',
+    )!;
+    select.value = "top";
+    await fire(select, new Event("change", { bubbles: true }));
+    await settle();
+    const { camera } = stateOf(host);
+    camera.position
+      .toArray()
+      .forEach((v, i) => expect(v).toBeCloseTo(FR3_VIEW_POSITIONS.top[i], 9));
+    orbitTarget(host).forEach((v, i) =>
+      expect(v).toBeCloseTo(FR3_ORBIT_TARGET[i], 9),
+    );
   });
 });

@@ -18,7 +18,7 @@ import {
   Rotate3D,
   RotateCcw,
 } from "lucide-react";
-import { Badge, Button, Select } from "@/components/ds";
+import { Badge, Button, SegmentedControl, Select } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import {
   FR3_INITIAL_JOINTS,
@@ -86,6 +86,7 @@ class SceneBoundary extends Component<
 export default function RobotStudio() {
   const { t } = useLocale();
   const orientationHintId = useId();
+  const followHintId = useId();
   const [openingRatio, setOpeningRatio] = useState(1);
   const [previewGripperMeasured, setPreviewGripperMeasured] = useState(false);
   const [previewOpeningEdited, setPreviewOpeningEdited] = useState(false);
@@ -118,7 +119,7 @@ export default function RobotStudio() {
   const [view, setView] = useState<"perspective" | "front" | "top">(
     "perspective",
   );
-  const [viewRevision, setViewRevision] = useState(0);
+  const [fitRevision, setFitRevision] = useState(0);
   const [cancelRevision, setCancelRevision] = useState(0);
   const [model, setModel] = useState<"loading" | "ready" | "failed">("loading");
   const [sceneKey, setSceneKey] = useState(0);
@@ -488,40 +489,30 @@ export default function RobotStudio() {
                 {t("robotStudio.controls.edit")}
               </Button>
             </div>
-            <div
-              className="rs-modes"
-              role="group"
-              aria-label={t("robotStudio.mode")}
-            >
-              <Button
-                size="sm"
-                variant={activeMode === "view" ? "primary" : "ghost"}
-                aria-pressed={activeMode === "view"}
-                onClick={() => setMode("view")}
-              >
-                {t("robotStudio.view")}
-              </Button>
-              <Button
-                size="sm"
-                icon={Move3D}
-                disabled={!editable}
-                variant={activeMode === "translate" ? "primary" : "ghost"}
-                aria-pressed={activeMode === "translate"}
-                onClick={() => setMode("translate")}
-              >
-                {t("robotStudio.translate")}
-              </Button>
-              <Button
-                size="sm"
-                icon={Rotate3D}
-                disabled={!editable}
-                variant={activeMode === "rotate" ? "primary" : "ghost"}
-                aria-pressed={activeMode === "rotate"}
-                onClick={() => setMode("rotate")}
-              >
-                {t("robotStudio.rotate")}
-              </Button>
-            </div>
+            {/* One tab stop, arrows choose; Translate and Rotate are off
+                while following, and the follow hint below says why. */}
+            <SegmentedControl
+              size="sm"
+              label={t("robotStudio.mode")}
+              value={activeMode}
+              onChange={(value) => setMode(value as StudioMode)}
+              describedBy={following ? followHintId : undefined}
+              options={[
+                { value: "view", label: t("robotStudio.view") },
+                {
+                  value: "translate",
+                  label: t("robotStudio.translate"),
+                  icon: Move3D,
+                  disabled: !editable,
+                },
+                {
+                  value: "rotate",
+                  label: t("robotStudio.rotate"),
+                  icon: Rotate3D,
+                  disabled: !editable,
+                },
+              ]}
+            />
             <label className="rs-inline-field">
               <span>{t("robotStudio.axes")}</span>
               <Select
@@ -536,7 +527,9 @@ export default function RobotStudio() {
           </div>
           {following && (
             <div className="rs-control-hint" role="status">
-              <span>{t("robotStudio.controls.followHint")}</span>
+              <span id={followHintId}>
+                {t("robotStudio.controls.followHint")}
+              </span>
               {solve.kind === "outside" && (
                 <Button
                   size="sm"
@@ -584,7 +577,7 @@ export default function RobotStudio() {
                 mode={activeMode}
                 space={space}
                 view={view}
-                viewRevision={viewRevision}
+                fitRevision={fitRevision}
                 cancelRevision={cancelRevision}
                 waypoints={waypoints}
                 onTarget={onTarget}
@@ -653,7 +646,7 @@ export default function RobotStudio() {
               size="sm"
               variant="ghost"
               icon={Expand}
-              onClick={() => setViewRevision((v) => v + 1)}
+              onClick={() => setFitRevision((v) => v + 1)}
             >
               {t("robotStudio.fit")}
             </Button>

@@ -1,4 +1,4 @@
-import { click, render, setupDom } from "@/components/ds/__tests__/dom";
+import { click, press, render, setupDom } from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import { act, useEffect, type ComponentProps } from "react";
 import { describe, expect, mock, test } from "bun:test";
@@ -574,4 +574,50 @@ test("unknown measured gripper stays hidden when entering target edit", async ()
     host.querySelector('[data-testid="tool-mount-status"]')?.textContent,
   ).toContain("unverified draft");
   expect(scene.toolVisible).toBe(false);
+});
+
+describe("viewport toolbar", () => {
+  test("the interaction mode is a segmented control: one tab stop, arrows choose, and Translate and Rotate say why they are off", async () => {
+    const { host } = await render(<RobotStudio />);
+    const group = host.querySelector(
+      '[role="radiogroup"][aria-label="Interaction mode"]',
+    )!;
+    const radios = () =>
+      Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+    expect(radios().map((r) => r.textContent)).toEqual([
+      "View",
+      "Translate",
+      "Rotate",
+    ]);
+    expect(radios().map((r) => r.getAttribute("aria-checked"))).toEqual([
+      "true",
+      "false",
+      "false",
+    ]);
+    expect(radios().map((r) => r.disabled)).toEqual([false, true, true]);
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    const reason = document.getElementById(
+      group.getAttribute("aria-describedby") ?? "",
+    );
+    expect(reason?.textContent).toContain("Choose Edit target");
+    await act(async () => telemetry.onMeasurement(measured(0.25)));
+    await click(button(host, "Edit target"));
+    expect(scene.mode).toBe("translate");
+    expect(group.getAttribute("aria-describedby")).toBeNull();
+    await press(radios()[1], "ArrowRight");
+    expect(scene.mode).toBe("rotate");
+    await press(radios()[2], "ArrowRight");
+    expect(scene.mode).toBe("view");
+    // One primary button per screen: none in the toolbar.
+    expect(host.querySelector(".rs-toolbar .ds-btn--primary")).toBeNull();
+  });
+
+  test("Fit view asks the scene to frame what is drawn, each press once", async () => {
+    const { host } = await render(<RobotStudio />);
+    const before = scene.fitRevision;
+    await click(button(host, "Fit view"));
+    expect(scene.fitRevision).toBe(before + 1);
+    await click(button(host, "Fit view"));
+    expect(scene.fitRevision).toBe(before + 2);
+  });
 });

@@ -1,5 +1,12 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -11,9 +18,12 @@ import { FR3_INITIAL_JOINTS } from "@/lib/robot-studio/fr3-kinematics";
 import {
   FR3_CANVAS_PROPS,
   FR3_GL_PARAMETERS,
+  FR3_ORBIT_TARGET,
   Fr3Backdrop,
   Fr3CameraView,
   Fr3Robot,
+  orbitControlsOf,
+  type Fr3View,
 } from "@/components/robot-3d/fr3-model";
 import {
   createGuardedRenderer,
@@ -23,6 +33,12 @@ import type { PreviewPose, Waypoint } from "./preview-state";
 import ToolModel, { tintMeasured } from "./tool-model";
 import type { ToolDraft } from "./tool-draft";
 import type { WorkspaceBox } from "./workspace-draft";
+import {
+  ORBIT_MAX_DISTANCE,
+  ORBIT_MIN_DISTANCE,
+  fitCamera,
+  visibleMeshBounds,
+} from "./fit-view";
 const IGNORE_LOAD = () => {};
 
 export type StudioMode = "view" | "translate" | "rotate";
@@ -38,8 +54,9 @@ type Props = {
   target: PreviewPose;
   mode: StudioMode;
   space: "world" | "local";
-  view: "perspective" | "front" | "top";
-  viewRevision: number;
+  view: Fr3View;
+  /** Bump to frame what is drawn ("Fit view"); `view` alone applies its preset. */
+  fitRevision: number;
   cancelRevision: number;
   waypoints: Waypoint[];
   onTarget: (pose: PreviewPose) => void;
@@ -68,8 +85,45 @@ function Robot({
   );
 }
 
+/**
+ * "Fit view": each press frames what is drawn under `content` (the arm, the
+ * gripper, the measured overlay, the workspace box and saved poses) from the
+ * chosen preset's direction. With nothing drawn yet it applies the preset.
+ */
+function FitView({
+  revision,
+  view,
+  content,
+}: {
+  revision: number;
+  view: Fr3View;
+  content: RefObject<THREE.Group | null>;
+}) {
+  const { camera, controls, invalidate } = useThree();
+  const applied = useRef(revision);
+  useEffect(() => {
+    if (revision === applied.current) return;
+    applied.current = revision;
+    const root = content.current;
+    const lens = camera as THREE.PerspectiveCamera;
+    if (!root || !lens.isPerspectiveCamera) return;
+    const fit = fitCamera(visibleMeshBounds(root), view, lens.fov, lens.aspect);
+    camera.up.set(0, 0, 1);
+    camera.position.set(...fit.position);
+    const orbit = orbitControlsOf(controls);
+    if (orbit) {
+      orbit.target.set(...fit.target);
+      orbit.update();
+    }
+    camera.lookAt(...fit.target);
+    invalidate();
+  }, [revision, view, camera, controls, invalidate, content]);
+  return null;
+}
+
 function SceneContents(props: Props) {
   const { onLoad } = props;
+  const content = useRef<THREE.Group>(null);
   // drei's OrbitControls keeps turning after a drag (damping) unless told not to.
   const reducedMotion = usePrefersReducedMotion();
   const [dragging, setDragging] = useState(false);
@@ -138,69 +192,72 @@ function SceneContents(props: Props) {
   return (
     <>
       <Fr3Backdrop />
-      <group visible={props.poseVisible}>
-        <Robot joints={props.joints} onLoad={armLoaded} />
-        <group visible={props.toolVisible}>
-          <ToolModel
-            joints={props.joints}
-            openingRatio={props.openingRatio}
-            draft={props.toolDraft}
-            onLoad={toolLoaded}
-          />
-        </group>
-      </group>
-      {/* The measured overlay (edit mode), once mounted, is only shown or
-          hidden: mounted on demand, every follow-to-edit switch and every
-          flicker of the gripper feedback fetched and parsed the arm and the
-          gripper again. While hidden it holds the illustrative pose. */}
-      {overlayMounted && (
-        <group visible={props.measuredJoints !== null}>
-          <Robot
-            joints={props.measuredJoints ?? FR3_INITIAL_JOINTS}
-            onLoad={IGNORE_LOAD}
-            measured
-          />
-          <group visible={props.measuredOpeningRatio !== null}>
+      {/* What "Fit view" frames; the target handle and the floor stay out. */}
+      <group ref={content}>
+        <group visible={props.poseVisible}>
+          <Robot joints={props.joints} onLoad={armLoaded} />
+          <group visible={props.toolVisible}>
             <ToolModel
-              joints={props.measuredJoints ?? FR3_INITIAL_JOINTS}
-              openingRatio={props.measuredOpeningRatio ?? 1}
+              joints={props.joints}
+              openingRatio={props.openingRatio}
               draft={props.toolDraft}
-              onLoad={IGNORE_LOAD}
-              measured
+              onLoad={toolLoaded}
             />
           </group>
         </group>
-      )}
-      {props.workspaceBox && (
-        <mesh
-          position={
-            props.workspaceBox.min.map(
-              (v, i) => (v + props.workspaceBox!.max[i]) / 2,
-            ) as [number, number, number]
-          }
-        >
-          <boxGeometry
-            args={
-              props.workspaceBox.max.map(
-                (v, i) => v - props.workspaceBox!.min[i],
+        {/* The measured overlay (edit mode), once mounted, is only shown or
+            hidden: mounted on demand, every follow-to-edit switch and every
+            flicker of the gripper feedback fetched and parsed the arm and the
+            gripper again. While hidden it holds the illustrative pose. */}
+        {overlayMounted && (
+          <group visible={props.measuredJoints !== null}>
+            <Robot
+              joints={props.measuredJoints ?? FR3_INITIAL_JOINTS}
+              onLoad={IGNORE_LOAD}
+              measured
+            />
+            <group visible={props.measuredOpeningRatio !== null}>
+              <ToolModel
+                joints={props.measuredJoints ?? FR3_INITIAL_JOINTS}
+                openingRatio={props.measuredOpeningRatio ?? 1}
+                draft={props.toolDraft}
+                onLoad={IGNORE_LOAD}
+                measured
+              />
+            </group>
+          </group>
+        )}
+        {props.workspaceBox && (
+          <mesh
+            position={
+              props.workspaceBox.min.map(
+                (v, i) => (v + props.workspaceBox!.max[i]) / 2,
               ) as [number, number, number]
             }
-          />
-          <meshBasicMaterial
-            color={mediaColor(3)}
-            wireframe
-            transparent
-            opacity={0.5}
-            depthWrite={false}
-          />
-        </mesh>
-      )}
-      {props.waypoints.map((point, index) => (
-        <mesh key={index} position={point.pose.position}>
-          <sphereGeometry args={[0.008, 12, 8]} />
-          <meshBasicMaterial color={mediaColor(2)} />
-        </mesh>
-      ))}
+          >
+            <boxGeometry
+              args={
+                props.workspaceBox.max.map(
+                  (v, i) => v - props.workspaceBox!.min[i],
+                ) as [number, number, number]
+              }
+            />
+            <meshBasicMaterial
+              color={mediaColor(3)}
+              wireframe
+              transparent
+              opacity={0.5}
+              depthWrite={false}
+            />
+          </mesh>
+        )}
+        {props.waypoints.map((point, index) => (
+          <mesh key={index} position={point.pose.position}>
+            <sphereGeometry args={[0.008, 12, 8]} />
+            <meshBasicMaterial color={mediaColor(2)} />
+          </mesh>
+        ))}
+      </group>
       <primitive object={targetObject} visible={props.poseVisible}>
         <axesHelper args={[0.11]} />
         <mesh>
@@ -212,11 +269,16 @@ function SceneContents(props: Props) {
         makeDefault
         enabled={!dragging}
         enableDamping={!reducedMotion}
-        minDistance={0.35}
-        maxDistance={4}
-        target={[0.25, 0, 0.4]}
+        minDistance={ORBIT_MIN_DISTANCE}
+        maxDistance={ORBIT_MAX_DISTANCE}
+        target={FR3_ORBIT_TARGET}
       />
-      <Fr3CameraView view={props.view} revision={props.viewRevision} />
+      <Fr3CameraView view={props.view} revision={0} />
+      <FitView
+        revision={props.fitRevision}
+        view={props.view}
+        content={content}
+      />
     </>
   );
 }
