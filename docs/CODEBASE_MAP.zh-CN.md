@@ -110,7 +110,7 @@ https://huggingface.co/datasets/{org}/{dataset}/resolve/main/{path}
 - 复位前的重新抓取在 `levi/automatic/`。由 `orchestrator.py` 选择正向松爪的位置，`auto_grasp.py` 核对是否对准，`fr3_assist.py` 将目标传给 `fr3_bridge.py` 做发送检查，`grasp_assist.py` 根据抬升时的实测数据验证持物。见[自动化流程](AUTOMATIC_PIPELINE.zh-CN.md)。
 - `levi/conversion/`：模块化转换。`registry.py` 列出输入格式（`inputs/`：`robot_capture`、`image_sequence`、`lerobot`）和导出目标（`outputs/`：`lerobot_v21`、`recap_value`）；`pipeline.py` 是单遍转换器（父进程按 CSV 做计划，spawn 进程池对每个相机各做一次解码加一次编码，`retime` 模式下则是无损重封装），`report.py` 是工作台渲染的检查/兼容性模型。`raw.py`/`media.py`/`dataset.py` 是经过测试的基础件。时间戳永远是 `frame_index / fps`。见 docs/CONVERSION.md 和 docs/RECAP.md。
 - `levi/annotations/sidecar.py`：物体标注。parquet 把掩码扁平存储（`rle_size`/`rle_counts`）；`read_annotations`/`read_episode` 返回 `ObjectAnnotation` 和查看器都期望的 `mask_rle` 形状。不要在调用处转换：这种重复曾经让叠加层没有掩码。
-- `levi/views.py`：原始采集的浏览视图；`levi/annotations/carryover.py` 按 `source_demo` 把标注带进转换结果；`levi/annotations/outcomes.py` 存人工的成功/失败标签。
+- `levi/views.py`：原始采集的浏览视图（每个片段都有实测的 FR3 关节角时带上关节角，从不带夹爪开度：`joint_states.settle_view`）；`levi/conversion/replay_meta.py` 为三维回放写 `meta/levi_replay.json`（声明的末端坐标系、按片段的安全限位块、夹爪含义；[三维回放](REPLAY_3D.zh-CN.md)）；`levi/annotations/carryover.py` 按 `source_demo` 把标注带进转换结果；`levi/annotations/outcomes.py` 存人工的成功/失败标签。
 - 命名（`levi/naming.py`）：按数据集的产物用目录名，按运行的产物用时间戳，绝不用哈希。`uv run levi migrate` 升级旧工作区。见 `docs/WORKSPACE.md`。
 - `levi/sync.py`：后台工作区同步（发现、刷新、重建原始视图、丢弃已移除的数据集）；`levi/revision.py` 是只看 stat 的数据集修订号，标注后端和查看器共用。目录（catalog）写入一律经 `catalog.locked()`（跨进程）。
 - `levi/jobs.py`：白名单内的工作进程、不可变的计划、超时与恢复。
