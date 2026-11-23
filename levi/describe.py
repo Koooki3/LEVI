@@ -20,6 +20,12 @@ def _read(path: Path) -> dict:
         return {}
 
 
+def _view_outdated(view: dict) -> str | None:
+    from .views import outdated
+
+    return outdated(view)
+
+
 def describe(entry: dict) -> dict[str, Any]:
     raw = entry.get("kind") == "raw"
     root = Path(entry.get("view") or entry["path"]) if raw else Path(entry["path"])
@@ -41,6 +47,9 @@ def describe(entry: dict) -> dict[str, Any]:
             variant=view.get("variant"),
             view_status=entry.get("view_status"),
             view_fps=view.get("view_fps"),
+            view_version=view.get("view_version", 1 if view else None),
+            # An older view is reported, never rebuilt by itself (views.py).
+            view_outdated=_view_outdated(view),
             excluded=len(view.get("excluded") or {}),
             source_time_error_max_seconds=view.get("source_time_error_max_seconds"),
             capabilities={

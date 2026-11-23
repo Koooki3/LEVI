@@ -228,3 +228,62 @@ def test_catalog_describes_format_origin_and_capabilities(client, dataset, tmp_p
     assert recap["origin"] == "levi_recap" and recap["timing"] == "retime"
     assert recap["recap"]["outcomes"] == {"success": 1, "failure": 1}
     assert recap["input_format"] == "robot_capture"
+
+
+def test_view_version_is_recorded_and_an_older_view_is_only_reported():
+    from levi import views
+
+    assert views.outdated({"input_format": "robot_capture", "view_version": 2}) is None
+    # A view LEVI built before the version existed is version 1.
+    reason = views.outdated({"input_format": "robot_capture"})
+    assert reason and "view version 1" in reason and "levi_replay.json" in reason
+    assert views.outdated({"input_format": "robot_capture", "view_version": True})
+    # DROID views have their own builder and no such version.
+    assert views.outdated({"input_format": "droid_raw"}) is None
+    assert views.outdated({}) is None
+
+
+def test_an_older_view_is_reused_and_reported_and_rebuilt_only_on_request(
+    client, tmp_path
+):
+    from levi import views
+
+    root = capture_fixture(tmp_path / "screws")
+    entry = register_raw(client, root)
+    view = Path(entry["view"])
+    meta_path = view / "meta/levi_view.json"
+    meta = json.loads(meta_path.read_text())
+    assert meta["view_version"] == views.VIEW_VERSION
+    url = f"/api/levi/catalog/{entry['name']}"
+    described = client.get(url).json()["format"]
+    assert described["view_version"] == views.VIEW_VERSION
+    assert described["view_outdated"] is None
+
+    # A view as an older LEVI wrote it: no view_version.
+    del meta["view_version"]
+    meta_path.write_text(json.dumps(meta))
+    again = client.post("/api/levi/catalog", json={"path": str(root)}).json()
+    assert again["view_job"] == entry["view_job"]  # reused: nothing is rebuilt
+    assert again["view_status"] == "ready"
+    assert "older LEVI" in again["view_outdated"]
+    described = client.get(url).json()["format"]
+    assert described["view_version"] == 1 and "older LEVI" in described["view_outdated"]
+    assert "view_outdated" not in catalog.datasets()[entry["name"]]  # reported only
+
+    # Rebuilt when asked: a new job, the same dataset name, the current version.
+    rebuilt = client.post(
+        "/api/levi/catalog", json={"path": str(root), "rebuild_view": True}
+    ).json()
+    assert rebuilt["view_status"] == "building"
+    assert rebuilt["view_job"] != entry["view_job"]
+    job = wait(client, rebuilt["view_job"])
+    assert job["status"] == "succeeded", job
+    after = catalog.datasets()[entry["name"]]
+    assert after["view_status"] == "ready" and Path(after["view"]).name == entry["name"]
+    assert (
+        json.loads((Path(after["view"]) / "meta/levi_view.json").read_text())[
+            "view_version"
+        ]
+        == views.VIEW_VERSION
+    )
+    assert client.get(url).json()["format"]["view_outdated"] is None

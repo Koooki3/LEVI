@@ -28,10 +28,32 @@ from .conversion.options import Options
 from .conversion.progress import Progress
 
 VIEW_SCHEMA = "levi.view.v1"
+# What a robot-capture view built by this LEVI holds, recorded in
+# ``levi_view.json`` as ``view_version`` (a view without it is version 1):
+# 2 adds the measured FR3 joint angles and ``meta/levi_replay.json``. An
+# older view is kept as it is and only reported (``outdated``): rebuilding a
+# person's view is their call (``request(..., rebuild=True)``, the catalog
+# route's ``rebuild_view``).
+VIEW_VERSION = 2
 
 
 def is_view(root: Path) -> bool:
     return (Path(root) / "meta/levi_view.json").is_file()
+
+
+def outdated(meta: dict) -> str | None:
+    """Why a view (its ``levi_view.json``) lacks what this LEVI would build
+    from the same capture, or None. Only robot-capture views have versions."""
+    if not isinstance(meta, dict) or meta.get("input_format") != "robot_capture":
+        return None
+    built = meta.get("view_version", 1)
+    if isinstance(built, int) and not isinstance(built, bool) and built >= VIEW_VERSION:
+        return None
+    return (
+        f"built by an older LEVI (view version {built}; this one builds "
+        f"{VIEW_VERSION}): it has no measured joint angles and no "
+        "meta/levi_replay.json. Rebuild the view to add them"
+    )
 
 
 def view_fps(rates: list[float], options: Options) -> float:
@@ -77,6 +99,7 @@ def build(source: Path, target: Path, options: Options, progress_path=None) -> d
     )
     view = {
         "schema": VIEW_SCHEMA,
+        "view_version": VIEW_VERSION,
         "source_root": str(source),
         "input_format": fmt.id,
         "variant": report.variant,
@@ -91,9 +114,11 @@ def build(source: Path, target: Path, options: Options, progress_path=None) -> d
     return {**result, "view": view}
 
 
-def request(root: Path, options: dict | None = None) -> dict:
+def request(root: Path, options: dict | None = None, rebuild: bool = False) -> dict:
     """Register a raw capture: returns its catalog entry, starting a view
-    build job when the view is missing or the capture changed since."""
+    build job when the view is missing or the capture changed since, or when
+    ``rebuild`` asks for one. An existing view built by an older LEVI is
+    reused as it is; the returned entry says so (``view_outdated``)."""
     root = catalog.inside(root)
     fmt = registry.detect(root)
     if fmt is None or not fmt.viewable:
@@ -106,10 +131,11 @@ def request(root: Path, options: dict | None = None) -> dict:
     with catalog.locked():
         existing = catalog.name_for_path(root)
         entry = catalog.datasets().get(existing) if existing else None
-        if entry and entry.get("view") and is_view(Path(entry["view"])):
+        if not rebuild and entry and entry.get("view") and is_view(Path(entry["view"])):
             meta = json.loads((Path(entry["view"]) / "meta/levi_view.json").read_text())
             if meta.get("source_fingerprint") == fingerprint(root):
-                return entry
+                stale = outdated(meta)
+                return {**entry, "view_outdated": stale} if stale else entry
         if entry and entry.get("view_status") == "building" and entry.get("view_job"):
             job = catalog.read(jobs.STATE / "jobs" / f"{entry['view_job']}.json", {})
             if job.get("status") in ("planned", "queued", "running"):

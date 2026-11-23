@@ -326,6 +326,9 @@ async def agent_validation_error(request, exc):
 
 class Register(BaseModel):
     path: str
+    # A raw capture only: build its browsing view again even though the
+    # capture did not change (a view built by an older LEVI; views.py).
+    rebuild_view: bool = False
 
 
 class Review(BaseModel):
@@ -378,13 +381,15 @@ def catalog():
 @app.post("/api/levi/catalog")
 def add_dataset(payload: Register):
     """A LeRobot dataset is registered directly; a raw capture gets a
-    browsing view built in the background (``view_status``)."""
+    browsing view built in the background (``view_status``), again on
+    ``rebuild_view`` (an unchanged capture's view is otherwise reused, and
+    reported as ``view_outdated`` when an older LEVI built it)."""
     root = inside(payload.path)
     if (root / "meta/info.json").exists():
         return register(payload.path)
     from .views import request
 
-    return request(root)
+    return request(root, rebuild=payload.rebuild_view)
 
 
 def _entry(item: dict) -> dict:

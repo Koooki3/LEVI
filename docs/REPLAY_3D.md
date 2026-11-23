@@ -29,6 +29,8 @@ Column names never say which point of the arm a pose is, which limits the robot 
 - **The safety limits** the client enforced while recording, per episode (they change between sessions of one capture): `min_z`, `max_xy`, the `rx` / `ry` / `rz` ranges, the step limits and the client's own note. Distinct blocks are listed once.
 - **The gripper**, for the whole dataset: `observation.state | gripper` and `action | gripper` are LEVI's open = 1 / closed = 0 command.
 
+A browsing view built by an older LEVI has neither this file nor the joint angles, and it is not rebuilt by itself: the catalog reports it (`view_outdated`), and its owner rebuilds it as [Conversion](CONVERSION.md) says under "Rebuilding a browsing view".
+
 ## What the panel shows
 
 - The viewport (at least 280 px high; below the video on a narrow screen, beside it from 1200 px up). Drag to orbit, scroll to zoom; the **View** buttons (Perspective, Front, Top) do the same without a pointer.
