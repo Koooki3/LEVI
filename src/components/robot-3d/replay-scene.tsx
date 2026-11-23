@@ -13,6 +13,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { usePrefersReducedMotion } from "@/lib/design/motion";
 import type { ReplayData } from "@/lib/replay/frames";
+import type { SimObjectsTrack } from "@/lib/replay/sim-objects";
 import {
   startReplayClock,
   type ReplayClockOptions,
@@ -31,6 +32,7 @@ import {
 } from "./fr3-model";
 import { createReplayRig, tintReconstructed } from "./replay-rig";
 import { SafetyEnvelope } from "./safety-envelope";
+import { SimObjects, type SimObjectsHandle } from "./sim-objects";
 import { createGuardedRenderer, useContextLossWatch } from "./webgl-guard";
 
 export interface ReplayScenePropsBase {
@@ -41,6 +43,10 @@ export interface ReplayScenePropsBase {
   trail: boolean;
   /** Draw the safety limits (when the data has them and they can be placed). */
   safety?: boolean;
+  /** A simulated episode's objects (`sim-objects.ts`), drawn as boxes; null: none. */
+  simObjects?: SimObjectsTrack | null;
+  /** Draw them (when there are any). */
+  objects?: boolean;
   view: Fr3View;
   /** Bump to re-apply `view` (the view buttons do, so a second click resets the camera). */
   viewRevision: number;
@@ -59,6 +65,8 @@ function ReplayContents({
   showAction,
   trail,
   safety = true,
+  simObjects = null,
+  objects = true,
   view,
   viewRevision,
   subscribe,
@@ -77,6 +85,7 @@ function ReplayContents({
 
   const solid = useRef<Fr3RobotHandle>(null);
   const ghost = useRef<Fr3RobotHandle>(null);
+  const boxes = useRef<SimObjectsHandle>(null);
   const flags = useRef({ showAction, trail });
   flags.current = { showAction, trail };
   const lastTime = useRef(initialTime);
@@ -92,13 +101,18 @@ function ReplayContents({
         ghost.current?.setJoints(frame.actionJoints);
       }
       rig.update(frame, flags.current);
+      boxes.current?.update(t);
       invalidate();
     },
     [data, sampler, rig, invalidate, drawsArm],
   );
 
   // Show the current time now, and again whenever a toggle changes what is drawn.
-  useEffect(() => apply(lastTime.current), [apply, showAction, trail, safety]);
+  // The objects load after the scene: pose them as soon as they are there.
+  useEffect(
+    () => apply(lastTime.current),
+    [apply, showAction, trail, safety, objects, simObjects],
+  );
   useEffect(
     () => startReplayClock({ subscribe, video, onTime: apply }),
     [subscribe, video, apply],
@@ -143,6 +157,9 @@ function ReplayContents({
       <primitive object={rig.group} />
       {data.safety && data.safetyDrawn && (
         <SafetyEnvelope limits={data.safety} visible={safety} />
+      )}
+      {simObjects && (
+        <SimObjects ref={boxes} track={simObjects} visible={objects} />
       )}
       <OrbitControls
         makeDefault

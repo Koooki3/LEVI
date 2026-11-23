@@ -87,6 +87,20 @@ mock.module("../safety-envelope", () => ({
     return null;
   },
 }));
+// The objects' boxes record what they are given and every time they are
+// posed at (their three objects are tested in sim-objects.test.ts).
+let boxProps: Array<{ visible?: boolean; track: unknown }> = [];
+let boxTimes: number[] = [];
+mock.module("../sim-objects", () => ({
+  SimObjects: forwardRef<
+    { update: (t: number) => void },
+    { visible?: boolean; track: unknown }
+  >(function FakeBoxes(props, ref) {
+    boxProps.push(props);
+    useImperativeHandle(ref, () => ({ update: (t) => void boxTimes.push(t) }));
+    return null;
+  }),
+}));
 const { default: ReplayScene } = await import("../replay-scene");
 setupDom();
 
@@ -95,6 +109,8 @@ beforeEach(() => {
   calls = [];
   decorations = [];
   envelopes = [];
+  boxProps = [];
+  boxTimes = [];
   failLoad = false;
   holdLoads = false;
   loadGates = [];
@@ -591,5 +607,29 @@ describe("ReplayScene: the safety envelope", () => {
     const replay = { ...data(), safety: limits, safetyDrawn: false };
     await render(scene(makeClockSources(), replay));
     expect(envelopes).toHaveLength(0);
+  });
+});
+
+describe("ReplayScene: a simulated episode's objects", () => {
+  const track = { objects: [], tracks: [], offsets: [] };
+  test("mounted with the episode's objects, posed at every time update, hidden by the switch", async () => {
+    const sources = makeClockSources();
+    const { rerender } = await render(
+      scene(sources, poseReplay(), { simObjects: track }),
+    );
+    expect(boxProps.at(-1)!.track).toBe(track);
+    expect(boxProps.at(-1)!.visible).toBe(true);
+    expect(boxTimes.length).toBeGreaterThan(0); // posed when mounted
+    await act(async () => sources.seek(2.5));
+    expect(boxTimes.at(-1)).toBe(2.5);
+    await rerender(
+      scene(sources, poseReplay(), { simObjects: track, objects: false }),
+    );
+    expect(boxProps.at(-1)!.visible).toBe(false);
+  });
+
+  test("not mounted without objects", async () => {
+    await render(scene(makeClockSources(), poseReplay()));
+    expect(boxProps).toHaveLength(0);
   });
 });

@@ -108,3 +108,20 @@
   align-items: center;
   gap: var(--ds-space-2);
 }
+/* A simulated object's name beside its box (drei Html over the viewport,
+   which is media: black in both themes). Decorative: the legend names it. */
+.vw-r3d-object-label {
+  padding: 0 var(--ds-space-1);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-media-scrim);
+  color: var(--ds-on-media);
+  font-size: var(--ds-text-caption-size);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+/* "Simulated episode, not the real robot": shown with the panel closed too. */
+.vw-r3d-sim {
+  font-size: var(--ds-text-caption-size);
+  color: var(--ds-text-secondary);
+}

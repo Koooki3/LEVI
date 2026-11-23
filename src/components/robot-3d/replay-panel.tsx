@@ -47,6 +47,13 @@ import {
 } from "@/lib/replay/pose";
 import { ENVELOPE_SERIES } from "@/lib/replay/safety";
 import {
+  simObjectBoxAt,
+  simObjectSeries,
+  type SimObjectRole,
+  type SimObjectsTrack,
+  type SimulationInfo,
+} from "@/lib/replay/sim-objects";
+import {
   FR3_JOINT_LIMITS,
   forwardPose,
 } from "@/lib/robot-studio/fr3-kinematics";
@@ -54,6 +61,7 @@ import { ROBOTIQ_STROKE_M } from "@/lib/robot-studio/robotiq-2f85";
 import type { Fr3View } from "./fr3-model";
 import { SafetyReadout } from "./safety-readout";
 import { useReplayDeclarations } from "./use-replay-declarations";
+import { useSimObjects } from "./use-sim-objects";
 import {
   readBrowserStorage,
   writeBrowserStorage,
@@ -75,12 +83,15 @@ interface Prefs {
   trail: boolean;
   /** The safety limits, shown by default when an episode has them. */
   safety: boolean;
+  /** A simulated episode's objects, shown by default when it has them. */
+  objects: boolean;
   view: Fr3View;
 }
 const DEFAULT_PREFS: Prefs = {
   action: false,
   trail: false,
   safety: true,
+  objects: true,
   view: "perspective",
 };
 
@@ -95,6 +106,7 @@ function readPrefs(): Prefs {
       action: parsed.action === true,
       trail: parsed.trail === true,
       safety: parsed.safety !== false,
+      objects: parsed.objects !== false,
       view: VIEWS.includes(parsed.view) ? parsed.view : DEFAULT_PREFS.view,
     };
   } catch {
@@ -148,6 +160,13 @@ const GRIPPER_TEXT: Record<Fr3GripperKind, { bar: string; value: string }> = {
     bar: "viewer.replay3d.gripperUnknownBar",
     value: "viewer.replay3d.gripperUnknown",
   },
+};
+
+/** The words for an object's role (`sim-objects.ts`). */
+const ROLE_TEXT: Record<SimObjectRole, string> = {
+  task: "viewer.replay3d.objects.role.task",
+  distractor: "viewer.replay3d.objects.role.distractor",
+  object: "viewer.replay3d.objects.role.object",
 };
 
 type SceneStatus = "loading" | "ready" | "failed";
@@ -250,6 +269,15 @@ export default function ReplayPanel({
   // undefined while the dataset's declarations load: nothing is drawn or
   // said about the frame until they are known.
   const declarations = useReplayDeclarations(repoId, version, episodeIndex);
+  // A simulated episode's objects: undefined while they load, null for none.
+  const simObjects = useSimObjects(
+    repoId,
+    version,
+    episodeIndex,
+    declarations?.simObjects,
+  );
+  const drawnObjects =
+    simObjects?.objects.filter((object) => object.extents).length ?? 0;
   const data = useMemo(
     () =>
       declarations ? buildReplayData(detection, rows, declarations) : null,
@@ -354,6 +382,9 @@ export default function ReplayPanel({
             {t("viewer.replay3d.mode.reconstructed")}
           </Badge>
         )}
+        {declarations.simulation && (
+          <Badge tone="info">{t("viewer.replay3d.simulation.badge")}</Badge>
+        )}
         <span className="vw-r3d-spacer" />
         <Button
           size="sm"
@@ -366,6 +397,9 @@ export default function ReplayPanel({
           {t(open ? "viewer.replay3d.hide" : "viewer.replay3d.show")}
         </Button>
       </div>
+      {declarations.simulation && (
+        <SimulationLine info={declarations.simulation} />
+      )}
       {open && (
         <div id={bodyId} className="vw-r3d-body">
           <div
@@ -400,6 +434,8 @@ export default function ReplayPanel({
                   showAction={prefs.action && data.actionMode !== "none"}
                   trail={prefs.trail}
                   safety={prefs.safety}
+                  simObjects={drawnObjects > 0 ? simObjects : null}
+                  objects={prefs.objects}
                   view={prefs.view}
                   viewRevision={viewRevision}
                   subscribe={subscribe}
@@ -460,12 +496,24 @@ export default function ReplayPanel({
                 }
               />
             )}
+            {drawnObjects > 0 && (
+              <Switch
+                label={t("viewer.replay3d.objects.switch")}
+                checked={prefs.objects}
+                onChange={(event) =>
+                  changePrefs({ objects: event.target.checked })
+                }
+              />
+            )}
           </div>
           <ReplayLegend
             data={data}
             showAction={prefs.action && data.actionMode !== "none"}
             trail={prefs.trail}
             safety={prefs.safety && data.safetyDrawn}
+            simObjects={
+              prefs.objects && drawnObjects > 0 ? (simObjects ?? null) : null
+            }
           />
           <div id={readoutId} className="vw-r3d-readout">
             <p>
@@ -521,6 +569,9 @@ export default function ReplayPanel({
           {data.safety && data.safetyDrawn && (
             <SafetyReadout limits={data.safety} {...safetyPoint(data, at)} />
           )}
+          {simObjects && drawnObjects > 0 && prefs.objects && (
+            <ObjectsReadout track={simObjects} time={currentTime} />
+          )}
           {data.gripper && (
             <div className="vw-r3d-gripper">
               <div
@@ -552,6 +603,11 @@ export default function ReplayPanel({
             </div>
           )}
           <ReplayNotes data={data} />
+          <ObjectNotes
+            declared={declarations.simObjects.length}
+            track={simObjects}
+            error={declarations.simObjectsError}
+          />
         </div>
       )}
     </section>
@@ -563,11 +619,14 @@ function ReplayLegend({
   showAction,
   trail,
   safety,
+  simObjects,
 }: {
   data: ReplayData;
   showAction: boolean;
   trail: boolean;
   safety: boolean;
+  /** The drawn objects (switch on), for one line each. */
+  simObjects: SimObjectsTrack | null;
 }) {
   const { t } = useLocale();
   const joints = data.mode === "joints";
@@ -634,6 +693,118 @@ function ReplayLegend({
           {t("viewer.replay3d.legendSafety")}
         </li>
       )}
+      {simObjects && <li>{t("viewer.replay3d.objects.legend")}</li>}
+      {simObjects?.objects.map((object, index) =>
+        object.extents ? (
+          <li key={object.name}>
+            <SeriesSwatch index={simObjectSeries(index)} />
+            {fill(
+              t(
+                object.extentsAssumed
+                  ? "viewer.replay3d.objects.itemAssumed"
+                  : "viewer.replay3d.objects.item",
+              ),
+              {
+                label: object.label,
+                name: object.name,
+                role: t(ROLE_TEXT[object.role]),
+                size: object.extents
+                  .map((v) => (v * 100).toFixed(1))
+                  .join(" × "),
+              },
+            )}
+          </li>
+        ) : null,
+      )}
+    </ul>
+  );
+}
+
+/** That the episode is simulated, and what the simulation says about it. */
+function SimulationLine({ info }: { info: SimulationInfo }) {
+  const { t } = useLocale();
+  const parts = [t("viewer.replay3d.simulation.summary")];
+  if (info.outcome)
+    parts.push(
+      fill(t("viewer.replay3d.simulation.outcome"), { outcome: info.outcome }),
+    );
+  if (info.maxProgress !== null)
+    parts.push(
+      fill(t("viewer.replay3d.simulation.progress"), {
+        progress: Math.round(info.maxProgress * 100),
+      }),
+    );
+  if (info.task)
+    parts.push(fill(t("viewer.replay3d.simulation.task"), { task: info.task }));
+  if (info.seed !== null)
+    parts.push(fill(t("viewer.replay3d.simulation.seed"), { seed: info.seed }));
+  if (info.run)
+    parts.push(fill(t("viewer.replay3d.simulation.run"), { run: info.run }));
+  return <p className="vw-r3d-note vw-r3d-sim">{parts.join(" · ")}</p>;
+}
+
+/** Each drawn object's box centre at the current time. */
+function ObjectsReadout({
+  track,
+  time,
+}: {
+  track: SimObjectsTrack;
+  time: number;
+}) {
+  const { t } = useLocale();
+  const scratch = {
+    sample: new Float64Array(7),
+    position: new Float64Array(3),
+    quaternion: new Float64Array(4),
+  };
+  return (
+    <div className="vw-r3d-readout">
+      {track.objects.map((object, index) => {
+        if (!object.extents) return null;
+        simObjectBoxAt(track, index, time, scratch);
+        return (
+          <p key={object.name}>
+            {fill(t("viewer.replay3d.objects.readout"), {
+              label: object.label,
+              values: fixed(scratch.position, 0, 3, 3),
+            })}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What the panel could not draw of the episode's objects, and why. */
+function ObjectNotes({
+  declared,
+  track,
+  error,
+}: {
+  declared: number;
+  track: SimObjectsTrack | null | undefined;
+  error: string | null;
+}) {
+  const { t } = useLocale();
+  const unsized = track ? track.objects.filter((o) => !o.extents) : [];
+  const notes: string[] = [];
+  if (error)
+    notes.push(fill(t("viewer.replay3d.objects.error"), { reason: error }));
+  if (declared > 0 && track === null)
+    notes.push(t("viewer.replay3d.objects.missing"));
+  if (unsized.length > 0)
+    notes.push(
+      fill(t("viewer.replay3d.objects.noSize"), {
+        count: unsized.length,
+        names: unsized.map((o) => o.name).join(", "),
+      }),
+    );
+  if (notes.length === 0) return null;
+  return (
+    <ul className="vw-r3d-notes">
+      {notes.map((note) => (
+        <li key={note}>{note}</li>
+      ))}
     </ul>
   );
 }

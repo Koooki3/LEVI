@@ -28,6 +28,7 @@ SO-100/101、OpenArm 和 Unitree G1 的数据集保留原来的 **3D Replay**（
 - **末端坐标系**：`observation.state` 和 `action` 里位姿列所在的坐标系，按片段记录，取 `policy.server_metadata.ee_frame`，即策略回放客户端记下的策略服务声明（训练池的 embodiment 规则读同一个键）。遥操作采集不声明，也不做任何推断。查看器认识的坐标系连同它相对法兰 `fr3_link8` 的变换一起写出；目前就是 `franka_hand_tcp`，即 Desk 里的 “Franka Hand” 末端：沿法兰 z 轴 0.1034 米，并绕该轴转 −45°。已在实验台自己的数据上核对：记录的关节角做正运动学再乘这个变换，等于记录的位姿（40 条声明了该坐标系的回放，876 行：位置中位误差 3.9e−8 米，最大 0.32 毫米；姿态中位误差 4.5e−6°，最大 0.042°）。其他名字只保留名字，面板说明查看器不认识它。
 - **安全限位**：客户端记录时施加的限位，按片段记录（同一次采集的不同会话之间会变）：`min_z`、`max_xy`、`rx` / `ry` / `rz` 范围、单步限制和客户端自己的说明。相同的限位块只列一次。
 - **夹爪**：整个数据集一条：`observation.state | gripper` 和 `action | gripper` 是 LEVI 的开合指令，1 为张开，0 为闭合。
+- **仿真**：只有声明自己是仿真的采集才有：按片段的 `simulation` 块和带方框的 `objects`，它们的位姿在 `meta/levi_sim_objects/`（见下文“仿真片段和它的物体”）。
 
 旧版 LEVI 生成的浏览视图既没有这个文件，也没有关节角，而且不会自动重建：目录会报告它（`view_outdated`），由数据集的主人按 [Conversion](CONVERSION.md) 里“重建浏览视图”一节重建。
 
@@ -48,6 +49,18 @@ SO-100/101、OpenArm 和 Unitree G1 的数据集保留原来的 **3D Replay**（
 
 只有位姿的片段声明了查看器认识的坐标系（且 `robot_type` 属于 FR3 家族或通用机械臂）时，查看器在加载时由记录的位姿反解机械臂的关节角：每一行的位姿先换回法兰，再用机械臂工作台的带初值阻尼最小二乘求解，以上一行的解为初值，所以机械臂连续运动；第一行从实验台机械臂的一个典型姿态开始（`src/lib/replay/reconstruct.ts` 的 `RIG_SEED_JOINTS`）。这台机械臂画成半透明，并标注**机械臂为重建，肘部未实测**：手部就是记录的位姿（求解在 0.5 毫米和 0.002 弧度以内停止），但七关节机械臂对同一个手部位姿有很多组关节解，真机的肘部可能在别处。在 12 条同时记录了两者的回放上测得（4,917 行，每行都解出）：误差最大的那个关节，中位数偏 5.0°，90 分位偏 20.2°（以机械臂工作台的预览姿态为初值时中位数是 16.6°）。4000 行远少于 100 毫秒（`reconstruct.test.ts` 实测）。解不出的行沿用上一个解，并有备注统计行数。没有声明、或声明了不认识的坐标系时，位姿模式不画机械臂。
 
+## 仿真片段和它的物体
+
+声明自己是仿真的采集（`metadata.json` 的 `sim`，转换时写进 `meta/levi_replay.json` 该片段的 `simulation` 块；见 [转换](CONVERSION.md) 的 “Simulated episodes and their objects”）在面板标题旁标 **仿真**。标题下方有一行字（面板收起时也显示）：“仿真片段，不是真机”，以及仿真给出的信息：仿真器自己的结局用词（例如 `timeout`；侧栏里片段的成功/失败圆点来自转换后的结局，与真机回放相同）、最高的部分得分进度、任务、种子和运行名。真机采集没有 `sim` 块，不显示这些。
+
+片段声明了物体、数据集里也有它们的旁路文件（`meta/levi_sim_objects/episode_NNNNNN.json`，每个片段请求一次，`use-sim-objects.ts`）时，每个物体画成一个位于记录位姿处的方框：半透明填充加棱线，用四种数据色之一（调色板第 4 到第 7 个槽位；状态、动作、闭合夹爪和安全限位保留各自的颜色），旁边写着它的名字。方框的尺寸是采集声明的尺寸，沿物体自身的坐标轴，中心在采集指定的位置（SimBench 的网格资产原点在底面中心，所以方框抬高半个高度）。它表示物体在哪、朝向如何，不表示形状。采集说明尺寸未知时，方框用虚线棱，图例里称为占位方框。两行之间位置与机械臂一样做线性插值，朝向保持到下一行，与位姿列相同；方框在回放时钟每次更新时摆放，不经过 React。
+
+- **物体** 开关隐藏方框（默认打开，与其他开关一样在本次会话中保持）。
+- 图例为每个画出的物体写出它的名称、角色（任务物体、干扰物或物体）、采集里的名字和以厘米计的尺寸；读数给出每个方框在当前时刻的中心。
+- 没有可用尺寸的物体列在说明里，不绘制；转换没有带上的物体，说明里给出转换自己写的原因（`objects_error`）；旁路文件缺失或无法解析时不画物体，并有说明。
+
+限制：SimBench 记录任务物体和干扰物的位姿，不记录盘子等场景里固定的部分，所以它们不画。方框是声明的尺寸，不是网格；占位方框不是物体的真实尺寸。位姿来自仿真器，在每个时间步的物理计算之后记录；导出器把每一视频帧配上前一个时间步的位姿（第 0 帧配第一次记录的位姿，此时物体还没被碰过）。
+
 ## 怎样和视频对齐时间
 
 每一行按它自己的 `timestamp` 查找，不用帧号除以 fps，所以被查看器抽稀过的片段也能在正确的时间回放。分段（v3）视频的时间是视频时间减去片段起点，与播放器和曲线游标的算法一致。
@@ -65,4 +78,4 @@ SO-100/101、OpenArm 和 Unitree G1 的数据集保留原来的 **3D Replay**（
 
 ## 代码在哪里
 
-`src/lib/replay/`（纯代码：`fr3-columns.ts` 判断哪些列、`replay-kind.ts` 判断用哪个视图、`declarations.ts` 数据集声明了什么、`frames.ts` 打包与各项核对、`reconstruct.ts` 重建的机械臂、`safety.ts` 限位、`clock.ts` 和 `playback-clock.ts` 处理时间、`sampler.ts` 取某一时刻的帧、`pose.ts` 处理旋转）和 `src/components/robot-3d/`（`fr3-model.tsx` 共用的机械臂、`replay-scene.tsx` 画布、`webgl-guard.ts` 报告渲染器创建失败、`replay-rig.ts` 尾迹与坐标轴、`safety-envelope.tsx` 和 `safety-readout.tsx` 安全限位（机械臂工作台也可复用）、`use-replay-declarations.ts` 读取 `meta/levi_replay.json`、`replay-panel.tsx` 面板）。测试在各自旁边的 `__tests__` 目录；Python 一侧是 `tests/test_conversion_replay_meta.py` 和 `tests/test_view_joints.py`。面板和场景按需加载，所以 three.js 不在查看器的主包里。
+`src/lib/replay/`（纯代码：`fr3-columns.ts` 判断哪些列、`replay-kind.ts` 判断用哪个视图、`declarations.ts` 数据集声明了什么、`frames.ts` 打包与各项核对、`reconstruct.ts` 重建的机械臂、`safety.ts` 限位、`clock.ts` 和 `playback-clock.ts` 处理时间、`sampler.ts` 取某一时刻的帧、`pose.ts` 处理旋转、`sim-objects.ts` 仿真片段的物体）和 `src/components/robot-3d/`（`fr3-model.tsx` 共用的机械臂、`replay-scene.tsx` 画布、`webgl-guard.ts` 报告渲染器创建失败、`replay-rig.ts` 尾迹与坐标轴、`safety-envelope.tsx` 和 `safety-readout.tsx` 安全限位（机械臂工作台也可复用）、`use-replay-declarations.ts` 读取 `meta/levi_replay.json`、`sim-objects.tsx` 物体方框与 `use-sim-objects.ts` 读取它们的旁路文件、`replay-panel.tsx` 面板）。测试在各自旁边的 `__tests__` 目录；Python 一侧是 `tests/test_conversion_replay_meta.py`、`tests/test_view_joints.py` 和 `tests/test_conversion_sim_objects.py`。面板和场景按需加载，所以 three.js 不在查看器的主包里。

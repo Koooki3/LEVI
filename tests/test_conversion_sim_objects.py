@@ -9,12 +9,14 @@ shifted row shows up as a wrong number. Nothing real is read or written.
 
 import json
 import math
+import re
 from pathlib import Path
 
 import pandas as pd
 import pytest
 from test_conversion_joints import (
     CONFIGS,
+    ROOT,
     ROWS,
     build_capture,
     options,
@@ -315,3 +317,18 @@ def test_the_annotation_signals_are_byte_identical_with_the_objects(tmp_path):
     assert read_json(after / "meta/info.json") == read_json(before / "meta/info.json")
     for part in ("data/chunk-000/episode_000000.parquet",):
         assert (after / part).read_bytes() == (before / part).read_bytes()
+
+
+def test_the_viewer_reads_the_files_the_writer_names():
+    """``src/lib/replay/sim-objects.ts`` reads the side files."""
+    source = (ROOT / "src/lib/replay/sim-objects.ts").read_text()
+
+    def constant(name):
+        found = re.search(rf'export const {name} = "([^"]+)";', source)
+        assert found, f"{name} not found in sim-objects.ts: update this test"
+        return found[1]
+
+    assert constant("SIM_OBJECTS_SCHEMA") == sim_objects.SCHEMA
+    assert constant("SIM_OBJECTS_DIR") + "/episode_{episode_index:06d}.json" == (
+        sim_objects.SIDECAR
+    )

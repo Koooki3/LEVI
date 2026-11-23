@@ -32,6 +32,7 @@ function FakeScene(props: SceneProps) {
 mock.module("next/dynamic", () => ({ default: () => FakeScene }));
 const { default: ReplayPanel } = await import("../replay-panel");
 const { clearReplayMetaCache } = await import("../use-replay-declarations");
+const { clearSimObjectsCache } = await import("../use-sim-objects");
 setupDom();
 
 type Time = ReturnType<typeof useTime>;
@@ -49,6 +50,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   window.localStorage.clear();
   clearReplayMetaCache();
+  clearSimObjectsCache();
 });
 afterEach(() => {
   console.error = consoleError;
@@ -1040,5 +1042,186 @@ describe("ReplayPanel: the safety limits recorded with the episode", () => {
     expect(host.textContent).toMatch(
       /Floor: z ≥ 0\.025 m; now -?\d+\.\d{3} m, (inside|outside)/,
     );
+  });
+});
+
+describe("ReplayPanel: a simulated episode (SimBench)", () => {
+  // replay_meta.record + sim_objects.py, as a converted SimBench export has them.
+  const ball = {
+    name: "purple_eggplant",
+    label: "tennis ball",
+    role: "task",
+    extents: [0.0675, 0.0675, 0.0675],
+    center: [0, 0, 0.03375],
+    extents_assumed: false,
+  };
+  const simRecord = (episode: Record<string, unknown>) => ({
+    ...declaredRecord,
+    sim_objects: {
+      file: "meta/levi_sim_objects/episode_{episode_index:06d}.json",
+      schema: "levi.sim_objects.v1",
+      quaternion: "xyzw",
+    },
+    episodes: {
+      "3": {
+        ee_frame: "franka_hand_tcp",
+        simulation: {
+          source: "simbench",
+          run: "pi05_xval",
+          task: "xv_tennis_white_d0",
+          outcome: "timeout",
+          seed: 36142000,
+          max_progress: 0.5,
+          success: false,
+        },
+        ...episode,
+      },
+    },
+  });
+  const sideFile = {
+    schema: "levi.sim_objects.v1",
+    episode_index: 3,
+    rows: 2,
+    quaternion: "xyzw",
+    timestamp: [0, 4.5],
+    objects: {
+      purple_eggplant: [
+        [0.4, 0.1, 0, 0, 0, 0, 1],
+        [0.5, 0.1, 0, 0, 0, 0, 1],
+      ],
+      distractor_0: [
+        [0.3, -0.2, 0, 0, 0, 0, 1],
+        [0.3, -0.2, 0, 0, 0, 0, 1],
+      ],
+    },
+  };
+  /** The record, and the side file (or a 404). */
+  function serveSim(record: unknown, side: unknown | null = sideFile) {
+    requested.length = 0;
+    globalThis.fetch = mock((url: string | URL | Request) => {
+      const path = String(url);
+      requested.push(path);
+      const body = path.endsWith("levi_replay.json") ? record : side;
+      return Promise.resolve(
+        new Response(JSON.stringify(body ?? { detail: "Asset not found" }), {
+          status: body ? 200 : 404,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as unknown as typeof fetch;
+  }
+  const open = async () => {
+    const view = await render(
+      panel({
+        detection: poseDetection,
+        rows: poseRows,
+        ...dataset,
+        episodeIndex: 3,
+      }),
+    );
+    await settle();
+    await settle();
+    return view;
+  };
+
+  test("marked as a simulation, with its outcome and progress, even with the panel closed", async () => {
+    serveSim(simRecord({ objects: [ball] }));
+    const { host } = await open();
+    const text = host.textContent ?? "";
+    expect(text).toContain("Simulation");
+    expect(text).toContain(
+      "Simulated episode, not the real robot · outcome: timeout · best progress: 50 % · task: xv_tennis_white_d0 · seed: 36142000 · run: pi05_xval",
+    );
+    await click(
+      Array.from(host.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("Hide 3D replay"),
+      )!,
+    );
+    expect(host.textContent).toContain("Simulated episode, not the real robot");
+  });
+
+  test("the objects: read from the episode's side file, drawn, named, and hidden by their switch", async () => {
+    serveSim(simRecord({ objects: [ball] }));
+    const { host } = await open();
+    expect(requested).toContain(
+      "/api/levi/files/plates/meta/levi_sim_objects/episode_000003.json",
+    );
+    expect(scene!.simObjects!.objects.map((o) => o.name)).toEqual([
+      "purple_eggplant",
+    ]);
+    expect(scene!.objects).toBe(true);
+    const text = host.textContent ?? "";
+    expect(text).toContain(
+      "Boxes = the simulated objects at their logged poses",
+    );
+    expect(text).toContain(
+      "tennis ball (task object, purple_eggplant): 6.8 × 6.8 × 6.8 cm",
+    );
+    // at t = 0: the box centre is the pose plus the declared centre offset
+    expect(text).toContain("tennis ball centre (m): 0.400, 0.100, 0.034");
+    await click(switchNamed(host, "Objects"));
+    expect(scene!.objects).toBe(false);
+    expect(host.textContent).not.toContain("tennis ball centre");
+  });
+
+  test("a size the capture does not know is said so; an object without one is listed, not drawn", async () => {
+    serveSim(
+      simRecord({
+        objects: [
+          { ...ball, extents_assumed: true },
+          {
+            name: "distractor_0",
+            label: "lemon",
+            role: "distractor",
+            extents: null,
+          },
+        ],
+      }),
+    );
+    const { host } = await open();
+    const text = host.textContent ?? "";
+    expect(text).toContain(
+      "size not known, placeholder box of 6.8 × 6.8 × 6.8 cm",
+    );
+    expect(text).toContain(
+      "Objects without a declared size, not drawn (1): distractor_0.",
+    );
+    expect(text).not.toContain("lemon (distractor");
+  });
+
+  test("a side file that cannot be read: no objects, and the panel says so", async () => {
+    serveSim(simRecord({ objects: [ball] }), null);
+    const { host } = await open();
+    expect(scene!.simObjects).toBeNull();
+    expect(switchNamed(host, "Objects")).toBeNull();
+    expect(host.textContent).toContain(
+      "The dataset declares objects for this episode, but their pose file could not be read",
+    );
+  });
+
+  test("objects the conversion left out: the reason, and no side file is asked for", async () => {
+    serveSim(
+      simRecord({
+        objects_error: "sim_object_poses.csv: missing columns ['qw']",
+      }),
+    );
+    const { host } = await open();
+    expect(requested.some((url) => url.includes("levi_sim_objects"))).toBe(
+      false,
+    );
+    expect(host.textContent).toContain(
+      "The conversion left this episode's objects out: sim_object_poses.csv: missing columns ['qw']",
+    );
+  });
+
+  test("a real capture: no simulation mark, no objects, no side file asked for", async () => {
+    serveSim(declaredRecord);
+    const { host } = await open();
+    expect(host.textContent).not.toContain("Simulat");
+    expect(requested.some((url) => url.includes("levi_sim_objects"))).toBe(
+      false,
+    );
+    expect(scene!.simObjects).toBeNull();
+    expect(switchNamed(host, "Objects")).toBeNull();
   });
 });

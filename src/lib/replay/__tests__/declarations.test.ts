@@ -221,3 +221,68 @@ describe("joints mode with a declared frame (D4)", () => {
     expect(gap).toBeCloseTo(0.1034, 6);
   });
 });
+
+describe("parseReplayMeta: a simulated episode", () => {
+  // replay_meta.record with sim_objects.py's keys (tests/test_conversion_sim_objects.py).
+  const SIM_RECORD = {
+    ...RECORD,
+    sim_objects: {
+      file: "meta/levi_sim_objects/episode_{episode_index:06d}.json",
+      schema: "levi.sim_objects.v1",
+      quaternion: "xyzw",
+    },
+    episodes: {
+      ...RECORD.episodes,
+      "3": {
+        ee_frame: "franka_hand_tcp",
+        simulation: { source: "simbench", task: "xv", outcome: "timeout" },
+        objects: [
+          {
+            name: "red_white_block",
+            label: "block",
+            role: "task",
+            extents: [0.047, 0.0314, 0.031],
+            center: [0, 0, 0],
+            extents_assumed: false,
+          },
+        ],
+      },
+      "4": {
+        simulation: {},
+        objects_error: "sim_object_poses.csv: missing columns ['qw']",
+      },
+    },
+  };
+
+  test("the simulation, its objects and why objects were left out", () => {
+    const meta = parseReplayMeta(SIM_RECORD);
+    const three = episodeDeclarations(meta, 3);
+    expect(three.simulation!.outcome).toBe("timeout");
+    expect(three.simObjects.map((o) => o.name)).toEqual(["red_white_block"]);
+    expect(three.eeFrame!.name).toBe("franka_hand_tcp");
+    const four = episodeDeclarations(meta, 4);
+    expect(four.simulation).not.toBeNull();
+    expect(four.simObjects).toEqual([]);
+    expect(four.simObjectsError).toContain("missing columns");
+  });
+
+  test("objects are drawn only from side files of the schema the viewer reads", () => {
+    const meta = parseReplayMeta({
+      ...SIM_RECORD,
+      sim_objects: { ...SIM_RECORD.sim_objects, schema: "levi.sim_objects.v9" },
+    });
+    expect(episodeDeclarations(meta, 3).simObjects).toEqual([]);
+    expect(episodeDeclarations(meta, 3).simulation).not.toBeNull();
+  });
+
+  test("a real capture's record declares no simulation", () => {
+    const meta = parseReplayMeta(RECORD);
+    for (const episode of [0, 2, 7]) {
+      const found = episodeDeclarations(meta, episode);
+      expect(found.simulation).toBeNull();
+      expect(found.simObjects).toEqual([]);
+      expect(found.simObjectsError).toBeNull();
+    }
+    expect(NO_DECLARATIONS.simulation).toBeNull();
+  });
+});
