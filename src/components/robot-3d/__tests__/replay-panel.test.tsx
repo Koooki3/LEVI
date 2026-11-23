@@ -890,3 +890,20 @@ describe("ReplayPanel: what the data means", () => {
     expect(text).toContain("gripper commanded closed");
   });
 });
+
+describe("ReplayPanel: a robot that is not an FR3 (D6)", () => {
+  test("Industrial_Arm with pose columns: the pose, no arm, and nothing claimed about its gripper", async () => {
+    const detection = detectFr3Replay({ robot_type: "Industrial_Arm" }, [
+      "timestamp",
+      ...keys("observation.state", poseNames),
+    ]);
+    expect(detection.family).toBe("other");
+    const { host } = await render(panel({ detection, rows: poseRows }));
+    const text = host.textContent ?? "";
+    expect(text).toContain("End-effector pose only");
+    expect(text).toContain("Pose frame not declared");
+    expect(text).toContain("Gripper: 1.00");
+    expect(text).not.toContain("Gripper command");
+    expect(scene!.data.mode).toBe("pose");
+  });
+});

@@ -248,13 +248,30 @@ describe("detectFr3Replay: the gripper column (a measured width beats the comman
   });
 
   test("none results carry no gripper", () => {
+    // Another robot's joints are never drawn as an FR3, and without pose
+    // columns there is nothing else to draw.
+    const jointsOnly = exported.filter(
+      (key) =>
+        !key.startsWith("observation.state") && !key.startsWith("action"),
+    );
     expect(
-      detectFr3Replay({ robot_type: "so101_follower" }, exported),
+      detectFr3Replay({ robot_type: "so101_follower" }, jointsOnly),
     ).toMatchObject({
       mode: "none",
+      family: "other",
       gripperCol: null,
       gripperKind: null,
     });
+  });
+
+  test("another robot with pose columns gets the pose, and its gripper says nothing (D6)", () => {
+    const result = detectFr3Replay({ robot_type: "Industrial_Arm" }, exported);
+    expect(result.mode).toBe("pose");
+    expect(result.family).toBe("other");
+    expect(result.stateFeature).toBe("observation.state");
+    // the measured width is still a measured width
+    expect(result.gripperKind).toBe("width");
+    expect(result.reason).toContain("not FR3 family (pose only)");
   });
 });
 

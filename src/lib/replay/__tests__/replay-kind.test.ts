@@ -91,6 +91,48 @@ describe("replayKind: other robots keep their own viewer", () => {
   });
 });
 
+describe("replayKind: any other robot with pose columns gets the pose-only panel (D6)", () => {
+  test("Industrial_Arm with x, y, z, rx, ry, rz: panel, pose only, family other", () => {
+    const kind = replayKind("Industrial_Arm", [
+      "timestamp",
+      ...keys("observation.state", pose),
+    ]);
+    expect(kind.kind).toBe("panel");
+    if (kind.kind !== "panel") return;
+    expect(kind.family).toBe("other");
+    expect(kind.detection.mode).toBe("pose");
+    // nothing says what its gripper column means
+    expect(kind.detection.gripperKind).toBe("unknown");
+  });
+
+  test("a robot with joints and pose columns is drawn as a pose, never as an FR3 arm", () => {
+    const kind = replayKind("xarm7", [
+      "timestamp",
+      ...keys("observation.state", joints),
+      ...keys("observation.ee_pose", ["x", "y", "z", "rx", "ry", "rz"]),
+      ...keys("action", joints),
+    ]);
+    expect(kind.kind).toBe("panel");
+    if (kind.kind !== "panel") return;
+    expect(kind.detection.mode).toBe("pose");
+    expect(kind.detection.stateFeature).toBe("observation.ee_pose");
+    expect(kind.detection.actionMode).not.toBe("joints");
+  });
+
+  test("columns without names (MARVEL-real's export today) still get nothing", () => {
+    const unnamed = Array.from(
+      { length: 8 },
+      (_, i) => `observation.state | ${i}`,
+    );
+    expect(replayKind("fr3", ["timestamp", ...unnamed])).toEqual({
+      kind: "none",
+    });
+    expect(replayKind("Industrial_Arm", ["timestamp", ...unnamed])).toEqual({
+      kind: "none",
+    });
+  });
+});
+
 describe("flatKeysOf", () => {
   test("a column missing from the first row is still found", () => {
     const rows: Record<string, number>[] = [

@@ -2,9 +2,11 @@
 // lab/levi-hub/programs/levi2/REPLAY-3D-DESIGN-20261021.md §2.2).
 //
 // - `panel`: the FR3 replay in the Episodes tab (joints, or end-effector
-//   pose only). Decided by `detectFr3Replay`, from robot_type and the columns.
+//   pose only). Decided by `detectFr3Replay`, from robot_type and the columns:
+//   the FR3 arm for the FR3 family, the pose alone for any other robot.
 // - `urdf`: the inherited "3D Replay" tab for SO-100/101, OpenArm and Unitree
-//   G1, which loads its models from the network.
+//   G1, which loads its models from the network; such a robot never gets the
+//   panel, whatever its columns.
 // - `none`: neither.
 //
 // The FR3 family is decided first. `isG1Robot` calls any robot_type that
@@ -16,14 +18,18 @@ import {
   detectFr3Replay,
   fr3RobotFamily,
   type Fr3ReplayDetection,
+  type Fr3RobotFamily,
 } from "./fr3-columns";
 
 export type ReplayKind =
   | {
       kind: "panel";
       detection: Fr3ReplayDetection;
-      /** `fr3`: robot_type names the FR3 family; `generic`: robot_type empty or generic (pose only). */
-      family: "fr3" | "generic";
+      /**
+       * `fr3`: robot_type names the FR3 family; `generic`: robot_type empty
+       * or generic; `other`: any other robot without a URDF viewer (both pose only).
+       */
+      family: Fr3RobotFamily;
     }
   | { kind: "urdf" }
   | { kind: "none" };
@@ -32,13 +38,13 @@ export function replayKind(
   robotType: string | null | undefined,
   flatKeys: readonly string[],
 ): ReplayKind {
-  const detection = detectFr3Replay({ robot_type: robotType }, flatKeys);
   const family = fr3RobotFamily(robotType);
-  if (detection.mode !== "none" && family !== "other") {
-    return { kind: "panel", detection, family };
+  // The inherited viewer draws these robots' own arms; it keeps them.
+  if (family === "other" && hasURDFSupport(robotType ?? null)) {
+    return { kind: "urdf" };
   }
-  if (family === "fr3") return { kind: "none" };
-  if (hasURDFSupport(robotType ?? null)) return { kind: "urdf" };
+  const detection = detectFr3Replay({ robot_type: robotType }, flatKeys);
+  if (detection.mode !== "none") return { kind: "panel", detection, family };
   return { kind: "none" };
 }
 

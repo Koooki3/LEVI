@@ -36,6 +36,8 @@ export interface Fr3ReplayInfo {
 
 export interface Fr3ReplayDetection {
   mode: Fr3ReplayMode;
+  /** From robot_type: only the FR3 family is ever drawn from joint columns. */
+  family: Fr3RobotFamily;
   /** The observation feature the state columns come from, e.g. `observation.state`. */
   stateFeature: string | null;
   /** Flat keys in drive order: joints 1..7, or x, y, z then rx, ry, rz / qx, qy, qz, qw. */
@@ -105,12 +107,14 @@ export function looksLikeLeviConversion(
 
 /**
  * FR3 family by substring (fr3, franka, panda); only this family may drive
- * an FR3 arm from joint columns. A generic arm, or nothing recorded, gets
- * pose mode at most (trajectory and axes, which fit any arm): xArm7, Kinova
- * Gen3 and others also name 7 joints joint_1..7 and would be drawn as a
- * wrong but plausible FR3. Anything else (SO-101, OpenArm, Unitree G1, ...)
- * stays on its own viewer. The substring "g1" means nothing here:
- * `isG1Robot` would call `franka_g1x` a G1.
+ * an FR3 arm from joint columns. Every other robot gets pose mode at most
+ * (trajectory and axes, which fit any arm): xArm7, Kinova Gen3 and others
+ * also name 7 joints joint_1..7 and would be drawn as a wrong but plausible
+ * FR3. `generic` (empty, generic, generic_arm) is LEVI's conversion default;
+ * `other` is any named robot, whose pose columns are shown unless the
+ * inherited URDF viewer draws it (SO-101, OpenArm, Unitree G1: that choice is
+ * `replayKind`'s). The substring "g1" means nothing here: `isG1Robot` would
+ * call `franka_g1x` a G1.
  */
 export function fr3RobotFamily(
   robotType: string | null | undefined,
@@ -245,9 +249,10 @@ function findGripper(
   return null;
 }
 
-function none(reason: string): Fr3ReplayDetection {
+function none(family: Fr3RobotFamily, reason: string): Fr3ReplayDetection {
   return {
     mode: "none",
+    family,
     stateFeature: null,
     stateCols: [],
     actionMode: "none",
@@ -313,9 +318,8 @@ function pairedStateCols(
 
 /**
  * Joints first (7 named joint columns in an observation feature; FR3 family
- * only), then pose (x, y, z + rx, ry, rz or qx, qy, qz, qw; FR3 family and
- * generic arms), else none. A missing gripper column does not change the
- * mode.
+ * only), then pose (x, y, z + rx, ry, rz or qx, qy, qz, qw; any robot), else
+ * none. A missing gripper column does not change the mode.
  */
 export function detectFr3Replay(
   info: Fr3ReplayInfo,
@@ -323,11 +327,6 @@ export function detectFr3Replay(
 ): Fr3ReplayDetection {
   const robotType = (info.robot_type ?? "").trim();
   const family = fr3RobotFamily(robotType);
-  if (family === "other") {
-    return none(
-      `robot_type "${robotType}" is neither FR3/Franka/Panda nor a generic arm`,
-    );
-  }
   const features = groupByFeature(flatKeys);
   const ordered = observationFeatures(features);
   const isFr3 = family === "fr3";
@@ -343,7 +342,9 @@ export function detectFr3Replay(
   );
   const basis = isFr3
     ? `robot_type "${robotType}" is FR3 family`
-    : `robot_type "${robotType || "(none)"}" is a generic arm`;
+    : family === "generic"
+      ? `robot_type "${robotType || "(none)"}" is a generic arm`
+      : `robot_type "${robotType}" is not FR3 family (pose only)`;
   const problems: string[] = [];
   let undeclaredJoints: string | null = null;
 
@@ -355,7 +356,7 @@ export function detectFr3Replay(
       continue;
     }
     if (!isFr3) {
-      // Generic arm: the joints may belong to any 7-joint arm.
+      // Not an FR3: the joints may belong to any 7-joint arm.
       if (undeclaredJoints === null) {
         undeclaredJoints = `joint columns present in ${feature} but robot_type does not declare an FR3/Franka; set robot_type to show the arm`;
       }
@@ -363,6 +364,7 @@ export function detectFr3Replay(
     }
     return {
       mode: "joints",
+      family,
       stateFeature: feature,
       stateCols: joints.value,
       ...action,
@@ -380,6 +382,7 @@ export function detectFr3Replay(
     if (!pose) continue;
     return {
       mode: "pose",
+      family,
       stateFeature: feature,
       stateCols: pose.cols,
       ...action,
@@ -391,9 +394,10 @@ export function detectFr3Replay(
     };
   }
 
-  if (undeclaredJoints) return none(`${basis}; ${undeclaredJoints}`);
+  if (undeclaredJoints) return none(family, `${basis}; ${undeclaredJoints}`);
   const detail = problems.length > 0 ? `: ${problems.join("; ")}` : "";
   return none(
+    family,
     `${basis} but no 7 joint columns or x, y, z + rotation columns${detail}`,
   );
 }

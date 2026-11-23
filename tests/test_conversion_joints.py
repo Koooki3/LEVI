@@ -304,11 +304,11 @@ def flat_keys(info: dict, delimiter: str) -> list[str]:
 
 
 def detect(rule: dict, robot_type: str, keys: list[str]):
-    """``detectFr3Replay`` restated: (mode, state feature, state columns)."""
+    """``detectFr3Replay`` restated: (mode, state feature, state columns).
+    Joints only for the FR3 family; pose columns for any robot (the URDF
+    viewer's robots are ``replayKind``'s business, not restated here)."""
     lower = robot_type.strip().lower()
     fr3 = any(word in lower for word in rule["family"])
-    if not fr3 and lower not in rule["generic"]:
-        return "none", None, []
     features: dict[str, list[tuple[str | None, str]]] = {}
     for key in keys:
         feature, found, name = key.partition(rule["delimiter"])
@@ -490,9 +490,9 @@ def test_the_converted_dataset_carries_the_decided_robot_type(
     block = read_json(dataset / "meta/levi_conversion.json")["joint_positions"]
     assert block["robot_type"] == expected and block["robot_type_basis"]
     mode, _, _ = detect(rule, info["robot_type"], flat_keys(info, rule["delimiter"]))
-    # franka_fr3 is drawn from joints, generic_arm as a pose, anything else
-    # stays on the viewer it already had
-    assert mode == {"franka_fr3": "joints", "generic_arm": "pose"}.get(expected, "none")
+    # franka_fr3 is drawn from joints; generic_arm and any other robot without
+    # a URDF viewer of its own (my_arm) as a pose, never as an FR3 arm
+    assert mode == {"franka_fr3": "joints"}.get(expected, "pose")
 
 
 def test_recap_from_a_dataset_with_joint_columns_drops_them(converted, tmp_path):
