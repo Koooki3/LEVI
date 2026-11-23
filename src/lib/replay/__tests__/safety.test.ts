@@ -31,6 +31,17 @@ describe("angle ranges are read modulo 2π, as the recording client reads them",
     expect(offsetFromRangeStart(1.4, 1.5)).toBeCloseTo(2 * Math.PI - 0.1, 12);
   });
 
+  test("an unwrapped angle more than a turn away is read modulo 2π too (raw.py unwraps)", () => {
+    const TAU = 2 * Math.PI;
+    expect(angleInRange(3.2 + TAU, [1.5, 4.03])).toBe(true);
+    expect(angleInRange(3.2 + 2 * TAU, [1.5, 4.03])).toBe(true);
+    expect(angleInRange(3.2 - 2 * TAU, [1.5, 4.03])).toBe(true);
+    expect(angleInRange(1.0 + TAU, [1.5, 4.03])).toBe(false);
+    expect(angleInRange(1.0 - 2 * TAU, [1.5, 4.03])).toBe(false);
+    expect(offsetFromRangeStart(1.5 + TAU + 0.1, 1.5)).toBeCloseTo(0.1, 12);
+    expect(offsetFromRangeStart(1.5 - 2 * TAU + 0.1, 1.5)).toBeCloseTo(0.1, 12);
+  });
+
   test("the bounds themselves are inside; a value that is not a number claims nothing", () => {
     expect(angleInRange(4.03, [1.5, 4.03])).toBe(true);
     expect(angleInRange(1.5, [1.5, 4.03])).toBe(true);

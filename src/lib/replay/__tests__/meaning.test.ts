@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { FR3_JOINT_LIMITS } from "@/lib/robot-studio/fr3-kinematics";
 import { ROBOTIQ_STROKE_M } from "@/lib/robot-studio/robotiq-2f85";
 import { detectFr3Replay } from "../fr3-columns";
+import { NO_DECLARATIONS } from "../declarations";
 import { SAMPLED_ROW_COUNT, buildReplayData, gripperLevel } from "../frames";
 
 // What the replay says the data means: the readout's recorded values, the
@@ -181,5 +182,68 @@ describe("how open the gripper is", () => {
       "observation.state | gripper": i,
     }));
     expect(buildReplayData(droid, rows)!.gripperLevels).toBeNull();
+  });
+});
+
+describe("a gripper column the dataset declares to be LEVI's command", () => {
+  // A browsing view with measured FR3 joints says franka_fr3, so robot_type
+  // no longer tells that `gripper` is LEVI's open = 1 command;
+  // meta/levi_replay.json does (declarations.ts, gripperCommandKeys).
+  const detection = detectFr3Replay({ robot_type: "franka_fr3" }, [
+    "timestamp",
+    ...keys("observation.joint_positions", jointNames),
+    ...keys("observation.state", [...poseNames, "gripper"]),
+  ]);
+  const rows = Array.from({ length: 4 }, (_, i) => ({
+    timestamp: i,
+    ...Object.fromEntries(
+      jointNames.map((n, c) => [`observation.joint_positions | ${n}`, mid(c)]),
+    ),
+    ...Object.fromEntries(
+      poseNames.map((n) => [`observation.state | ${n}`, 0.1]),
+    ),
+    "observation.state | gripper": i < 2 ? 1 : 0,
+  }));
+
+  test("declared: read as the command, with levels for the path's colours", () => {
+    expect(detection.gripperKind).toBe("unknown");
+    const data = buildReplayData(detection, rows, {
+      ...NO_DECLARATIONS,
+      gripperCommandKeys: ["observation.state | gripper", "action | gripper"],
+    })!;
+    expect(data.gripperKind).toBe("command");
+    expect(Array.from(data.gripperLevels!)).toEqual([1, 1, 0, 0]);
+  });
+
+  test("not declared, or another column declared: still unknown, and nothing coloured", () => {
+    for (const keysDeclared of [[], ["observation.other | gripper"]]) {
+      const data = buildReplayData(detection, rows, {
+        ...NO_DECLARATIONS,
+        gripperCommandKeys: keysDeclared,
+      })!;
+      expect(data.gripperKind).toBe("unknown");
+      expect(data.gripperLevels).toBeNull();
+    }
+  });
+
+  test("a measured width is never relabelled a command", () => {
+    const withWidth = detectFr3Replay({ robot_type: "franka_fr3" }, [
+      "timestamp",
+      ...keys("observation.joint_positions", jointNames),
+      ...keys("observation.state", [...poseNames, "gripper"]),
+      "observation.gripper_width | gripper_width",
+    ]);
+    const data = buildReplayData(
+      withWidth,
+      rows.map((row) => ({
+        ...row,
+        "observation.gripper_width | gripper_width": 0.04,
+      })),
+      {
+        ...NO_DECLARATIONS,
+        gripperCommandKeys: ["observation.state | gripper"],
+      },
+    )!;
+    expect(data.gripperKind).toBe("width");
   });
 });
