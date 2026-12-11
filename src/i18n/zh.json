@@ -6936,5 +6936,17 @@
   "viewer.replay3d.objects.readout": "{label} 中心（m）：{values}",
   "viewer.replay3d.objects.error": "转换没有带上本片段的物体：{reason}",
   "viewer.replay3d.objects.missing": "数据集为本片段声明了物体，但读不到它们的位姿文件，所以没有绘制。",
-  "viewer.replay3d.objects.noSize": "没有声明尺寸、未绘制的物体（{count} 个）：{names}。"
+  "viewer.replay3d.objects.noSize": "没有声明尺寸、未绘制的物体（{count} 个）：{names}。",
+  "The deletion scope changed. Preview again.": "删除范围已变化，请重新预览。",
+  "Preview this session’s rollout and exclusive annotation, Value and analysis files before confirming deletion.": "确认删除前，先预览本会话的 rollout、独占标注、Value 和分析文件范围。",
+  "Also delete rollout and exclusive annotation, Value and analysis files": "一并删除 rollout、独占标注、Value 和分析文件",
+  "Shared items and unavailable ownership checks will be listed in the preview. Uncheck to remove only the session record.": "预览会列出共享项和无法证明归属的范围。取消勾选可只移除会话记录。",
+  "Deletion scope": "删除范围",
+  "Deletion is unavailable because ownership or active writers could not be verified. No files were deleted.": "归属或写入者退出状态尚未全部核实，目前无法删除。没有删除任何文件。",
+  "Rollout files": "Rollout 文件",
+  "Source folders": "源文件夹",
+  "Exclusive annotation and analysis files": "独占标注和分析项",
+  "Exclusive items": "独占项",
+  "Shared members requiring updates": "需要更新的共享成员",
+  "Items kept or requiring further checks": "保留或需要进一步核实的项"
 }

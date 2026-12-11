@@ -54,7 +54,7 @@ const scope: DeletionPlan = {
   blockers: ["writer_descendants_not_verified"],
 };
 const button = (host: HTMLElement, text: string) =>
-  Array.from(host.querySelectorAll("button")).find(
+  Array.from(document.body.querySelectorAll("button")).find(
     (node) => node.textContent?.trim() === text,
   ) ?? null;
 
@@ -78,7 +78,8 @@ describe("session source deletion preview", () => {
     );
     await click(button(host, "Delete session"));
     expect(
-      (host.querySelector("input[type=checkbox]") as HTMLInputElement).checked,
+      (document.body.querySelector("input[type=checkbox]") as HTMLInputElement)
+        .checked,
     ).toBe(true);
     expect(calls).toHaveLength(0);
     await click(button(host, "Preview deletion"));
@@ -96,12 +97,16 @@ describe("session source deletion preview", () => {
         },
       },
     ]);
-    expect(host.textContent).toContain("No files were deleted.");
-    expect(host.textContent).toContain("/fake-rollouts/model/task/demo_0000");
-    expect(host.textContent).toContain("/fake-workspace/values/v1");
-    expect(host.textContent).toContain("/fake-workspace/shared-library");
+    expect(document.body.textContent).toContain("No files were deleted.");
+    expect(document.body.textContent).toContain(
+      "/fake-rollouts/model/task/demo_0000",
+    );
+    expect(document.body.textContent).toContain("/fake-workspace/values/v1");
+    expect(document.body.textContent).toContain(
+      "/fake-workspace/shared-library",
+    );
     expect(button(host, "Delete")).toBeNull();
-    expect(host.querySelector("[role=alertdialog]")).toBeNull();
+    expect(document.body.querySelector("[role=alertdialog]")).toBeNull();
     await click(button(host, "Close"));
     expect(calls).toHaveLength(1);
   });
@@ -128,14 +133,16 @@ describe("session source deletion preview", () => {
       />,
     );
     await click(button(host, "Delete session"));
-    await click(host.querySelector("input[type=checkbox]"));
+    await click(document.body.querySelector("input[type=checkbox]"));
     await click(button(host, "Preview deletion"));
     expect(calls[0].body).toMatchObject({
       run_id: "run-a",
       delete_data: false,
     });
-    expect(host.querySelector("[role=alertdialog]")).toBeTruthy();
-    expect(host.textContent).toContain("Only the evaluation session record");
+    expect(document.body.querySelector("[role=alertdialog]")).toBeTruthy();
+    expect(document.body.textContent).toContain(
+      "Only the evaluation session record",
+    );
     expect(calls).toHaveLength(1);
     await click(button(host, "Delete"));
     expect(calls[1]).toMatchObject({
@@ -167,7 +174,7 @@ describe("session source deletion preview", () => {
       );
       await click(button(host, "Delete session"));
       await click(button(host, "Preview deletion"));
-      expect(host.textContent).toContain(
+      expect(document.body.textContent).toContain(
         "The deletion scope changed. Preview again.",
       );
       expect(button(host, "Delete")).toBeNull();
@@ -195,10 +202,10 @@ describe("session source deletion preview", () => {
       />,
     );
     await act(async () => resolve(scope));
-    expect(host.textContent).not.toContain(
+    expect(document.body.textContent).not.toContain(
       "/fake-rollouts/model/task/demo_0000",
     );
-    expect(host.querySelector("[role=alertdialog]")).toBeNull();
+    expect(document.body.querySelector("[role=alertdialog]")).toBeNull();
     expect(button(host, "Delete")).toBeNull();
   });
 });

@@ -6936,5 +6936,17 @@
   "viewer.replay3d.objects.readout": "{label} centre (m): {values}",
   "viewer.replay3d.objects.error": "The conversion left this episode's objects out: {reason}",
   "viewer.replay3d.objects.missing": "The dataset declares objects for this episode, but their pose file could not be read, so none are drawn.",
-  "viewer.replay3d.objects.noSize": "Objects without a declared size, not drawn ({count}): {names}."
+  "viewer.replay3d.objects.noSize": "Objects without a declared size, not drawn ({count}): {names}.",
+  "The deletion scope changed. Preview again.": "The deletion scope changed. Preview again.",
+  "Preview this session’s rollout and exclusive annotation, Value and analysis files before confirming deletion.": "Preview this session’s rollout and exclusive annotation, Value and analysis files before confirming deletion.",
+  "Also delete rollout and exclusive annotation, Value and analysis files": "Also delete rollout and exclusive annotation, Value and analysis files",
+  "Shared items and unavailable ownership checks will be listed in the preview. Uncheck to remove only the session record.": "Shared items and unavailable ownership checks will be listed in the preview. Uncheck to remove only the session record.",
+  "Deletion scope": "Deletion scope",
+  "Deletion is unavailable because ownership or active writers could not be verified. No files were deleted.": "Deletion is unavailable because ownership or active writers could not be verified. No files were deleted.",
+  "Rollout files": "Rollout files",
+  "Source folders": "Source folders",
+  "Exclusive annotation and analysis files": "Exclusive annotation and analysis files",
+  "Exclusive items": "Exclusive items",
+  "Shared members requiring updates": "Shared members requiring updates",
+  "Items kept or requiring further checks": "Items kept or requiring further checks"
 }

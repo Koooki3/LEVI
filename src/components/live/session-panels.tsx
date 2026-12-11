@@ -448,6 +448,7 @@ export function SessionCard({
                     group: s.group,
                     task_folder: s.task_folder,
                     session_id: s.session_id,
+                    run_id: s.run_id,
                   }
                 : null
             }

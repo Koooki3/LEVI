@@ -21,7 +21,31 @@ export type ManagementRequest = <T>(
 ) => Promise<T>;
 
 export interface DeletionPlan {
-  confirmation: string;
+  schema?: string;
+  confirmation?: string;
+  ready_for_deletion?: boolean;
+  identity?: {
+    root: string;
+    group: string;
+    task_folder: string;
+    session_id: string;
+    run_id: string;
+  };
+  source_files?: string[];
+  source_candidates?: string[];
+  derived?: {
+    exclusive: { kind: string; path: string }[];
+    member_updates: {
+      kind: string;
+      path: string;
+      remove_indices: number[];
+      retain_indices: number[];
+    }[];
+    retained: { path: string; reason: string }[];
+    pending: string[];
+  };
+  retained?: { kind?: string; path: string; reason: string }[];
+  blockers?: string[];
   files: number;
   bytes: number;
   paths: string[];
@@ -34,6 +58,7 @@ export type LiveDeletionTarget =
       group: string;
       task_folder: string;
       session_id: string;
+      run_id?: string | null;
     }
   | { kind: "dataset"; name: string };
 
@@ -46,6 +71,9 @@ function deletionRequest(target: LiveDeletionTarget, deleteFiles: boolean) {
         group: target.group,
         task_folder: target.task_folder,
         session_id: target.session_id,
+        ...(target.run_id
+          ? { run_id: target.run_id, delete_data: deleteFiles }
+          : {}),
       },
     };
   }
@@ -76,6 +104,18 @@ export function LiveDeleteButton({
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const [error, setError] = useState("");
+  const generation = useRef(0);
+  const targetKey = JSON.stringify(target);
+  const planKey = useRef("");
+  const scopeKey = targetKey + ":" + deleteFiles;
+  useEffect(() => {
+    generation.current++;
+    locked.current = false;
+    setPlan(null);
+    setChoose(false);
+    setBusy(false);
+    setError("");
+  }, [targetKey]);
   // The object became unsafe to delete (a session started again, a pipeline
   // took work) while a dialog was open: that preview no longer holds.
   useEffect(() => {
@@ -103,29 +143,79 @@ export function LiveDeleteButton({
     locked.current = true;
     setBusy(true);
     setError("");
+    setPlan(null);
+    planKey.current = "";
     const call = deletionRequest(target, deleteFiles);
+    const current = ++generation.current;
     try {
       const result = await request<DeletionPlan>(
         "POST",
         `${call.path}/deletion-plan`,
         call.body,
       );
-      setPlan(result);
+      if (current !== generation.current) return;
+      if (target.kind === "session" && target.run_id && deleteFiles) {
+        const identity = result.identity;
+        if (
+          !identity ||
+          identity.root !== target.root ||
+          identity.group !== target.group ||
+          identity.task_folder !== target.task_folder ||
+          identity.session_id !== target.session_id ||
+          identity.run_id !== target.run_id ||
+          result.ready_for_deletion !== false ||
+          result.schema !== "levi.live.session-data-plan.v1" ||
+          !Number.isSafeInteger(result.files) ||
+          result.files < 0 ||
+          !Number.isSafeInteger(result.bytes) ||
+          result.bytes < 0 ||
+          !Array.isArray(result.source_candidates) ||
+          !result.source_candidates.every((path) => typeof path === "string") ||
+          !result.derived ||
+          !Array.isArray(result.derived.exclusive) ||
+          !Array.isArray(result.derived.member_updates) ||
+          !Array.isArray(result.derived.retained) ||
+          !result.derived.exclusive.every(
+            (row) => typeof row.path === "string",
+          ) ||
+          !result.derived.member_updates.every(
+            (row) => typeof row.path === "string",
+          ) ||
+          !result.derived.retained.every((row) => typeof row.path === "string")
+        ) {
+          throw new Error(t("The deletion scope changed. Preview again."));
+        }
+      }
+      planKey.current = scopeKey;
+      setPlan({ ...result, paths: result.paths ?? result.source_files ?? [] });
       setChoose(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (current === generation.current)
+        setError(e instanceof Error ? e.message : String(e));
     } finally {
-      locked.current = false;
-      setBusy(false);
+      if (current === generation.current) {
+        locked.current = false;
+        setBusy(false);
+      }
     }
   }
 
   async function apply() {
-    if (!target || !plan || locked.current || blocked) return;
+    if (
+      !target ||
+      !plan ||
+      !plan.confirmation ||
+      plan.ready_for_deletion === false ||
+      planKey.current !== scopeKey ||
+      locked.current ||
+      blocked
+    )
+      return;
     locked.current = true;
     setBusy(true);
     setError("");
     const call = deletionRequest(target, deleteFiles);
+    const current = ++generation.current;
     try {
       const result = await request<{ cleanup_pending?: boolean }>(
         "DELETE",
@@ -135,6 +225,7 @@ export function LiveDeleteButton({
           confirmation: plan.confirmation,
         },
       );
+      if (current !== generation.current) return;
       setPlan(null);
       const dataset = target.kind === "dataset";
       toast.show(
@@ -157,6 +248,7 @@ export function LiveDeleteButton({
       );
       onChanged?.();
     } catch (e) {
+      if (current !== generation.current) return;
       setPlan(null);
       const message = e instanceof Error ? e.message : String(e);
       setError(message);
@@ -172,8 +264,10 @@ export function LiveDeleteButton({
         duration: null,
       });
     } finally {
-      locked.current = false;
-      setBusy(false);
+      if (current === generation.current) {
+        locked.current = false;
+        setBusy(false);
+      }
     }
   }
 
@@ -188,8 +282,11 @@ export function LiveDeleteButton({
         aria-label={`${t(label)}: ${title}`}
         onClick={() => {
           setError("");
-          if (target?.kind === "dataset") {
-            setDeleteFiles(false);
+          if (
+            target?.kind === "dataset" ||
+            (target?.kind === "session" && target.run_id)
+          ) {
+            setDeleteFiles(target.kind === "session");
             setChoose(true);
           } else void preview();
         }}
@@ -205,7 +302,7 @@ export function LiveDeleteButton({
       <Dialog
         container={typeof document === "undefined" ? undefined : document.body}
         open={choose}
-        title={`${t("Delete pipeline")}: ${title}`}
+        title={`${t(label)}: ${title}`}
         onClose={() => {
           if (!locked.current) setChoose(false);
         }}
@@ -224,16 +321,24 @@ export function LiveDeleteButton({
       >
         <p>
           {t(
-            "Remove this pipeline from the live list. Original rollout files are kept.",
+            target?.kind === "session"
+              ? "Preview this session’s rollout and exclusive annotation, Value and analysis files before confirming deletion."
+              : "Remove this pipeline from the live list. Original rollout files are kept.",
           )}
         </p>
         <Checkbox
           checked={deleteFiles}
           disabled={busy}
           onChange={(e) => setDeleteFiles(e.target.checked)}
-          label={t("Also delete mirrored data and viewer files")}
+          label={t(
+            target?.kind === "session"
+              ? "Also delete rollout and exclusive annotation, Value and analysis files"
+              : "Also delete mirrored data and viewer files",
+          )}
           description={t(
-            "This frees local space and cannot be undone. Original rollout files are kept.",
+            target?.kind === "session"
+              ? "Shared items and unavailable ownership checks will be listed in the preview. Uncheck to remove only the session record."
+              : "This frees local space and cannot be undone. Original rollout files are kept.",
           )}
         />
         {error && (
@@ -242,9 +347,75 @@ export function LiveDeleteButton({
           </p>
         )}
       </Dialog>
+      <Dialog
+        container={typeof document === "undefined" ? undefined : document.body}
+        open={
+          !!plan &&
+          plan.ready_for_deletion === false &&
+          planKey.current === scopeKey
+        }
+        title={`${t("Deletion scope")}: ${title}`}
+        onClose={() => setPlan(null)}
+        footer={<Button onClick={() => setPlan(null)}>{t("Close")}</Button>}
+      >
+        <p role="status">
+          {t(
+            "Deletion is unavailable because ownership or active writers could not be verified. No files were deleted.",
+          )}
+        </p>
+        {plan && (
+          <>
+            <p>
+              {t("Rollout files")}: {plan.files} ·{" "}
+              {(plan.bytes / 1048576).toFixed(2)} MiB
+            </p>
+            <details>
+              <summary>{t("Source folders")}</summary>
+              <span className="pg-live-deletion-paths">
+                {plan.source_candidates?.map((path) => (
+                  <code key={path}>{path}</code>
+                ))}
+              </span>
+            </details>
+            <p>
+              {t("Exclusive annotation and analysis files")}:{" "}
+              {plan.derived?.exclusive.length ?? 0}
+            </p>
+            <details>
+              <summary>{t("Exclusive items")}</summary>
+              <span className="pg-live-deletion-paths">
+                {plan.derived?.exclusive.map((row) => (
+                  <code key={row.path}>{row.path}</code>
+                ))}
+              </span>
+            </details>
+            <p>
+              {t("Shared members requiring updates")}:{" "}
+              {plan.derived?.member_updates.length ?? 0}
+            </p>
+            <details>
+              <summary>{t("Items kept or requiring further checks")}</summary>
+              <span className="pg-live-deletion-paths">
+                {[
+                  ...(plan.retained ?? []),
+                  ...(plan.derived?.retained ?? []),
+                  ...(plan.derived?.member_updates ?? []),
+                ].map((row) => (
+                  <code key={row.path}>{row.path}</code>
+                ))}
+              </span>
+            </details>
+          </>
+        )}
+      </Dialog>
       <ConfirmDialog
         container={typeof document === "undefined" ? undefined : document.body}
-        open={!!plan}
+        open={
+          !!plan &&
+          plan.ready_for_deletion !== false &&
+          !!plan.confirmation &&
+          planKey.current === scopeKey
+        }
         title={`${t(label)}: ${title}`}
         tone="danger"
         busy={busy}
