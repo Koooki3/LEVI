@@ -81,7 +81,7 @@ provenance 引用。几何和持物证据还要求状态机、观测、事实中
 | `approach_verified`、`at_grasp_pose` | `calibrated_geometry_verifier` |
 | `holding_verified` | `object_following_verifier` |
 
-录制／verified 来源的裸布尔值保持未知；旧合成布尔值只作为明确标记的 fixture。
+`recorded_measurement` 来源的裸布尔值保持未知；旧合成布尔值只作为明确标记的 fixture；`verified_measurement` 的裸布尔值（持物事实的生产契约，`evidence_kind="verified_measurement_booleans"`）照旧通过，报告仍写明 `independently_verified=false`。
 缺失、过期、未来、重复、矛盾或串到其他对象的事实会拒绝整个证据包，新观测不能刷新旧事实。
 开度或闭爪命令不构成物体随动证据。即使证据包一致，也只请求离线技能，不放行真机或原始模型动作。
 

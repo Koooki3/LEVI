@@ -190,8 +190,10 @@ def resolve_gate_evidence(
 ) -> dict:
     """Resolve facts for offline reports or a gate, retaining rejected claims.
 
-    Legacy synthetic booleans remain fixture inputs. Recorded/verified bare
-    booleans are unknown: source labels alone never supply provenance. A state
+    Bare booleans of ``synthetic_measurement`` (fixtures) and of
+    ``verified_measurement`` (``holding.py``'s facts, whose every reading carries
+    the reader's proof) are used as before. Bare ``recorded_measurement``
+    booleans are unknown: a source label alone never supplies provenance. A state
     supplies the gate's target, epoch and current calibration context; without
     one this function checks only the observation's self-declared context.
     """
@@ -203,8 +205,12 @@ def resolve_gate_evidence(
         raise ValueError("invalid evidence clock or age limit")
     obs = observation
     synthetic = obs.source == "synthetic_measurement"
+    # The producer of a verified_measurement (holding.py) supplies bare booleans
+    # and no per-fact envelope; that production contract is unchanged. A
+    # recorded_measurement has no such producer: only valid FactEvidence counts.
+    bare_trusted = obs.source in ("synthetic_measurement", "verified_measurement")
     values = {
-        name: getattr(obs, name) if synthetic else None for name in FACT_NAMES
+        name: getattr(obs, name) if bare_trusted else None for name in FACT_NAMES
     }
     errors = []
     target = (state.target_object_id or state.sample_id) if state else (
@@ -279,7 +285,13 @@ def resolve_gate_evidence(
         "errors": errors,
         "facts": facts,
         "legacy_claims": {name: getattr(obs, name) for name in FACT_NAMES},
-        "evidence_kind": "synthetic" if synthetic else "provenance_bound_claims",
+        "evidence_kind": (
+            "synthetic"
+            if synthetic
+            else "verified_measurement_booleans"
+            if bare_trusted and not obs.facts
+            else "provenance_bound_claims"
+        ),
         "independently_verified": False,
     }
 
@@ -346,7 +358,10 @@ def advance_regrasp(
         "target_object_id": obs.target_object_id or obs.sample_id,
         "observation_id": obs.observation_id,
         "calibration_version": obs.calibration_version,
-        "evidence_kind": resolved["evidence_kind"],
+        # The decision keeps main's coarse label; the detail is in fact_resolution.
+        "evidence_kind": "synthetic"
+        if obs.source == "synthetic_measurement"
+        else "recorded_or_verified",
         "fact_resolution": resolved,
     }
 

@@ -115,8 +115,10 @@ that producer or independently verify perception (`independently_verified=false`
 | `approach_verified`, `at_grasp_pose` | `calibrated_geometry_verifier` |
 | `holding_verified` | `object_following_verifier` |
 
-Bare recorded/verified booleans remain unknown. Legacy synthetic booleans remain
-explicit fixture inputs. Missing, old, future, repeated, contradictory or foreign
+Bare `recorded_measurement` booleans remain unknown. Legacy synthetic booleans remain
+explicit fixture inputs, and bare `verified_measurement` booleans (the holding fact's
+production contract, `evidence_kind="verified_measurement_booleans"`) pass as before;
+the report still states `independently_verified=false`. Missing, old, future, repeated, contradictory or foreign
 facts reject the envelope; a fresh observation cannot refresh an old fact. Neither
 aperture nor a close command is object-following evidence. Even a consistent envelope
 only requests an offline skill; physical execution and raw model admission stay false.

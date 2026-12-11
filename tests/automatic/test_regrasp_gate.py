@@ -345,7 +345,36 @@ def recorded_context(**changes):
     )
 
 
-@pytest.mark.parametrize("source", ["recorded_measurement", "verified_measurement"])
+def test_a_verified_measurement_keeps_its_bare_booleans_for_the_gate():
+    # holding.HoldingFact.gate_observation() is the production producer: bare
+    # booleans, source verified_measurement, no per-fact envelope. Main's gate
+    # used them; only recorded sources need provenance-bound facts.
+    observation = replace(measured(1), source="verified_measurement")
+    _, answer = step(initial(), observation)
+    assert answer["required_skill"] == "open_gripper"
+    resolution = answer["evidence"]["fact_resolution"]
+    assert resolution["values"]["empty_verified"] is True
+    assert resolution["evidence_kind"] == "verified_measurement_booleans"
+    assert resolution["independently_verified"] is False
+    assert answer["evidence"]["evidence_kind"] == "recorded_or_verified"
+
+
+def test_a_bad_supplied_fact_still_invalidates_a_verified_measurement():
+    observation = recorded_contract_fixture(empty_verified=True)
+    bad = replace(observation.facts[0], provenance=None, source="verified_measurement")
+    observation = replace(
+        observation,
+        source="verified_measurement",
+        empty_verified=True,
+        facts=(bad,),
+    )
+    _, answer = step(recorded_context(), observation)
+    resolution = answer["evidence"]["fact_resolution"]
+    assert resolution["errors"] and answer["required_skill"] is None
+    assert resolution["values"]["empty_verified"] is None
+
+
+@pytest.mark.parametrize("source", ["recorded_measurement"])
 def test_source_label_and_bare_positive_claims_cannot_unlock_skills(source):
     observation = replace(measured(1), source=source)
     updated, answer = step(initial(), observation)
