@@ -107,6 +107,8 @@ describe("the marvel0 with its action cards", () => {
         // the offline rehearsal card of step 5 is not folded any more: its
         // catalog (offline, a GET) is read with the page
         "/api/levi/marvel0/reset-harness",
+        // and its saved reviews (offline, a GET)
+        "/api/levi/marvel0/reset-harness/reviews",
         "/api/levi/marvel0/speech?model_id=pi05_fr3_all_step49999",
       ]),
     );
