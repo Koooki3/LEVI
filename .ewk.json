@@ -12,13 +12,8 @@
   "instruction_files": [
     "AGENTS.md",
     "CLAUDE.md",
-    ".claude/skills/agent-brief/SKILL.md",
-    ".claude/skills/autoresearch/SKILL.md",
     ".claude/skills/engineering-workflow/SKILL.md",
-    ".claude/skills/levi-overview/SKILL.md",
-    ".claude/skills/paper-to-spec/SKILL.md",
     ".claude/skills/skill-lifecycle/SKILL.md",
-    ".claude/skills/systematic-test-audit/SKILL.md",
     "docs/AGENTS.md",
     "levi/agent/skills/annotation-validation/SKILL.md",
     "levi/agent/skills/dataset-review/SKILL.md",
@@ -26,5 +21,11 @@
     "levi/agent/skills/object-annotation/SKILL.md",
     "levi/agent/skills/review-and-export/SKILL.md",
     "levi/agent/skills/temporal-annotation/SKILL.md"
-  ]
+  ],
+  "levi_instruction_budgets": {
+    "AGENTS.md": 2048,
+    "CLAUDE.md": 64,
+    ".claude/skills/engineering-workflow/SKILL.md": 6216,
+    ".claude/skills/skill-lifecycle/SKILL.md": 2657
+  }
 }

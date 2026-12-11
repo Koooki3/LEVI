@@ -49,6 +49,8 @@ _USER = re.escape(HOME.name)
 
 _PORTS = "|".join(str(p) for p in ROBOT_PORTS)
 _HOST = r"(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?|10\.42\.0\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})"
+_CFG_OPTS = (r"(?:\s+(?:--(?:global|local|system|worktree|show-origin|show-scope|bool|int|path|type[= ]\S+|file[= ]\S+)"
+             r"|-f\s+\S+))*")
 RULES_BASH: list[tuple[str, re.Pattern[str], str]] = [
     ("robot-ports", re.compile(rf"{_HOST}['\"]?\s*[:,]\s*['\"]?(?:{_PORTS})\b"),
      ("real-robot / policy-server / learner port (5000 5001 5100 7470 8000 8010): never connect unless the user "
@@ -64,8 +66,14 @@ RULES_BASH: list[tuple[str, re.Pattern[str], str]] = [
      "this repository uses bun only (LEVI/.runtime/bun-linux-x64/bun)"),
     ("push", re.compile(r"\bgit\b(?:\s+-C\s+\S+)?(?:\s+-c\s+\S+)*\s+push\b"),
      "push LEVI only through lab/levi-hub/deploy_push.sh (R19); other repositories are pushed by the user"),
-    ("push", re.compile(r"\bgit\b(?:\s+-C\s+\S+)?\s+config\b(?!\s+(?:--get|-l|--list|--get-regexp)\b)"),
-     "do not change git config or the author identity"),
+    # Only writes: reading the identity (`git config user.name`, `--get-regexp`, `--list`) is how an agent finds out
+    # it cannot commit, and refusing it stopped five of eighteen ablation runs (2026-12-11).
+    ("push", re.compile(
+        r"\bgit\b(?:\s+-C\s+\S+)?(?:\s+-c\s+\S+)*\s+config\b(?:"
+        rf"{_CFG_OPTS}\s+(?:set|unset|edit|rename-section|remove-section)\b"
+        r"|[^|;&\n]*\s(?:--unset(?:-all)?|--add|--replace-all|--edit|-e|--rename-section|--remove-section)\b"
+        rf"|{_CFG_OPTS}\s+[A-Za-z][\w-]*(?:\.[\w.-]+)+\s+(?![|;&)>]|2>)[^\s|;&)])"),
+     "do not change git config or the author identity (reading it is fine)"),
 ]
 DEPLOY_PUSH = re.compile(r"(?:^|[\s/])deploy_push\.sh\b")
 FORCE = re.compile(r"(?:\bpush\b|deploy_push\.sh)[^|;&]*(?:\s--force\b|\s-f\b|\s--force-with-lease\b|\s\+\S)")

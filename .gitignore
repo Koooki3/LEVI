@@ -55,7 +55,7 @@ backend/__pycache__/
 # claude code local settings (personal session state, permissions, etc.)
 .claude/*
 # ...except repo-level skills, which are meant to be committed and shared —
-# see .claude/skills/systematic-test-audit/SKILL.md
+# (engineering-workflow, skill-lifecycle; checked by scripts/check_skills.py)
 !.claude/skills/
 !.claude/settings.json
 

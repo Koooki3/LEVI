@@ -60,6 +60,12 @@ def test_every_instruction_file_in_the_repository_is_reviewed():
     assert not missing, f".ewk.json instruction_files lists files that do not exist: {missing}"
 
 
+def test_every_listed_instruction_file_exists():
+    """A deleted skill or rule file leaves no entry behind: the list is the reviewed inventory, not a wish list."""
+    missing = [f for f in CONF["instruction_files"] if not (ROOT / f).exists()]
+    assert not missing, f".ewk.json instruction_files lists files that do not exist: {missing} (drop the entries)"
+
+
 @pytest.mark.parametrize("rel", sorted(CONF.get("levi_instruction_budgets", {})))
 def test_instruction_file_stays_within_its_byte_budget(rel):
     budget = CONF["levi_instruction_budgets"][rel]
