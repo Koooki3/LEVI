@@ -11,11 +11,12 @@ import subprocess
 import sys
 import time
 
+import pytest
 from conftest import scaled
 from live_helpers import Rollouts
 from test_live_catalogue import NAME, PROJECT, config, intake
 
-from levi import children
+from levi import children, jobs
 from levi.live import config as live_config
 from levi.live import jsonio, resources
 
@@ -206,3 +207,37 @@ def test_stop_workers_marks_what_it_stops_unless_the_caller_gives_up_on_it(monke
     jobs.STOPPED.clear()
     jobs.stop_workers(interrupted=False)
     assert jobs.STOPPED == set()
+
+
+def test_a_job_that_outlives_a_timed_out_build_stays_a_failure(monkeypatch):
+    """Review 2026-12-11 M4: after a timeout the finally-stop must not turn a job
+    that is still alive into an 'interrupted' one (every later pass would rebuild it)."""
+    from levi.live import catalogue
+
+    calls = []
+
+    def outran(*a, **k):
+        raise RuntimeError("view build did not finish in an hour")
+
+    monkeypatch.setattr(catalogue, "_ensure_dataset", outran)
+    monkeypatch.setattr(jobs, "stop_workers", lambda interrupted=True: calls.append(interrupted))
+    monkeypatch.setattr(jobs, "wait_idle", lambda timeout: True)  # a job thread is still alive
+    with pytest.raises(RuntimeError):
+        catalogue.ensure_dataset(object(), "demo")
+    assert calls == [False, False]
+
+
+def test_a_job_still_alive_after_a_stop_is_interrupted(monkeypatch):
+    from levi.live import catalogue
+
+    calls = []
+
+    def stopped(*a, **k):
+        raise catalogue.Stopped()
+
+    monkeypatch.setattr(catalogue, "_ensure_dataset", stopped)
+    monkeypatch.setattr(jobs, "stop_workers", lambda interrupted=True: calls.append(interrupted))
+    monkeypatch.setattr(jobs, "wait_idle", lambda timeout: True)
+    with pytest.raises(catalogue.Stopped):
+        catalogue.ensure_dataset(object(), "demo")
+    assert calls == [True, True]

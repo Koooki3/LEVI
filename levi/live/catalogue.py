@@ -503,6 +503,7 @@ def ensure_dataset(
     """Keep owned view jobs inside the management lock, including on stop."""
     from levi import jobs
 
+    interrupted = True  # what a job still alive at the end is: the owner stopped it ...
     try:
         return _ensure_dataset(
             config,
@@ -514,13 +515,15 @@ def ensure_dataset(
         )
     except BaseException as exc:
         # A stop is the owner's doing; a build that outran its hour is not.
-        jobs.stop_workers(
-            interrupted=isinstance(exc, (Stopped, KeyboardInterrupt, SystemExit))
-        )
+        interrupted = isinstance(exc, (Stopped, KeyboardInterrupt, SystemExit))
+        jobs.stop_workers(interrupted=interrupted)
         raise
     finally:
+        # ... unless the build failed (timeout): a job that outlives the first stop
+        # keeps that verdict, or every later pass would rebuild it for an hour
+        # (review 2026-12-11 M4).
         if jobs.wait_idle(10.0):
-            jobs.stop_workers()
+            jobs.stop_workers(interrupted=interrupted)
             jobs.wait_idle(10.0)
 
 
