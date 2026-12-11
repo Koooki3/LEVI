@@ -12,28 +12,20 @@ from pathlib import Path
 
 import pytest
 
+from levi.bootstrap import bun_path
+
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "test-isolated.ts"
 
 
 def bun() -> str | None:
-    common = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(ROOT),
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.strip()
-    shipped = (
-        Path(common).parent / ".runtime" / "bun-linux-x64" / "bun" if common else None
-    )
-    if shipped is not None and shipped.is_file():
+    """LEVI_TEST_BUN when set, else the project's own Bun (levi.bootstrap; a
+    worktree has none), else the one on PATH (CI installs it with setup-bun)."""
+    named = os.environ.get("LEVI_TEST_BUN")
+    if named:
+        return named if Path(named).is_file() else None
+    shipped = bun_path()
+    if shipped.is_file():
         return str(shipped)
     return shutil.which("bun")
 
