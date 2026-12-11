@@ -72,7 +72,40 @@ def test_an_episode_trace_merges_stats_and_gate(live):
     assert out["summary"]["episodes"] == 2
     assert out["summary"]["stages_s"]["total"]["median"] == 25.0
     assert "decode_s" in out["unmeasured"]
-    assert out["sources"]["live"] == {"stats_records": 2, "gate_transitions": 3}
+    assert out["sources"]["live"] == {
+        "stats_records": 2,
+        "gate_transitions": 3,
+        "records_with_stages": 0,
+    }
+
+
+def test_a_stages_block_is_read_and_leaves_unmeasured():
+    """The live side's ``stages`` block (decode, PTS scan, hashing, queue, drain, peak memory): a field any
+    record carries leaves ``unmeasured``; a record without the block keeps nulls."""
+    base = stats.normalize({"demo": "demo_0001", "dataset": "g__t"})
+    newer = {
+        **base,
+        "stages": {
+            "decode_s": 0.8,
+            "pts_scan_s": 0.1,
+            "hash_s": 0.05,
+            "queue_s": 2.0,
+            "drain_wait_s": 1.5,
+            "drain_write_s": 0.3,
+            "cpu_rss_peak": 900_000,
+        },
+    }
+    old, new = trace.episode_trace(base), trace.episode_trace(newer)
+    assert set(old["measured"]) == set(trace.STAGE_FIELDS)
+    assert all(value is None for value in old["measured"].values())
+    assert (
+        new["measured"]["decode_s"] == 0.8
+        and new["measured"]["cpu_rss_peak"] == 900_000
+    )
+    assert trace.still_unmeasured([old]) == list(trace.UNMEASURED)
+    assert trace.still_unmeasured([old, new]) == ["gpu_memory_peak"]
+    summary = trace.summarize([old, new])
+    assert summary["measured"]["hash_s"]["n"] == 1
 
 
 def test_a_damaged_or_partial_record_gives_nulls_not_numbers(live):
@@ -137,7 +170,7 @@ def test_usage_and_cost_are_read_from_the_real_workspace_layout(tmp_path):
         assert out["usage"][0]["tokens"] == 9000 and out["usage"][0]["run_id"] == "r1"
         assert out["cost"][0]["tokens"] == 9000
         assert out["cost"][0]["token_source"] == "metered"
-        assert out["sources"]["workspace"] == {"usage_samples": 1, "cost_records": 1}
+        assert out["sources"]["workspace"] == {"usage_samples": 1, "cost_records": 1, "timed_calls": 0}
     assert [(p.stat().st_mtime_ns, p.stat().st_size) for p in watched] == before
     empty = trace.build(workspace=tmp_path / "none")
     assert empty["usage"] == [] and empty["cost"] == []

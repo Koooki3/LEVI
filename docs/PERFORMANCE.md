@@ -27,8 +27,12 @@ cost records. Each source is optional. Per labelled episode it gives a
 is stored), the stage times (mirror, plan, first request, commit, verdict),
 model seconds and tokens, the time not spent in the model, and how long the GPU
 gate was closed during the episode. `summary` gives the median, p90, max and mean
-of each. `unmeasured` lists what no record carries yet (frame decode,
-presentation-timestamp scan, hashing, queue time, peak memory). `calls` gives the
+of each. `measured` gives, per episode, the record's `stages` block: frame decode,
+presentation-timestamp scan and hashing of the evidence, the wait before the first
+request, the drain split into waiting for the run's last response and writing, and
+the worker's peak resident memory (KiB); older records have nulls there.
+`unmeasured` lists what no record read carries (GPU memory peak, and any stage
+field when every record predates the block). `calls` gives the
 distribution, per cached model call, of the time LEVI spent re-encoding evidence
 images and waiting for the request, the images and the bytes sent and received
 (`levi/inference/timing.py`; calls cached before it carry no such block). The usage

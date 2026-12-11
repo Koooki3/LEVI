@@ -16,9 +16,9 @@ Read-only and standard library only. It adds no store: the inputs are
 (``levi.paths.STATE``); the ledgers sit beside it, in ``outputs/LEVI/datasets``.
 
 Paths are passed in; this module never imports ``levi.paths`` (that reads the
-checkout's ``.env``). Stage figures LEVI does not record today (frame decode,
-presentation-timestamp scan, hashing, peak memory) are listed under
-``unmeasured`` instead of being invented.
+checkout's ``.env``). Stage figures come from a record's ``stages`` block; a field
+no record read carries (older records have none) is listed under ``unmeasured``
+instead of being invented.
 """
 
 import hashlib
@@ -30,7 +30,8 @@ from levi.harness import layout
 from levi.live import stats
 
 SCHEMA = "levi.performance.trace.v1"
-# What the trace would like to show and no record carries yet.
+# What the trace would like to show. A field leaves ``unmeasured`` once any record read carries it; older records
+# keep null for it.
 UNMEASURED = (
     "decode_s",
     "pts_scan_s",
@@ -38,6 +39,18 @@ UNMEASURED = (
     "queue_s",
     "cpu_rss_peak",
     "gpu_memory_peak",
+)
+# The ``stages`` block of a ``stats.jsonl`` record (``levi.live.stats``): evidence decoding, the presentation-
+# timestamp scan and hashing (``levi.agent.media.sample``), the wait before the first request, the drain split into
+# waiting for the run's last response and writing, and the worker's peak resident memory (KiB, ``ru_maxrss``).
+STAGE_FIELDS = (
+    "decode_s",
+    "pts_scan_s",
+    "hash_s",
+    "queue_s",
+    "drain_wait_s",
+    "drain_write_s",
+    "cpu_rss_peak",
 )
 _TAIL = 8 * 1024 * 1024
 
@@ -131,6 +144,7 @@ def episode_trace(row, gate_rows=None) -> dict:
             "completion_tokens": row["model"]["completion_tokens"],
             "images": row["model"]["images"],
         },
+        "measured": {name: stats.dig(row, "stages", name) for name in STAGE_FIELDS},
         "non_model_s": _diff(verdict, model_s) if model_s is not None else None,
         "gate": {
             "closed_wait_s": stats.dig(row, "gate", "closed_wait_s"),
@@ -161,7 +175,19 @@ def summarize(traces) -> dict:
         "prompt_tokens": stats.dist(pick("model", "prompt_tokens")),
         "images": stats.dist(pick("model", "images")),
         "gate_closed_s": stats.dist(pick("gate", "window", "closed_s")),
+        "measured": {name: stats.dist(pick("measured", name)) for name in STAGE_FIELDS},
     }
+
+
+def still_unmeasured(traces) -> list:
+    """UNMEASURED without the fields some trace carries a number for."""
+    seen = {
+        name
+        for t in traces
+        for name, value in (t.get("measured") or {}).items()
+        if stats.num(value) is not None
+    }
+    return [name for name in UNMEASURED if name not in seen]
 
 
 def workbench_state(workspace) -> Path:
@@ -293,9 +319,14 @@ def build(live_dir=None, workspace=None, since=None, limit=None) -> dict:
         out["sources"]["live"] = {
             "stats_records": len(rows),
             "gate_transitions": len(gate),
+            "records_with_stages": sum(
+                any(stats.num(v) is not None for v in t["measured"].values())
+                for t in traces
+            ),
         }
         out["episodes"] = traces
         out["summary"] = summarize(traces)
+        out["unmeasured"] = still_unmeasured(traces)
     if workspace is not None:
         usage = read_usage_samples(workspace)
         costs = read_costs(workspace)
