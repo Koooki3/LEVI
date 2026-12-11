@@ -2004,8 +2004,13 @@ class Supervisor:
         """The ticks sent are exactly the ones ``aeri_state.KEY_ATTEST`` names for
         the key (none for a key not in it): no more, no fewer, none twice. The
         order is the page's own. This stops a mistake; it is not a barrier against
-        a program of the same account, which can send the same list."""
+        a program of the same account, which can send the same list. A body with
+        no ``attest`` at all (a direct call; the route fills in ``[]``) names none:
+        that passes for a key that needs none and is refused for one that needs
+        ticks."""
         need = st.KEY_ATTEST.get(action, ())
+        if sent is None:
+            sent = []
         got = (
             list(sent)
             if isinstance(sent, (list, tuple)) and all(isinstance(c, str) for c in sent)

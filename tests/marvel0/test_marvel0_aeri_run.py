@@ -1768,6 +1768,36 @@ def test_a_key_that_needs_no_tick_takes_none(m):
     assert m.sup.key(body)["accepted"] is True and m.typed() == b"y"
 
 
+def test_a_direct_call_without_the_field_counts_as_no_ticks(m):
+    """Review of step 5, low 4: ``Supervisor.key`` without ``attest`` (a direct
+    call; the HTTP route fills in ``[]``) was refused even for a key that needs
+    no tick. Missing means none: it passes where none are needed."""
+    view = at_inventory(m)
+    body = m.body_for(view, "inventory_yes")
+    body.pop("attest")
+    assert m.sup.key(body)["accepted"] is True and m.typed() == b"y"
+
+
+def test_a_direct_call_without_the_field_is_still_refused_where_ticks_are_needed(
+    m, monkeypatch
+):
+    view = at_release(m)
+    body = m.body_for(view, "release_round")
+    body.pop("attest")
+    got = refusal(m.sup.key, body)
+    assert got[1] == "attest_incomplete" and got[2]["missing"] == ["scene_ready"]
+    assert m.typed() == b""
+    monkeypatch.setattr(st, "STALL_S", 0.3)
+    m.stop()
+    time.sleep(0.5)
+    assert m.look()["end"]["allowed"] is True
+    end = {"request_id": m.rid(), "confirm": st.END_PHRASE}  # (no attest at all)
+    got = refusal(m.sup.end, end)
+    assert got[1] == "attest_incomplete"
+    assert got[2]["missing"] == list(st.KEY_ATTEST["end"])
+    assert not [s for s in m.signals if s[2] == signal.SIGKILL]
+
+
 def test_the_phrase_keys_need_all_their_ticks(m):
     view = at_phrase(m)
     body = m.body_for(view, "execute")
