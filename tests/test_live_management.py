@@ -114,7 +114,7 @@ def live_http(live, monkeypatch):
 
     from levi.live import api
 
-    monkeypatch.setenv("LEVI_UI_TOKEN", "test-management-ui")
+    monkeypatch.setenv("LEVI_UI_TOKEN", "test-mgmt-ui")
     monkeypatch.setattr(api, "_config", lambda: live["config"])
     monkeypatch.setattr(api, "_own", lambda: live["config"].workspace)
     app = FastAPI()
@@ -129,7 +129,7 @@ def test_session_http_requires_a_person_and_hides_deleted_record(live, live_http
     before = path.read_bytes()
     assert len(live_http.get(endpoint).json()["sessions"]) == 1
     assert live_http.post(endpoint + "/deletion-plan", json=identity).status_code == 401
-    headers = {"x-levi-ui-token": "test-management-ui"}
+    headers = {"x-levi-ui-token": "test-mgmt-ui"}
     assert (
         live_http.post(
             endpoint + "/deletion-plan",
@@ -153,7 +153,7 @@ def test_session_http_requires_a_person_and_hides_deleted_record(live, live_http
 
 def test_pipeline_http_delete_clears_list_and_blocks_old_routes(live, live_http):
     endpoint = "/api/levi/live/datasets/" + live["name"]
-    headers = {"x-levi-ui-token": "test-management-ui"}
+    headers = {"x-levi-ui-token": "test-mgmt-ui"}
     plan = live_http.post(endpoint + "/deletion-plan", json={}, headers=headers)
     assert plan.status_code == 200
     removed = live_http.request(
@@ -178,7 +178,7 @@ def test_active_pipeline_http_returns_conflict_without_deleting(live, live_http)
     response = live_http.post(
         endpoint + "/deletion-plan",
         json={},
-        headers={"x-levi-ui-token": "test-management-ui"},
+        headers={"x-levi-ui-token": "test-mgmt-ui"},
     )
     assert response.status_code == 409
     assert not management.archived(live["config"], live["name"])
