@@ -10,6 +10,7 @@ by stubs that fail the test before anything is sent."""
 import errno
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -66,6 +67,30 @@ HOSTS = [
     socket.gethostname(),
     *this_hosts_addresses(),
 ]
+
+
+def test_no_test_imports_the_conftest_a_second_time():
+    """``from tests import conftest`` (or ``import tests.conftest``) runs
+    tests/conftest.py again under another module name; that run loads its own
+    copy of the guard and installs it over the first, so the guard a test reads
+    is no longer the one that refuses (2026-12-11: the netguard tests failed
+    whenever tests/test_agent_guard.py ran before them in one process). Use
+    ``from conftest import ...``, the module pytest already loaded."""
+    tests = Path(__file__).resolve().parent
+    again = re.compile(
+        r"^\s*(from\s+tests\s+import\s+conftest\b|import\s+tests\.conftest\b|from\s+tests\.conftest\s+import\b)",
+        re.MULTILINE,
+    )
+    found = [
+        f"{path.relative_to(tests.parent)}:{text[: m.start()].count(chr(10)) + 1}"
+        for path in sorted(tests.rglob("*.py"))
+        for text in [path.read_text(encoding="utf-8", errors="replace")]
+        for m in again.finditer(text)
+        if path != Path(__file__).resolve()
+    ]
+    assert not found, (
+        f"import the loaded conftest with 'from conftest import ...' instead: {found}"
+    )
 
 
 @pytest.mark.parametrize("host", HOSTS)

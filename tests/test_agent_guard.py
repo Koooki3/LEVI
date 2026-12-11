@@ -193,6 +193,10 @@ def test_project_settings_wire_the_guard_for_every_tool_it_checks():
 
 
 def test_robot_ports_match_the_test_network_guard():
-    from tests import conftest
+    # The conftest pytest already loaded: importing it again under another name
+    # ("from tests import conftest") runs it a second time and stacks a second
+    # network guard over the first, which broke the netguard tests whenever this
+    # file ran before them in one process.
+    from conftest import PROTECTED_PORTS
 
-    assert set(guard.ROBOT_PORTS) <= set(conftest.PROTECTED_PORTS)
+    assert set(guard.ROBOT_PORTS) <= set(PROTECTED_PORTS)
