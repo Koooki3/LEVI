@@ -437,3 +437,11 @@ def test_a_robot_safety_or_deletion_path_selects_every_robot_side_and_live_test(
     assert any("robot-safety or deletion path" in o for o in out["other"])
     plain = sel.select(["levi/other.py"], files)
     assert "tests/automatic/test_gate.py" not in plain["pytest"]["tests"]
+
+
+def test_every_safety_path_exists(tmp_path):
+    """A renamed safety module would silently drop out of the commit-tier rule."""
+    sel = load(tmp_path)
+    root = SCRIPT.parents[1]
+    missing = [p for p in sel.SAFETY_PATHS if not (root / p).exists()]
+    assert not missing, f"scripts/select_tests.py SAFETY_PATHS names paths that no longer exist: {missing}"

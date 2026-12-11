@@ -54,6 +54,43 @@ REFUSED = [
     ("others", "cat /root/.bashrc"),
     ("read-only", f"rm -rf {W}/data_robot/x"),
     ("read-only", f"echo x > {W}/LEVI/.state/outputs/a.json"),
+    # independent review 2026-12-11: bypasses that got through
+    ("push", "bash lab/levi-hub/deploy_push.sh feat/x && git push origin HEAD:main"),
+    ("push", "git --no-pager push"),
+    ("push", "git -c a=b -C LEVI push"),
+    ("push", 'git -C "my repo" push'),
+    ("push", '"git" push origin x'),
+    ("push", "env -u X git push"),
+    ("push", "bash -c 'git push origin x'"),
+    ("push", "cd x\ngit push"),
+    ("push", "git push origin +main"),
+    ("secrets", "cat .env.local"),
+    ("secrets", "cat LEVI/.env.production"),
+    ("secrets", "cat .state/agent/human.key"),
+    ("secrets", f"cat {H}/.cache/huggingface/token"),
+    ("secrets", "cat ~/.ssh/id_ed25519"),
+    ("secrets", "cat ~/.git-credentials"),
+    ("secrets", "cat ~/.config/gh/hosts.yml"),
+    ("kill-f", "kill -9 -1"),
+    ("kill-f", "kill -- -1"),
+    ("kill-f", "kill -TERM -4321"),
+    ("kill-f", "pkill python3"),
+    ("kill-f", "pkill -u marvel"),
+    ("kill-f", "pkill --full levi"),
+    ("others", f"ls {W}-other"),
+    ("read-only", "touch ~/.claude/settings.json"),
+    ("read-only", f"find {W}/data_robot/x -delete"),
+    ("read-only", f"python3 -c 'import shutil; shutil.rmtree(\"{W}/data_robot/x\")'"),
+    ("read-only", "rm -rf ~/work/wenkai/data_robot/x".replace("~/work/wenkai", W)),
+    ("robot-ports", "curl http://0:8000/act"),
+    ("robot-ports", "curl http://127.1:8000"),
+    ("robot-ports", "curl http://marvel:8000/"),
+    ("robot-ports", "curl http://172.17.0.1:8000"),
+    ("robot-ports", "uv run serve --server-port 8000"),
+    ("blind", "ls lab/levi-hub/gold/work/./generic-frozen"),
+    ("blind", "cat lab/levi-hub/gold/work/*/x.json"),
+    ("blind", "find lab/levi-hub/gold/work -name '*.json'"),
+    ("blind", "grep -r done lab/levi-hub/gold"),
 ]
 ALLOWED = [
     "uv run pytest tests/test_x.py",
@@ -71,6 +108,19 @@ ALLOWED = [
     "ss -ltnp",
     f"ls {W}/LEVI/lab/worktrees/x/.state/tmp",
     "git commit -m 'fix: port 8000 is documented'",
+    # review 2026-12-11: false positives that blocked normal work
+    'git commit -m "docs: never git push by hand"',
+    'grep -rn "git push" docs',
+    "ps -p 8000",
+    f"cp {W}/data_robot/x/meta.json derived/",
+    f"ls {W.rsplit('/', 1)[0]}/franka_control/src",
+    "kill 12345",
+    "kill -1 12345",
+    "pgrep -l python",
+    "sed -n 5000,5010p big.log",
+    "python3 -c 'print(range(1, 8000))'",
+    "ls lab/levi-hub/gold",
+    "rm -rf .state/tmp/build",
 ]
 
 
@@ -99,6 +149,12 @@ def test_blind_access_is_explicit_for_a_gold_annotator():
         ("Write", {"file_path": f"{H}/.claude/settings.json"}, "read-only"),
         ("Grep", {"path": f"{W}/LEVI/lab/levi-hub/gold/work/screws-frozen"}, "blind"),
         ("Glob", {"pattern": f"{OTHER}/**"}, "others"),
+        ("MultiEdit", {"file_path": f"{H}/.codex/config.toml"}, "read-only"),
+        ("NotebookEdit", {"notebook_path": f"{W}/data_robot/a.ipynb"}, "read-only"),
+        ("Read", {"file_path": f"{W}/LEVI/.env.local"}, "secrets"),
+        ("Grep", {"path": f"{W}/LEVI/lab/levi-hub/gold/work", "pattern": "frozen"}, "blind"),
+        ("Glob", {"path": f"{W}/LEVI/lab/levi-hub/gold", "pattern": "**/*.json"}, "blind"),
+        ("WebFetch", {"url": "http://localhost:8000/act"}, "robot-ports"),
     ],
 )
 def test_file_tools_are_checked(tool, payload, rule):
@@ -116,9 +172,15 @@ def test_the_hook_exits_2_with_the_reason_on_stderr():
     done = subprocess.run([sys.executable, str(ROOT / "scripts" / "agent_guard.py")], input=json.dumps(event),
                           capture_output=True, text=True, check=False)
     assert done.returncode == 2 and "[robot-ports]" in done.stderr
-    ok = subprocess.run([sys.executable, str(ROOT / "scripts" / "agent_guard.py")], input="not json",
-                        capture_output=True, text=True, check=False)
-    assert ok.returncode == 0
+    for bad in ("not json", "[1, 2]"):  # fail closed: a payload the guard cannot read is refused
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "agent_guard.py")], input=bad,
+                              capture_output=True, text=True, check=False)
+        assert done.returncode == 2 and "[error]" in done.stderr, bad
+
+
+def test_a_product_checkout_state_is_read_only_from_the_product_checkout():
+    hit = guard.check_bash("rm -rf .state/outputs", {"PWD": f"{W}/LEVI"})
+    assert hit is not None and hit[0] == "read-only"
 
 
 def test_project_settings_wire_the_guard_for_every_tool_it_checks():
@@ -127,7 +189,7 @@ def test_project_settings_wire_the_guard_for_every_tool_it_checks():
     wired = [e for e in entries if any("scripts/agent_guard.py" in h["command"] for h in e["hooks"])]
     assert wired, ".claude/settings.json must run scripts/agent_guard.py before tool calls"
     tools = set(wired[0]["matcher"].split("|"))
-    assert {"Bash", "Read", "Edit", "Write", "Grep", "Glob"} <= tools
+    assert {"Bash", "Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Grep", "Glob", "WebFetch"} <= tools
 
 
 def test_robot_ports_match_the_test_network_guard():

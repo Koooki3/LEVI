@@ -533,6 +533,8 @@ def select(changed: list[str], files: list[str], graphs: tuple | None = None) ->
         out["other"].append(
             f"robot-safety or deletion path changed ({', '.join(safety)}): tests/automatic, tests/live and "
             "tests/test_live_*.py are selected; note the time they took in the commit message"
+            + ("; Python WIDEN on a safety path: run the full suite now (through the resource driver), "
+               "do not defer it" if out["pytest"]["widen"] else "")
         )
     # A deleted test file cannot be run, and nothing else breaks because it is gone.
     out["pytest"]["tests"] = sorted(t for t in selected if is_test(t) and t in py.text)

@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob",
+        "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|WebFetch",
         "hooks": [
           {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/agent_guard.py\"", "timeout": 10}
         ]
