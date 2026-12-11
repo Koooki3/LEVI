@@ -1949,6 +1949,28 @@ def test_a_release_grasp_that_does_not_hold_falls_back_to_the_camera():
     assert keys_of(gate).count("close") == 2
 
 
+def test_a_release_miss_does_not_use_up_the_camera_retries():
+    # 2026-12-11 review I6: with auto_max_retries=0 the release miss aborted
+    # (grasp_failed) and the camera search never ran.
+    r = rig(env_kw={"object_opening": EMPTY}, config_kw={"auto_max_retries": 0}, max_steps=200)
+    flip_after_first_close(r, HELD)  # the second close (the camera's) holds
+    gate = gate_for(r)
+    (kind, record), _ = drive(r, gate, enter={"release_pose": release_at(r, dx=0.06)})
+    assert kind == "handback" and record["by"] == "auto", gate.records[-3:]
+    assert keys_of(gate).count("close") == 2
+
+
+def test_the_release_yaw_turns_the_short_way_round():
+    # 2026-12-11 review M4: a target a full turn away (rz + 2 pi - 0.3) is 0.3 rad
+    # the other way, a couple of r- keys, never about 60 keys round the circle.
+    r = rig(max_steps=120)
+    gate = gate_for(r)
+    drive(r, gate, enter={"release_pose": release_at(r, drz=2 * math.pi - 0.3)})
+    keys = keys_of(gate)
+    assert keys[0] == "r-"
+    assert keys.count("r-") <= 4 and "r+" not in keys[: keys.count("r-")]
+
+
 def test_a_malformed_release_pose_aborts_before_anything_moves():
     r = rig()
     gate = gate_for(r)

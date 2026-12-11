@@ -685,11 +685,12 @@ class AutoGraspGate:
                     )
                     closed = False
                 if closed:
-                    retries += 1
-                    if retries > self.assist.auto_max_retries:
-                        raise Abort("grasp_failed", retries=retries - 1)
+                    # The release pose is tried once and has its own budget: a miss
+                    # there opens and hands over to the camera search, whatever
+                    # auto_max_retries allows the camera (2026-12-11 review I6: with
+                    # 0 retries the miss aborted and the camera search never ran).
                     yield from self._act(
-                        "open", "grasp_did_not_hold", retry=retries, at="release_pose"
+                        "open", "grasp_did_not_hold", retry=0, at="release_pose"
                     )
             yield from self._rise(start_z)
         while True:

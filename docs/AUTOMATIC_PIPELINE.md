@@ -1164,7 +1164,7 @@ human jobs are slots of the job, enabled one at a time:
 | `grasp_height` | none | `grasp_source: auto` only, required: entries `<object words>\|<z>`, the tool height in metres (above 0, below 1) at which the gripper closes on that object, one entry per object; a missing entry for the subtask's object aborts the takeover before anything moves |
 | `locator_coords` | `norm1000` | `grasp_source: auto` only: the scale the locator is asked in and its answer is read in, `norm1000` (a 0..1000 grid over the image) or `pixel`. The 2026-11-18 offline replay of real wrist frames: Qwen3-VL-4B answered on the grid in 11 of 11 frames even when asked for pixels |
 | `grasp_pixel` | image centre | `grasp_source: auto` only: `[x, y]`, the pixel in the wrist image of the midpoint between the fingertips with the tool at the grasp height, measured offline (0 to 10000) |
-| `auto_max_retries` | 2 | `grasp_source: auto` only: how many times a grasp that did not hold is retried (open, back up, look again) before the takeover is abandoned (0 to 10, RELAXED[2026-11-19], was 0 to 5) |
+| `auto_max_retries` | 2 | `grasp_source: auto` only: how many times a grasp that did not hold is retried (open, back up, look again) before the takeover is abandoned (0 to 10, RELAXED[2026-11-19], was 0 to 5); the one try over the release pose does not count |
 | `holding_band` | required | entries `<object words>\|<lo>\|<hi>`, the measured opening band of a held object (by the words of its whitelist id, as `reset_prompts`); a list of strings because the contract allows no free-form mapping. A band the first reverse subtask's object lacks refuses the plan (`no_holding_band`) before anything moves |
 
 **Keys** (terminal D; the page's buttons type the same bytes there): `x X y Y z Z`
