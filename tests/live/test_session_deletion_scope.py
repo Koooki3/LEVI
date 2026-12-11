@@ -6,7 +6,7 @@ import pytest
 import test_session_deletion_plan
 
 from levi import dataset_management as dm
-from levi.live import management, session_deletion
+from levi.live import jsonio, management, session_deletion, session_deletion_members
 
 planned = test_session_deletion_plan.planned
 live = test_session_deletion_plan.live
@@ -16,29 +16,87 @@ HEADERS = {"x-levi-ui-token": "test-mgmt-ui"}
 
 
 @pytest.mark.parametrize(
-    "path,protected",
+    "path,part",
     [
-        ("/x/data_robot/a/b", True),
-        ("/x/online_rollout_data/models/m/t", True),
-        ("/x/online_rollout_data_v2/models/m/t", True),
-        ("/x/lab/levi-hub/gold/set", True),
-        ("/x/captures/m/t", False),
+        ("/x/data_robot/a/b", "data_robot"),
+        ("/x/data_robot2/a/b", "data_robot2"),
+        ("/x/Data_Robot_backup/a", "Data_Robot_backup"),
+        ("/x/online_rollout_data/models/m/t", "online_rollout_data"),
+        ("/x/online_rollout_data_x/models/m/t", "online_rollout_data_x"),
+        ("/x/lab/levi-hub/gold/set", "gold"),
+        ("/x/GOLD/set", "GOLD"),
+        ("/x/captures/m/t", None),
+        ("/x/my_data_robot/m/t", None),
+        ("/x/golden/m/t", None),
+        ("/x/rollouts_online_rollout_data/m/t", None),
     ],
 )
-def test_source_data_and_gold_trees_are_marked_protected(path, protected):
-    assert session_deletion._protected(path) is protected
+def test_protected_means_a_component_prefix_never_a_substring(path, part):
+    assert session_deletion._protected(path) == part
 
 
-def test_protected_source_root_adds_a_blocker_and_stays_unconfirmable(
+@pytest.mark.parametrize("name", ["data_robot", "data_robot2", "online_rollout_data_x"])
+def test_protected_source_root_refuses_the_preview_with_its_reason(
+    planned, monkeypatch, name
+):
+    data, identity, _, _ = planned
+    real = Path(data["source"]).name
+    monkeypatch.setattr(
+        session_deletion,
+        "_protected",
+        lambda p, _real=session_deletion._protected: _real(str(p).replace(real, name)),
+    )
+    with pytest.raises(dm.ManagementError, match=name) as raised:
+        session_deletion.plan(data["config"], identity)
+    assert raised.value.status_code == 409
+    assert "never listed for deletion" in str(raised.value.detail)
+    assert data["source"].joinpath("demo_0000/metadata.json").exists()
+
+
+def test_protected_source_root_is_refused_through_the_person_route(
+    planned, live_http, monkeypatch
+):
+    _, identity, _, _ = planned
+    monkeypatch.setattr(session_deletion, "_protected", lambda p: "data_robot2")
+    response = live_http.post(
+        ENDPOINT + "/deletion-plan",
+        json={**identity, "delete_data": True},
+        headers=HEADERS,
+    )
+    assert response.status_code == 409 and "data_robot2" in response.json()["detail"]
+    # the record-only preview is not a data scope and still works
+    legacy = {k: v for k, v in identity.items() if k != "run_id"}
+    assert (
+        live_http.post(
+            ENDPOINT + "/deletion-plan", json=legacy, headers=HEADERS
+        ).status_code
+        == 200
+    )
+
+
+def test_other_runs_trees_do_not_consume_the_scan_budget_or_the_fingerprint(
     planned, monkeypatch
 ):
     data, identity, _, _ = planned
-    monkeypatch.setattr(
-        session_deletion, "PROTECTED_SOURCE", (Path(data["source"]).name,)
-    )
+    other = data["source"] / "demo_0001"
+    other.mkdir()
+    jsonio.write(other / "metadata.json", {"eval": {"run_id": "other-run"}})
+    for n in range(300):
+        (other / f"f{n}.bin").write_bytes(b"x")
+    monkeypatch.setattr(session_deletion, "MAX_FILES", 200)
     plan = session_deletion.plan(data["config"], identity)
-    assert "source_data_root_protected" in plan["blockers"]
-    assert plan["ready_for_deletion"] is False and "confirmation" not in plan
+    assert plan["source_candidates"] == [str(data["source"] / "demo_0000")]
+    (other / "f0.bin").write_bytes(b"changed")
+    again = session_deletion.plan(data["config"], identity)
+    assert again["plan_fingerprint"] == plan["plan_fingerprint"]
+
+
+def test_run_id_must_be_a_single_path_component(planned):
+    _, identity, _, _ = planned
+    with pytest.raises(dm.ManagementError):
+        session_deletion_members.report_versions(
+            None, None, {**identity, "run_id": "../x"}, {}, set(), live_dir=None
+        )
 
 
 def test_scope_refuses_derived_paths_outside_workspace_or_in_gold(tmp_path):

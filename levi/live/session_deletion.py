@@ -34,15 +34,34 @@ def _physical(path):
     return path
 
 
-PROTECTED_SOURCE = ("data_robot", "gold")
+PROTECTED_EXACT = ("gold",)
+PROTECTED_PREFIX = ("data_robot", "online_rollout_data")
 
 
 def _protected(path):
-    """Source-data and gold trees are never deletion candidates by default."""
-    return any(
-        part in PROTECTED_SOURCE or part.startswith("online_rollout_data")
-        for part in Path(path).parts
-    )
+    """The first protected path component, or None.
+
+    Components are compared one at a time, never as substrings of the whole
+    path and ignoring case: ``gold`` must equal a component, while a component
+    that starts with ``data_robot`` or ``online_rollout_data`` (so also
+    ``data_robot2`` and ``online_rollout_data_x``) is source data. A component
+    that merely contains such a name (``my_data_robot``) is not.
+    """
+    for part in Path(path).parts:
+        lowered = part.lower()
+        if lowered in PROTECTED_EXACT or lowered.startswith(PROTECTED_PREFIX):
+            return part
+    return None
+
+
+def _assert_unprotected(path):
+    part = _protected(path)
+    if part is not None:
+        raise data_management.ManagementError(
+            409,
+            f"Source data is protected ({part}): rollouts under data_robot, "
+            "online_rollout_data* or gold are never listed for deletion",
+        )
 
 
 def _confine_scope(workspace, source, candidates, derived):
@@ -66,6 +85,11 @@ def _confine_scope(workspace, source, candidates, derived):
                 )
 
 
+def _row(path, st):
+    values = stamp(st)
+    return [str(path), *values[:5], values[6], values[5]]
+
+
 def _manifest(directory, snapshot):
     rows, pending = [], [directory]
     while pending:
@@ -73,11 +97,28 @@ def _manifest(directory, snapshot):
         st = snapshot.stat(path, optional=path == directory)
         if st is None:
             continue
-        values = stamp(st)
-        rows.append([str(path), *values[:5], values[6], values[5]])
+        rows.append(_row(path, st))
         if stat.S_ISDIR(st.st_mode):
             pending.extend(path / name for name in reversed(snapshot.listdir(path)))
     return sorted(rows)
+
+
+def _source_manifest(source, candidates, snapshot):
+    """Shallow rows for the source folder and its entries, deep rows only for candidates.
+
+    Other runs' trees are not walked, so they neither consume the scan budget
+    nor change the fingerprint.
+    """
+    rows = {}
+    st = snapshot.stat(source, optional=True)
+    if st is not None:
+        rows[str(source)] = _row(source, st)
+        for name in snapshot.listdir(source):
+            rows[str(source / name)] = _row(source / name, snapshot.stat(source / name))
+    for path in candidates:
+        for row in _manifest(path, snapshot):
+            rows[row[0]] = row
+    return sorted(rows.values())
 
 
 def _session(config, identity, snapshot):
@@ -220,6 +261,7 @@ def plan(config, identity):
     budget = RequestBudget(max_entries=MAX_FILES)
     first = Snapshot([root, workspace], max_entries=MAX_FILES, budget=budget)
     session, _ = _session(config, identity, first)
+    _assert_unprotected(Path(session.root) / session.group / session.task_folder)
     related, names = _states(config, session, first)
     first.assert_unchanged()
     locks = [
@@ -254,7 +296,6 @@ def plan(config, identity):
             root / session.group / session.task_folder, root
         )
         data_management.assert_idle(workspace, names, [source])
-        before = _manifest(source, snapshot)
         candidates, retained = [], []
         for path in [source / name for name in snapshot.listdir(source, optional=True)]:
             if not stat.S_ISDIR(snapshot.stat(path).st_mode) or criteria.kind_of(
@@ -321,7 +362,7 @@ def plan(config, identity):
             }
         _confine_scope(workspace, source, candidates, derived)
         snapshot.assert_unchanged()
-        manifest = before
+        manifest = _source_manifest(source, candidates, snapshot)
         shared = [
             {
                 "kind": "canonical_session",
@@ -381,7 +422,6 @@ def plan(config, identity):
                 "exclusive_derived_membership_not_implemented",
                 "staging_and_recovery_not_implemented",
                 "rescan_tombstones_not_implemented",
-                *(["source_data_root_protected"] if _protected(source) else []),
                 *derived["pending"],
             ],
             "plan_fingerprint": data_management.fingerprint(

@@ -59,7 +59,7 @@ const button = (host: HTMLElement, text: string) =>
   ) ?? null;
 
 describe("session source deletion preview", () => {
-  test("defaults to rollout and exclusive derived scope; unavailable proof has no Delete action", async () => {
+  test("ticking the data option previews rollout and exclusive derived scope; unavailable proof has no Delete action", async () => {
     const calls: unknown[] = [];
     const request: ManagementRequest = async <T,>(
       method: string,
@@ -77,6 +77,7 @@ describe("session source deletion preview", () => {
       />,
     );
     await click(button(host, "Delete session"));
+    await click(document.body.querySelector("input[type=checkbox]"));
     expect(
       (document.body.querySelector("input[type=checkbox]") as HTMLInputElement)
         .checked,
@@ -110,7 +111,7 @@ describe("session source deletion preview", () => {
     await click(button(host, "Close"));
     expect(calls).toHaveLength(1);
   });
-  test("explicit record-only choice preserves the second human confirmation", async () => {
+  test("the default is record-only: the data option is unticked and keeps the second human confirmation", async () => {
     const calls: { method: string; body: unknown }[] = [];
     const request: ManagementRequest = async <T,>(
       method: string,
@@ -133,7 +134,10 @@ describe("session source deletion preview", () => {
       />,
     );
     await click(button(host, "Delete session"));
-    await click(document.body.querySelector("input[type=checkbox]"));
+    expect(
+      (document.body.querySelector("input[type=checkbox]") as HTMLInputElement)
+        .checked,
+    ).toBe(false);
     await click(button(host, "Preview deletion"));
     expect(calls[0].body).toMatchObject({
       run_id: "run-a",
@@ -173,6 +177,7 @@ describe("session source deletion preview", () => {
         />,
       );
       await click(button(host, "Delete session"));
+      await click(document.body.querySelector("input[type=checkbox]"));
       await click(button(host, "Preview deletion"));
       expect(document.body.textContent).toContain(
         "The deletion scope changed. Preview again.",
@@ -190,6 +195,7 @@ describe("session source deletion preview", () => {
       <LiveDeleteButton target={target} title="root A" request={request} />,
     );
     await click(button(host, "Delete session"));
+    await click(document.body.querySelector("input[type=checkbox]"));
     // Don't await an unresolved request inside act.
     await act(async () => {
       (button(host, "Preview deletion") as HTMLButtonElement).click();
@@ -207,5 +213,59 @@ describe("session source deletion preview", () => {
     );
     expect(document.body.querySelector("[role=alertdialog]")).toBeNull();
     expect(button(host, "Delete")).toBeNull();
+  });
+
+  test("blockers, pending codes and retained reasons are shown; unverified derived ownership is not read as zero", async () => {
+    const unverified: DeletionPlan = {
+      ...scope,
+      blockers: [
+        "writer_descendants_not_verified",
+        "derived_membership_unverified",
+      ],
+      derived: {
+        exclusive: [],
+        member_updates: [],
+        retained: [],
+        pending: ["derived_membership_unverified"],
+        reason: "Annotation payload differs from its episode identity",
+      },
+      retained: [
+        { path: "/fake-rollouts/model/task/demo_0001", reason: "another_run" },
+        {
+          kind: "mirror",
+          path: "/fake-workspace/captures/x",
+          reason: "shared_membership_update_pending",
+        },
+      ],
+    };
+    const request: ManagementRequest = async <T,>() => unverified as T;
+    const { host } = await render(
+      <LiveDeleteButton
+        target={target}
+        title="fake session"
+        request={request}
+      />,
+    );
+    await click(button(host, "Delete session"));
+    await click(document.body.querySelector("input[type=checkbox]"));
+    await click(button(host, "Preview deletion"));
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Why deletion is blocked");
+    expect(text).toContain(
+      "Evaluation writers and their child processes are not verified as stopped",
+    );
+    expect(text).toContain(
+      "Derived annotation, Value and analysis ownership could not be verified",
+    );
+    expect(text).toContain(
+      "Annotation payload differs from its episode identity",
+    );
+    expect(text).toContain("Belongs to another run");
+    expect(text).toContain("Shared with other sessions");
+    expect(text).toContain(
+      "Exclusive annotation and analysis files: not verified",
+    );
+    expect(text).toContain("Shared members requiring updates: not verified");
+    expect(text).not.toContain("Exclusive annotation and analysis files: 0");
   });
 });

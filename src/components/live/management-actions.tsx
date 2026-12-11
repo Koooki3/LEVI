@@ -41,8 +41,9 @@ export interface DeletionPlan {
       remove_indices: number[];
       retain_indices: number[];
     }[];
-    retained: { path: string; reason: string }[];
+    retained: { kind?: string; path: string; reason: string }[];
     pending: string[];
+    reason?: string;
   };
   retained?: { kind?: string; path: string; reason: string }[];
   blockers?: string[];
@@ -82,6 +83,38 @@ function deletionRequest(target: LiveDeletionTarget, deleteFiles: boolean) {
     body: { delete_files: deleteFiles },
   };
 }
+
+/** Machine codes of the data-deletion preview, with a sentence for the person. */
+const SCOPE_CODES: Record<string, string> = {
+  writer_descendants_not_verified:
+    "Evaluation writers and their child processes are not verified as stopped",
+  exclusive_derived_membership_not_implemented:
+    "Removing exclusive derived members is not implemented",
+  staging_and_recovery_not_implemented:
+    "Staged removal and recovery are not connected",
+  rescan_tombstones_not_implemented:
+    "Protection against re-discovery after removal is not implemented",
+  derived_membership_unverified:
+    "Derived annotation, Value and analysis ownership could not be verified",
+  annotation_publication_and_history_update_required:
+    "Annotation publication history needs an update",
+  shared_annotation_membership_update_required:
+    "Shared annotation membership needs an update",
+  value_payload_filter_and_publication_required:
+    "Value tables need filtering and republishing",
+  published_analysis_reference_update_required:
+    "Published analysis references need an update",
+  unknown_annotation_membership: "Annotation ownership is unknown",
+  another_run: "Belongs to another run",
+  another_episode: "Belongs to another episode",
+  not_an_episode_directory: "Not an episode folder",
+  exact_revision_application_pending: "Shared session record",
+  shared_membership_update_pending: "Shared with other sessions",
+  reference_and_manifest_ownership_verification_pending:
+    "Published results not verified as owned by this session",
+  shared_or_unknown_annotation_metadata:
+    "Shared or unknown annotation metadata",
+};
 
 export function LiveDeleteButton({
   target,
@@ -286,7 +319,7 @@ export function LiveDeleteButton({
             target?.kind === "dataset" ||
             (target?.kind === "session" && target.run_id)
           ) {
-            setDeleteFiles(target.kind === "session");
+            setDeleteFiles(false);
             setChoose(true);
           } else void preview();
         }}
@@ -322,7 +355,7 @@ export function LiveDeleteButton({
         <p>
           {t(
             target?.kind === "session"
-              ? "Preview this session’s rollout and exclusive annotation, Value and analysis files before confirming deletion."
+              ? "Remove this session from the live list. Original rollout files are kept unless you tick the option below to preview their deletion scope."
               : "Remove this pipeline from the live list. Original rollout files are kept.",
           )}
         </p>
@@ -337,7 +370,7 @@ export function LiveDeleteButton({
           )}
           description={t(
             target?.kind === "session"
-              ? "Shared items and unavailable ownership checks will be listed in the preview. Uncheck to remove only the session record."
+              ? "Shared items and unavailable ownership checks will be listed in the preview. Leave it unchecked to remove only the session record."
               : "This frees local space and cannot be undone. Original rollout files are kept.",
           )}
         />
@@ -363,50 +396,7 @@ export function LiveDeleteButton({
             "Deletion is unavailable because ownership or active writers could not be verified. No files were deleted.",
           )}
         </p>
-        {plan && (
-          <>
-            <p>
-              {t("Rollout files")}: {plan.files} ·{" "}
-              {(plan.bytes / 1048576).toFixed(2)} MiB
-            </p>
-            <details>
-              <summary>{t("Source folders")}</summary>
-              <span className="pg-live-deletion-paths">
-                {plan.source_candidates?.map((path) => (
-                  <code key={path}>{path}</code>
-                ))}
-              </span>
-            </details>
-            <p>
-              {t("Exclusive annotation and analysis files")}:{" "}
-              {plan.derived?.exclusive.length ?? 0}
-            </p>
-            <details>
-              <summary>{t("Exclusive items")}</summary>
-              <span className="pg-live-deletion-paths">
-                {plan.derived?.exclusive.map((row) => (
-                  <code key={row.path}>{row.path}</code>
-                ))}
-              </span>
-            </details>
-            <p>
-              {t("Shared members requiring updates")}:{" "}
-              {plan.derived?.member_updates.length ?? 0}
-            </p>
-            <details>
-              <summary>{t("Items kept or requiring further checks")}</summary>
-              <span className="pg-live-deletion-paths">
-                {[
-                  ...(plan.retained ?? []),
-                  ...(plan.derived?.retained ?? []),
-                  ...(plan.derived?.member_updates ?? []),
-                ].map((row) => (
-                  <code key={row.path}>{row.path}</code>
-                ))}
-              </span>
-            </details>
-          </>
-        )}
+        {plan && <ScopeBody plan={plan} t={t} />}
       </Dialog>
       <ConfirmDialog
         container={typeof document === "undefined" ? undefined : document.body}
@@ -574,5 +564,93 @@ export function ViewerAction({
         </span>
       )}
     </span>
+  );
+}
+
+function codeText(t: (key: string) => string, code: string) {
+  return SCOPE_CODES[code] ? t(SCOPE_CODES[code]) : code;
+}
+
+function ScopeBody({
+  plan,
+  t,
+}: {
+  plan: DeletionPlan;
+  t: (key: string) => string;
+}) {
+  const pending = plan.derived?.pending ?? [];
+  const unverified = pending.includes("derived_membership_unverified");
+  const reasons = [
+    ...(plan.blockers ?? []),
+    ...pending.filter((code) => !(plan.blockers ?? []).includes(code)),
+  ];
+  const kept = [...(plan.retained ?? []), ...(plan.derived?.retained ?? [])];
+  const updates = plan.derived?.member_updates ?? [];
+  return (
+    <>
+      {reasons.length > 0 && (
+        <>
+          <p>{t("Why deletion is blocked")}:</p>
+          <ul data-testid="deletion-blockers">
+            {reasons.map((code) => (
+              <li key={code}>{codeText(t, code)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {unverified && plan.derived?.reason && (
+        <p className="pg-live-bad">{plan.derived.reason}</p>
+      )}
+      <p>
+        {t("Rollout files")}: {plan.files} · {(plan.bytes / 1048576).toFixed(2)}{" "}
+        MiB
+      </p>
+      <details>
+        <summary>{t("Source folders")}</summary>
+        <span className="pg-live-deletion-paths">
+          {plan.source_candidates?.map((path) => (
+            <code key={path}>{path}</code>
+          ))}
+        </span>
+      </details>
+      <p>
+        {t("Exclusive annotation and analysis files")}:{" "}
+        {unverified ? t("not verified") : (plan.derived?.exclusive.length ?? 0)}
+      </p>
+      {!unverified && (
+        <details>
+          <summary>{t("Exclusive items")}</summary>
+          <span className="pg-live-deletion-paths">
+            {plan.derived?.exclusive.map((row, i) => (
+              <code key={`${i}:${row.kind}:${row.path}`}>{row.path}</code>
+            ))}
+          </span>
+        </details>
+      )}
+      <p>
+        {t("Shared members requiring updates")}:{" "}
+        {unverified ? t("not verified") : updates.length}
+      </p>
+      {updates.length > 0 && (
+        <details>
+          <summary>{t("Shared members to be updated")}</summary>
+          <span className="pg-live-deletion-paths">
+            {updates.map((row, i) => (
+              <code key={`${i}:${row.kind}:${row.path}`}>{row.path}</code>
+            ))}
+          </span>
+        </details>
+      )}
+      <details>
+        <summary>{t("Items kept or requiring further checks")}</summary>
+        <span className="pg-live-deletion-paths">
+          {kept.map((row, i) => (
+            <span key={`${i}:${row.kind ?? ""}:${row.path}`}>
+              <code>{row.path}</code> {codeText(t, row.reason)}
+            </span>
+          ))}
+        </span>
+      </details>
+    </>
   );
 }

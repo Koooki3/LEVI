@@ -245,6 +245,7 @@ def value_versions(snapshot, folder, dataset, selected, *, known_indices):
 
 def report_versions(snapshot, root, identity, states, selected_demos, *, live_dir):
     """Verify real publish-live manifests and bytes, never infer from directory names."""
+    management._component(identity["run_id"], "run id")
     source = Path(identity["root"]) / identity["group"] / identity["task_folder"]
     session_file = (
         Path(identity["root"])
