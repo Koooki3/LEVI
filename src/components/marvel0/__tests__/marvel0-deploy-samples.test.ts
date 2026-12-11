@@ -249,8 +249,9 @@ describe("the catalog, the site and the preview as the backend writes them", () 
 
   test("the warnings of a preview are the ones the page words", () => {
     const preview = readPreview(S.preview_warn)!;
+    // A min_z below an instruction's measured floor is refused, not warned
+    // about (RIG-08), so the sample sits on the floor.
     expect(preview.warnings.map((w) => w.code).sort()).toEqual([
-      "min_z_below_task_table",
       "rtc_margin_low",
       "unverified_model",
     ]);

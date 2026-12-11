@@ -152,10 +152,11 @@ def catalog_samples(tmp: Path) -> dict:
             preview,
             json={
                 "model_id": "recap_cfg_r2_best_step14300_jax",
-                # the screws instruction has a measured floor (0.075); since
-                # 2026-11-11 an instruction without one carries no floor warning
+                # the screws instruction has a measured floor (0.075): a min_z
+                # below it is refused (RIG-08), so this preview sits on the floor
+                # and warns only of the model and the RTC margin
                 "prompt": "pick screws of same size into the empty slot of screw box",
-                "min_z": 0.06,
+                "min_z": 0.075,
                 "rtc_horizon": 8,
             },
         ).json()
