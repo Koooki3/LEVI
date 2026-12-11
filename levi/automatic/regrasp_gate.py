@@ -33,9 +33,7 @@ FACT_NAMES = (
     "at_grasp_pose",
     "holding_verified",
 )
-GEOMETRY_FACTS = frozenset(
-    {"approach_verified", "at_grasp_pose", "holding_verified"}
-)
+GEOMETRY_FACTS = frozenset({"approach_verified", "at_grasp_pose", "holding_verified"})
 FACT_METHODS = {
     "empty_verified": "scene_empty_verifier",
     "open_measured": "gripper_measurement",
@@ -209,19 +207,21 @@ def resolve_gate_evidence(
     # and no per-fact envelope; that production contract is unchanged. A
     # recorded_measurement has no such producer: only valid FactEvidence counts.
     bare_trusted = obs.source in ("synthetic_measurement", "verified_measurement")
-    values = {
-        name: getattr(obs, name) if bare_trusted else None for name in FACT_NAMES
-    }
+    values = {name: getattr(obs, name) if bare_trusted else None for name in FACT_NAMES}
     errors = []
-    target = (state.target_object_id or state.sample_id) if state else (
-        obs.target_object_id or obs.sample_id
+    target = (
+        (state.target_object_id or state.sample_id)
+        if state
+        else (obs.target_object_id or obs.sample_id)
     )
     epoch = state.policy_epoch if state else obs.policy_epoch
     calibration = state.calibration_version if state else obs.calibration_version
     if (obs.target_object_id or obs.sample_id) != target:
         errors.append("target_object_mismatch")
     if state and (obs.run_id, obs.sample_id, obs.policy_epoch) != (
-        state.run_id, state.sample_id, state.policy_epoch
+        state.run_id,
+        state.sample_id,
+        state.policy_epoch,
     ):
         errors.append("observation_identity_mismatch")
     if not 0 <= now_ms - obs.captured_ms <= max_age_ms:

@@ -170,7 +170,11 @@ def test_usage_and_cost_are_read_from_the_real_workspace_layout(tmp_path):
         assert out["usage"][0]["tokens"] == 9000 and out["usage"][0]["run_id"] == "r1"
         assert out["cost"][0]["tokens"] == 9000
         assert out["cost"][0]["token_source"] == "metered"
-        assert out["sources"]["workspace"] == {"usage_samples": 1, "cost_records": 1, "timed_calls": 0}
+        assert out["sources"]["workspace"] == {
+            "usage_samples": 1,
+            "cost_records": 1,
+            "timed_calls": 0,
+        }
     assert [(p.stat().st_mtime_ns, p.stat().st_size) for p in watched] == before
     empty = trace.build(workspace=tmp_path / "none")
     assert empty["usage"] == [] and empty["cost"] == []

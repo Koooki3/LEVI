@@ -220,8 +220,12 @@ def test_a_job_that_outlives_a_timed_out_build_stays_a_failure(monkeypatch):
         raise RuntimeError("view build did not finish in an hour")
 
     monkeypatch.setattr(catalogue, "_ensure_dataset", outran)
-    monkeypatch.setattr(jobs, "stop_workers", lambda interrupted=True: calls.append(interrupted))
-    monkeypatch.setattr(jobs, "wait_idle", lambda timeout: True)  # a job thread is still alive
+    monkeypatch.setattr(
+        jobs, "stop_workers", lambda interrupted=True: calls.append(interrupted)
+    )
+    monkeypatch.setattr(
+        jobs, "wait_idle", lambda timeout: True
+    )  # a job thread is still alive
     with pytest.raises(RuntimeError):
         catalogue.ensure_dataset(object(), "demo")
     assert calls == [False, False]
@@ -236,7 +240,9 @@ def test_a_job_still_alive_after_a_stop_is_interrupted(monkeypatch):
         raise catalogue.Stopped()
 
     monkeypatch.setattr(catalogue, "_ensure_dataset", stopped)
-    monkeypatch.setattr(jobs, "stop_workers", lambda interrupted=True: calls.append(interrupted))
+    monkeypatch.setattr(
+        jobs, "stop_workers", lambda interrupted=True: calls.append(interrupted)
+    )
     monkeypatch.setattr(jobs, "wait_idle", lambda timeout: True)
     with pytest.raises(catalogue.Stopped):
         catalogue.ensure_dataset(object(), "demo")

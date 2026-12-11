@@ -1952,7 +1952,11 @@ def test_a_release_grasp_that_does_not_hold_falls_back_to_the_camera():
 def test_a_release_miss_does_not_use_up_the_camera_retries():
     # 2026-12-11 review I6: with auto_max_retries=0 the release miss aborted
     # (grasp_failed) and the camera search never ran.
-    r = rig(env_kw={"object_opening": EMPTY}, config_kw={"auto_max_retries": 0}, max_steps=200)
+    r = rig(
+        env_kw={"object_opening": EMPTY},
+        config_kw={"auto_max_retries": 0},
+        max_steps=200,
+    )
     flip_after_first_close(r, HELD)  # the second close (the camera's) holds
     gate = gate_for(r)
     (kind, record), _ = drive(r, gate, enter={"release_pose": release_at(r, dx=0.06)})

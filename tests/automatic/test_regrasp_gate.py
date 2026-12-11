@@ -470,7 +470,9 @@ def test_duplicate_facts_even_from_different_producers_never_choose_a_winner(
 ):
     observation = recorded_contract_fixture(empty_verified=True)
     first = observation.facts[0]
-    second = replace(first, value=duplicate_value, provenance="fixture://other-verifier")
+    second = replace(
+        first, value=duplicate_value, provenance="fixture://other-verifier"
+    )
     observation = replace(observation, facts=(first, second))
     _, answer = step(recorded_context(), observation)
     assert answer["status"] == "blocked"
@@ -486,7 +488,9 @@ def test_duplicate_facts_even_from_different_producers_never_choose_a_winner(
         {"at_grasp_pose": True, "approach_verified": False},
     ],
 )
-def test_bound_but_logically_contradictory_facts_are_visible_in_report_and_blocked(claims):
+def test_bound_but_logically_contradictory_facts_are_visible_in_report_and_blocked(
+    claims,
+):
     observation = recorded_contract_fixture(**claims)
     resolved = resolve_gate_evidence(
         observation, now_ms=observation.captured_ms, state=recorded_context()
@@ -503,8 +507,9 @@ def test_bound_fact_cannot_silently_override_opposite_legacy_claim():
     )
     _, answer = step(recorded_context(), observation)
     assert answer["status"] == "blocked"
-    assert "empty_verified:contradictory_legacy_claim" in (
-        answer["evidence"]["fact_resolution"]["errors"]
+    assert (
+        "empty_verified:contradictory_legacy_claim"
+        in (answer["evidence"]["fact_resolution"]["errors"])
     )
 
 
