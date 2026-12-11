@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { click, setupDom, waitFor } from "@/components/ds/__tests__/dom";
+import {
+  click,
+  setupDom,
+  unmountAll,
+  waitFor,
+} from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import zh from "@/i18n/zh.json";
 import { button, doubleClick, textFields, tick, type } from "./actions-helpers";
@@ -733,10 +738,13 @@ describe("the prepared run and the start", () => {
       expect(text(row)).toContain(unit);
       expect(text(row)).toContain("starting D stops");
     }
-    // no such line when the server is not there
+    // no such line when the server is not there; one page at a time (see
+    // unmountAll: five pages polling at once outran the limit on CI, run 48834522346)
+    await unmountAll();
     const plain = await openStep({ ready: allMet() });
     expect($(plain.host, "marvel0-autonomy-own-policy") === null).toBe(true);
     // a warning that does not name the page's unit is no such case
+    await unmountAll();
     const bare = await openStep({
       ready: allMet((doc) => {
         own(doc);
@@ -745,6 +753,7 @@ describe("the prepared run and the start", () => {
     });
     expect($(bare.host, "marvel0-autonomy-own-policy") === null).toBe(true);
     // an empty unit, and a row that passes (level ok) with the param left on it
+    await unmountAll();
     const empty = await openStep({
       ready: allMet((doc) => {
         own(doc);
@@ -753,6 +762,7 @@ describe("the prepared run and the start", () => {
       }),
     });
     expect($(empty.host, "marvel0-autonomy-own-policy") === null).toBe(true);
+    await unmountAll();
     const passing = await openStep({
       ready: allMet((doc) => {
         own(doc);
@@ -774,6 +784,7 @@ describe("the prepared run and the start", () => {
     expect(text($(mixed.host, "marvel0-autonomy-start-off"))).toContain(
       E["marvel0.autonomy.start.off"],
     );
+    await unmountAll(); // one page at a time (see unmountAll)
     const changed = await openStep({
       ready: allMet((doc) => {
         doc.prepared.intact = false;
@@ -787,11 +798,13 @@ describe("the prepared run and the start", () => {
     expect(
       text($(changed.host, "marvel0-autonomy-prepared-changed")),
     ).toContain("files_changed");
+    await unmountAll();
     const evalRunning = await openStep({ ready: allMet(), evalLive: true });
     expect(start(evalRunning.host)!.disabled).toBe(true);
     expect(text($(evalRunning.host, "marvel0-autonomy-start-off"))).toContain(
       E["marvel0.autonomy.local.eval_live"],
     );
+    await unmountAll();
     const none = await openStep({
       ready: allMet((doc) => (doc.prepared = null)),
     });
