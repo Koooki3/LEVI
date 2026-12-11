@@ -2,9 +2,12 @@
 
 import copy
 import json
+import os
 import socket
 import subprocess
+import sys
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -449,6 +452,45 @@ def test_failed_role_check_retains_its_report(monkeypatch, returncode):
     assert actual["passed"] is False
     assert actual["results"] == report["results"]
     assert actual["worker"]["returncode"] == returncode
+
+
+def test_role_child_runs_this_checkout_with_cuda_hidden(monkeypatch, tmp_path):
+    seen = {}
+
+    def capture(argv, **kwargs):
+        seen["argv"], seen["kwargs"] = argv, kwargs
+        return SimpleNamespace(returncode=2, stdout="", stderr="")
+
+    monkeypatch.setattr(offline_report.subprocess, "run", capture)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    isolated_role_matrix(42)
+    root = Path(offline_report.__file__).resolve().parents[2]
+    kwargs = seen["kwargs"]
+    assert (root / "levi" / "automatic" / "offline_report.py").is_file()
+    assert kwargs["cwd"] == root
+    assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == ""
+    assert "PYTHONPATH" not in kwargs["env"]
+    assert seen["argv"][0] == sys.executable
+    assert "-I" in seen["argv"] and str(root) in seen["argv"]
+
+
+def test_role_child_resolves_levi_from_its_own_checkout(tmp_path):
+    # A foreign ``levi`` package in the caller's cwd must not be imported.
+    foreign = tmp_path / "levi"
+    foreign.mkdir()
+    (foreign / "__init__.py").write_text("raise RuntimeError('foreign levi')\n")
+    root = Path(offline_report.__file__).resolve().parents[2]
+    here = Path.cwd()
+    try:
+        os.chdir(tmp_path)
+        report = isolated_role_matrix(42)
+    finally:
+        os.chdir(here)
+    assert report["passed"] is True, report.get("failure")
+    assert report["worker"]["returncode"] == 0
+    assert (root / "levi").is_dir()
 
 
 @pytest.mark.parametrize(

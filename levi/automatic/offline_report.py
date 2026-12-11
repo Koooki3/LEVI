@@ -143,17 +143,34 @@ def isolated_role_matrix(seed: int) -> dict:
             else value or ""
         )
 
+    # The child must run this checkout's code (not whatever ``levi`` the caller's
+    # working directory or PYTHONPATH holds) with CUDA hidden, like the harness
+    # worker: isolated mode, this repository root first on sys.path, own cwd.
+    source = Path(__file__).resolve().parents[2]
+    bootstrap = (
+        "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
+        "runpy.run_module('levi.automatic.offline_report', run_name='__main__')"
+    )
     try:
         completed = subprocess.run(
             [
                 sys.executable,
+                "-I",
                 "-B",
-                "-m",
-                "levi.automatic.offline_report",
+                "-c",
+                bootstrap,
+                str(source),
                 "--roles-only",
                 "--seed",
                 str(seed),
             ],
+            cwd=source,
+            env={
+                "LANG": "C.UTF-8",
+                "CUDA_VISIBLE_DEVICES": "",
+                "OMP_NUM_THREADS": "1",
+                "OPENBLAS_NUM_THREADS": "1",
+            },
             check=False,
             capture_output=True,
             text=True,
