@@ -2384,6 +2384,14 @@ before. With it:
   resuming;
 - with `max_frame_age_ms` set, an observation without `image_meta` is refused
   (an older openpi would silently ignore the limit);
+- with `max_frame_age_ms` set, the read-only startup pose gate validates
+  `image_meta` before policy warm-up and again afterwards, before recording
+  or any startup home. Missing or malformed metadata refuses the start even
+  when startup home is enabled (an older openpi would silently ignore the
+  limit). Without that setting, the old metadata-optional startup is unchanged;
+- if the extra observation inside a motion step raises a stale-frame error,
+  no motion POST is sent and the existing fault latch is retained; this is
+  `FAULT_LOCKED`, not the control-loop `camera_stale` wait described above;
 - `frames.csv` and `aeri_steps.csv` get the columns `side_seq`,
   `side_t_capture_ns`, `side_age_ms`, `wrist_seq`, `wrist_t_capture_ns`,
   `wrist_age_ms` after all old columns (empty without `image_meta`);

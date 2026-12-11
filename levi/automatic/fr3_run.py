@@ -1054,7 +1054,9 @@ def start_gate(base_robot, emit=None, *, allow_start_home=False):
 
     Read-only: the arm is never moved here; a person decides how to bring it
     home. Runs before any session, recorder or journal exists, so a refusal
-    leaves nothing behind and the run id stays unused."""
+    leaves nothing behind and the run id stays unused. Required camera
+    metadata is checked in that same snapshot; an unreadable camera cannot
+    be deferred to the optional startup-home flow."""
     emit = emit or (lambda text: print(text, file=sys.stderr, flush=True))
     start = base_robot.start_pose()
     if not start["ok"]:

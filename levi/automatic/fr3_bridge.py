@@ -1212,7 +1212,6 @@ class Robot:
         pose = [float(x) for x in raw["robot_state"]["cartesian_position"]]
         if len(pose) != 7 or not all(math.isfinite(x) for x in pose):
             raise ValueError("invalid robot observation")
-        self.raw = raw
         measured = raw["robot_state"].get("gripper_position")
         # The proof holds the clipped opening (see clip_gripper_reading); the
         # state handed on carries the same clipped value, so every consumer that
@@ -1243,12 +1242,8 @@ class Robot:
         signatures = {
             k: hashlib.sha256(v.tobytes()).hexdigest() for k, v in images.items()
         }
-        meta = camera_meta.view_meta(raw.get("image_meta"))
-        if meta is None and self.require_image_meta:
-            raise ValueError(
-                "max_frame_age_ms is configured but the observation has no "
-                "image_meta: this openpi cannot enforce it"
-            )
+        meta = self._checked_image_meta(raw)
+        self.raw = raw
         found = {
             "observed_ns": self.clock.now(),
             "pose": pose,
@@ -1325,6 +1320,16 @@ class Robot:
         found.pop("server_pose", None)
         found["state_fresh"] = False
         return found
+
+    def _checked_image_meta(self, raw):
+        """Validate metadata without publishing the observation or moving."""
+        meta = camera_meta.view_meta(raw.get("image_meta"))
+        if meta is None and self.require_image_meta:
+            raise ValueError(
+                "max_frame_age_ms is configured but the observation has no "
+                "image_meta: this openpi cannot enforce it"
+            )
+        return meta
 
     def recent_frames(self, view, n):
         """Up to ``n`` most recent frames of one view (oldest first) as
@@ -2138,7 +2143,12 @@ class Robot:
         try:
             expected = self.client._resolve_home(self.args)
             result["target_pose"] = pose_values(expected)
-            state = self.env.get_observation()["robot_state"]
+            raw = self.env.get_observation()
+            if self.require_image_meta:
+                # The startup gate must refuse an incompatible camera before
+                # it can offer startup home; use this same read-only snapshot.
+                self._checked_image_meta(raw)
+            state = raw["robot_state"]
             result["measured_pose"] = pose_values(state.get("cartesian_position", ()))
             result["gripper"] = finite_number(state.get("gripper_position"))
             # One observation supplies both the decision and its diagnostic.

@@ -837,6 +837,8 @@ T-CL-07..09，设计 X2 §3–§5。命令行和以后的 HTTP API 共用一个�
 - 同一台相机的 `seq` 连续 `camera_stale_steps` 个控制步（默认 3）不变：只记录，不停。每段连续重复记一条备注 `camera_seq_repeat`（写明哪台相机、`seq` 和帧龄），片段照常继续（CPU/GPU 负载下丢帧是正常的；维护者 2026-10-18 决定）；
 - 只有设置了 `max_frame_age_ms`（AERI 作业都没设）时 openpi 才会抛出 `StaleFrameError`：在对这次观测采取任何动作之前结束本片段。片段照常封存，运行在**机械臂原地**（不回 Home）等人处理，原因 `camera_stale`（备注 `camera_stale` 写明哪台相机、它的 `seq` 和帧龄）。终端续跑前要按 `y` 确认；
 - 设置了 `max_frame_age_ms` 而观测没有 `image_meta` 时拒绝该观测（旧版 openpi 会悄悄忽略这个上限）；
+- 设置了 `max_frame_age_ms` 时，只读启动姿态检查在策略预热前后校验 `image_meta`，早于记录创建和任何启动归位；元数据缺失或格式错误即拒绝启动，开启启动归位也不能豁免（旧版 openpi 会悄悄忽略这个上限）。未设置时保留元数据可选的旧启动路径；
+- 动作步内部额外一次观测若抛出停帧异常，不发送运动 POST，沿已有行为锁定为 `FAULT_LOCKED`；这不同于上述控制循环观测触发的 `camera_stale` 等待；
 - `frames.csv` 和 `aeri_steps.csv` 在所有旧列之后增加 `side_seq`、`side_t_capture_ns`、`side_age_ms`、`wrist_seq`、`wrist_t_capture_ns`、`wrist_age_ms` 列（没有 `image_meta` 时为空）；
 - VLM（`subtask_vlm`）和文件判定方按 `(view, seq)` 每帧只编码一次 JPEG，并在请求证据里给每帧记 `seq`/`t_capture_ns`（请求记录里的 `image_meta`）。每次请求最多发 `max_images` 张图；`history_frames` 大于 0 时，在同一上限内为每个已发视角补发至多这么多张来自 openpi `frame_history` 的更早帧（本地与外部模式走同一段代码）。
 
