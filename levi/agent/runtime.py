@@ -768,6 +768,21 @@ class Workbench:
                                 reason=str(exc)[:300],
                             )
                             batches = []
+                        if event_plans is not None:
+                            # Unique evidence, request images and acquisition,
+                            # kept apart (new fields; the batches' plans below
+                            # are recorded as before).
+                            accounting = observations.evidence_accounting(
+                                batches, getattr(config, "image_max_side", None)
+                            )
+                            if accounting is not None:
+                                event_plans["accounting"] = accounting
+                                self.store.event(
+                                    id,
+                                    "event_evidence_accounting",
+                                    episode=episode,
+                                    **accounting,
+                                )
                         finest = observations.refine_spacings(context)[0]
                         for number, batch in enumerate(batches, 1):
                             if batch.windows:
@@ -813,7 +828,9 @@ class Workbench:
                                 phase="boundary_refinement",
                             )
                             if batch.start is not None:
-                                count = len(batch.boundaries)
+                                # The draft's own proposals: the batch's other
+                                # boundaries stand for windows it reads.
+                                count = len(batch.proposals)
                                 refined_summary["refine_only"] = {
                                     "start": batch.start,
                                     "end": min(batch.end, refined_summary["end"]),
@@ -1731,6 +1748,18 @@ def _event_provenance(store, run):
                 }
                 for b in record["batches"]
             ],
+            **(
+                {
+                    "accounting": {
+                        "batches": record["accounting"]["batches"],
+                        "unique_images": record["accounting"]["unique"]["images"],
+                        "request_images": record["accounting"]["requests"]["images"],
+                        "acquisition": record["accounting"]["acquisition"]["status"],
+                    }
+                }
+                if record.get("accounting")
+                else {}
+            ),
         }
     with_candidates = sum(
         1 for e in episodes.values() if e["candidates"]["error_code"] is None

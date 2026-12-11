@@ -691,6 +691,189 @@ def test_planned_windows_are_the_frames_frame_scope_reads(lab):
         assert set(frames) == expected
 
 
+# ------------------------------------------------- the episode-level plan
+
+# Four boundaries that need 21 images even at the coarsest spacing (0.4 s):
+# under 18 the draft is refined in batches (at 0.2 s: 1.0 | 2.5, 3.5 | 5.5).
+LONG_DRAFT, SMALL_LIMIT = (1.0, 2.5, 3.5, 5.5), 18
+
+
+def as_frozen_at(run, version):
+    """The run as an on plan approved with planner ``version`` stores it."""
+    return {**run, "event_algorithm": {**run["event_algorithm"], "version": version}}
+
+
+def test_a_long_draft_in_batches_still_reads_event_windows(lab):
+    """L2-EVT-EPISODE-PLAN: the batches of a draft too long for one request
+    used to carry no event window (``Batch(group, [], ...)``). Planned on
+    the whole episode, they carry the windows in their time range, in as
+    many requests as before, each within the image limit; the frames each
+    batch reads are the frames it planned."""
+    from levi.agent.observations import Candidate, frame_scope, plan_refinement
+
+    wb, repo, _ = lab
+    run = run_once(wb, temporal(repo, event_intelligence=ON))
+    assert sampling.plans_episode(run["event_algorithm"]["version"])
+    draft = [Candidate(t) for t in LONG_DRAFT]
+    batches = plan_refinement(wb, run, 0, draft, SMALL_LIMIT, 4)
+    old = plan_refinement(
+        wb,
+        as_frozen_at(run, "levi.events.evidence_planner.v2"),
+        0,
+        draft,
+        SMALL_LIMIT,
+        4,
+    )
+    assert len(batches) == len(old) > 1
+    # Every draft proposal in exactly one batch, in time order.
+    assert [p for b in batches for p in b.proposals] == draft
+    for b in batches:
+        assert b.plan["images"] <= SMALL_LIMIT == b.plan["budget_images"]
+    taken = [
+        row
+        for b in batches
+        for row in b.plan["accepted"]
+        if row["tier"] == sampling.CANDIDATES
+    ]
+    assert taken, [b.plan for b in batches]
+    assert any(b.windows for b in batches)
+    a = batches[0].episode
+    assert a is not None and all(b.episode is a for b in batches)
+    assert a["batches"] == len(batches)
+    assert a["requests"]["images"] == sum(b.plan["images"] for b in batches)
+    assert a["unique"]["images"] <= a["requests"]["images"]
+    # The coarse pass took 4 of the 96 frames.
+    assert a["unique"]["images"] <= 96 - 4
+    ctx = TaskContext.model_validate(run["context"])
+    root = wb.store.run_dir(run["id"]) / "input"
+    for b in batches:
+        frames = frame_scope(ctx, root, 0, b.boundaries, b.spacing, None, 10_000)
+        assert len(frames) == b.plan["images"]
+
+
+def test_a_plan_approved_with_the_old_planner_is_refined_as_before(lab):
+    """An on plan frozen at planner v2 keeps v2's batches: no window, no
+    plan, the draft's boundaries only -- never fewer of them. And the code
+    does not run it silently: the frozen algorithm differs, so the plan
+    must be approved again (``planning.require``)."""
+    from levi.agent.observations import Candidate, plan_refinement
+    from levi.agent.planning import require
+
+    wb, repo, _ = lab
+    run = run_once(wb, temporal(repo, event_intelligence=ON))
+    old = as_frozen_at(run, "levi.events.evidence_planner.v2")
+    draft = [Candidate(t) for t in LONG_DRAFT]
+    batches = plan_refinement(wb, old, 0, draft, SMALL_LIMIT, 4)
+    assert len(batches) > 1
+    assert all(b.windows == [] and b.plan is None for b in batches)
+    assert all(b.episode is None for b in batches)
+    assert all(b.proposals == b.boundaries for b in batches)
+    assert [p for b in batches for p in b.boundaries] == draft
+    with pytest.raises(Conflict):
+        require(wb, old)
+
+
+SEGMENTS = [(0.0, 1.5), (1.5, 3.0), (3.0, 4.5), (4.5, 5.9)]
+
+
+class FourSegments(Segmenter):
+    """A coarse draft of four segments; a refinement batch answers the ones
+    starting in its ``refine_only`` range, a single refinement all four."""
+
+    def generate(self, config, instruction, summary, evidence, artifacts, budget):
+        self.calls.append({"summary": summary, "evidence": list(evidence)})
+        only = summary.get("refine_only")
+        rows = [
+            (start, end)
+            for start, end in SEGMENTS
+            if only is None or only["start"] <= start < only["end"]
+        ]
+        return ModelOutput.model_validate(
+            {
+                "summary": "fixture",
+                "proposals": [
+                    {
+                        "kind": "segment",
+                        "episode_index": summary["episode_index"],
+                        "content": "Pick",
+                        "subtask_id": "grasp",
+                        "start": start,
+                        "end": end,
+                        "outcome": "unknown",
+                        "uncertainty": "fixture",
+                        "evidence_ids": [evidence[0]["id"]],
+                    }
+                    for start, end in rows
+                ],
+            }
+        ), {"requests": 1, "tokens": 20}
+
+
+def test_a_batched_on_run_costs_the_requests_of_an_off_run_and_keeps_three_accounts(
+    lab, monkeypatch
+):
+    """Under an image limit the four-segment draft is refined in batches.
+    The on run makes as many requests as the off run; each batch tells the
+    model how many draft proposals to return (its own, not its windows);
+    the shard and the provenance keep the unique, request and acquisition
+    accounts apart."""
+    from levi.agent import observations
+
+    wb, repo, _ = lab
+    # 24 images at 0.4 s, the coarsest spacing: two batches of 15 under 16.
+    monkeypatch.setattr(observations, "image_limit", lambda *a, **k: 16)
+    wb.provider = FourSegments()
+    off = run_once(wb, temporal(repo))
+    wb.provider = provider = FourSegments()
+    on = run_once(wb, temporal(repo, event_intelligence=ON))
+    assert on["status"] == "waiting_for_review", on.get("reason")
+    assert off["status"] == "waiting_for_review", off.get("reason")
+    assert on["requests"] == off["requests"] > 2
+    refines = [
+        c["summary"]
+        for c in provider.calls
+        if c["summary"].get("phase") == "boundary_refinement"
+    ]
+    assert len(refines) > 1
+    for summary in refines:
+        only = summary["refine_only"]
+        mine = [s for s, _ in SEGMENTS if only["start"] <= s < only["end"]]
+        assert only["proposals"] == len(mine)
+    assert sum(s["refine_only"]["proposals"] for s in refines) == len(SEGMENTS)
+    plans = events_of(wb, on, "event_evidence_plan")
+    assert len(plans) == len(refines)
+    assert all(p["images"] <= 16 for p in plans)
+    (accounting,) = events_of(wb, on, "event_evidence_accounting")
+    assert accounting["requests"]["images"] == sum(p["images"] for p in plans)
+    assert accounting["unique"]["images"] <= accounting["requests"]["images"]
+    assert accounting["acquisition"]["status"] == "unmeasured"
+    assert "image_max_side" in accounting["requests"]
+    shard = wb.store.get("shards", f"{on['id']}:0")
+    assert shard["event_plan"]["accounting"]["batches"] == len(refines)
+    provenance = wb.store.get("changes", on["changes"])["provenance"]
+    record = provenance["event_intelligence"]["episodes"]["0"]["accounting"]
+    assert record == {
+        "batches": len(refines),
+        "unique_images": accounting["unique"]["images"],
+        "request_images": accounting["requests"]["images"],
+        "acquisition": "unmeasured",
+    }
+    # Off is unchanged: nothing of this is recorded.
+    assert not events_of(wb, off, "event_evidence_accounting")
+    assert set(wb.store.get("shards", f"{off['id']}:0")) == {"output", "usage"}
+
+
+def test_a_single_refinement_records_one_account_for_both(lab):
+    wb, repo, _ = lab
+    run = run_once(wb, temporal(repo, event_intelligence=ON))
+    (plan,) = events_of(wb, run, "event_evidence_plan")
+    (accounting,) = events_of(wb, run, "event_evidence_accounting")
+    assert accounting["batches"] == 1
+    assert accounting["unique"]["images"] == plan["images"]
+    assert accounting["requests"]["images"] == plan["images"]
+    assert accounting["requests"]["repeated_images"] == 0
+
+
 # ------------------------------------------------------------ external agents
 
 

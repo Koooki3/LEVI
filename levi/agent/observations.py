@@ -238,17 +238,26 @@ def fit_refinement(wb, run, episode, proposals, limit, cap=None, *, events=None)
 class Batch:
     """One refinement request: the proposals starting in [start, end), the
     boundaries whose frames it carries and the spacing they are sampled at.
-    ``start`` is None when a single request refines the whole draft."""
+    ``start`` is None when a single request refines the whole draft.
+    ``proposals``: the draft's own proposals among ``boundaries`` (the rest
+    stand for windows), which the request asks the model to return; all of
+    them when not given."""
 
-    def __init__(self, boundaries, windows, spacing, start=None, end=None):
+    def __init__(
+        self, boundaries, windows, spacing, start=None, end=None, *, proposals=None
+    ):
         self.boundaries = boundaries
         self.windows = windows
         self.spacing = spacing
         self.start = start
         self.end = end
+        self.proposals = list(boundaries) if proposals is None else proposals
         # With event intelligence: the summary of how this batch's frames
         # were shared (``levi.events.sampling``); None otherwise.
         self.plan = None
+        # Batches of an episode plan (``episode_batches``): the episode's
+        # three accounts, the same dict on every batch; None otherwise.
+        self.episode = None
 
 
 def plan_refinement(wb, run, episode, proposals, limit, observed, *, candidates=None):
@@ -264,7 +273,10 @@ def plan_refinement(wb, run, episode, proposals, limit, observed, *, candidates=
     With ``workflow.event_intelligence`` the single request also reads the
     windows of the most salient event ``candidates`` (computed from the
     snapshot when None), and the batch's ``plan`` says how its frames were
-    shared; batches of a long draft carry no extra windows, as before.
+    shared. Batches of a long draft read the windows of an episode plan
+    (``episode_batches``) when the plan froze a planner that makes one
+    (``levi.events.sampling.plans_episode``); a plan approved with an older
+    planner keeps its batches without windows.
     """
     from .schema import TaskContext
 
@@ -306,6 +318,15 @@ def plan_refinement(wb, run, episode, proposals, limit, observed, *, candidates=
                 group = [proposal]
         else:
             batches.append(group)
+            if episode_level(run):
+                try:
+                    return episode_batches(
+                        wb, run, episode, batches, spacing, limit, cap, events
+                    )
+                except Overflow:
+                    # What the evidence ledger may still take: as a draft
+                    # that does not fit, try a coarser spacing.
+                    continue
             starts = [group[0].start for group in batches]
             ends = [*starts[1:], float("inf")]
             return [
@@ -318,6 +339,103 @@ def plan_refinement(wb, run, episode, proposals, limit, observed, *, candidates=
         f"({limit} images); revise the plan's cap or use a provider with a "
         "larger context"
     )
+
+
+def episode_level(run):
+    """Whether this run plans a batched refinement on the whole episode: an
+    on plan whose frozen planner version makes one (``event_algorithm``,
+    approved with the plan; ``levi.events.sampling.plans_episode``)."""
+    from levi.events import sampling
+
+    return event_settings(run) is not None and sampling.plans_episode(
+        (run.get("event_algorithm") or {}).get("version")
+    )
+
+
+def _instants(proposal):
+    return [
+        b
+        for b in [proposal.start, proposal.end, *proposal.boundary_candidates]
+        if b is not None
+    ]
+
+
+def episode_batches(wb, run, episode, groups, spacing, limit, cap, events=None):
+    """The batches of a draft too long for one request, from one evidence
+    plan of the whole episode (L2-EVT-EPISODE-PLAN).
+
+    ``groups``: the draft's proposals in time order, grouped while each
+    group's frames fit ``limit`` (how many requests the draft alone needs).
+    The episode plan (``event_plan`` without an image limit) chooses the
+    windows within the frame cap and the evidence ledger;
+    ``sampling.episode_batches`` then places the seams for as many requests
+    and gives each the windows in its time range, and a window across a
+    seam to both sides. Raises ``Overflow`` when the draft's boundaries
+    alone do not fit what the ledger may still take.
+    """
+    from levi.events import sampling
+
+    events = {} if events is None else events
+    proposals = [p for group in groups for p in group]
+    plan, _, times, flow, cameras = event_plan(
+        wb, run, episode, proposals, spacing, None, cap, events.get("candidates")
+    )
+    cuts = [0]
+    for group in groups:
+        cuts.append(cuts[-1] + len(group))
+    delivery = sampling.episode_batches(
+        times,
+        plan,
+        [(p.start, _instants(p)) for p in proposals],
+        cuts,
+        window=flow.boundary_window_seconds,
+        spacing=spacing,
+        cameras=cameras,
+        limit=limit,
+    )
+    starts = [proposals[i].start for i in delivery.cuts[:-1]]
+    ends = [*starts[1:], float("inf")]
+    out = []
+    for k, (start, end) in enumerate(zip(starts, ends, strict=True)):
+        group = proposals[delivery.cuts[k] : delivery.cuts[k + 1]]
+        read_at = delivery.read_at[k]
+        batch = Batch(
+            group + [Candidate(t) for t in read_at],
+            read_at,
+            spacing,
+            start,
+            end,
+            proposals=group,
+        )
+        batch.plan = {"spacing_seconds": spacing, **delivery.plans[k].summary()}
+        batch.episode = delivery.accounting
+        out.append(batch)
+    return out
+
+
+def evidence_accounting(batches, image_max_side=None):
+    """The three accounts of one episode's refinement -- unique evidence
+    (distinct source frames x cameras), requests (images sent, summed over
+    the batches, and at what size) and acquisition (decoding; unmeasured
+    here, see L2-PERF-TRACE) -- or None when the batches carry no plan
+    (event intelligence off, or a plan approved with an older planner)."""
+    from levi.events import sampling
+
+    if not batches:
+        return None
+    if batches[0].episode is not None:
+        accounting = dict(batches[0].episode)
+    elif len(batches) == 1 and batches[0].plan:
+        accounting = sampling.single_accounting(batches[0].plan)
+    else:
+        return None
+    # The longer side images are scaled to before they are sent (None: the
+    # evidence files' native size).
+    accounting["requests"] = {
+        **accounting["requests"],
+        "image_max_side": image_max_side,
+    }
+    return accounting
 
 
 def seam(proposals):
@@ -1054,6 +1172,24 @@ def event_windows(
     ``ledger_cap``). Which windows are read depends on the image limit: a
     resumed or repeated run reads the same frames only under the same limit.
     """
+    plan, spacing, *_ = event_plan(
+        wb, run, episode, proposals, spacing, limit, cap, candidates
+    )
+    # Every member's instant of a shared candidate window: the frames read
+    # (``frame_scope`` around each) are then exactly the planned ones.
+    windows = plan.read_at()
+    summary = {"spacing_seconds": spacing, **plan.summary()}
+    return list(proposals) + [Candidate(t) for t in windows], windows, summary
+
+
+def event_plan(
+    wb, run, episode, proposals, spacing=None, limit=None, cap=None, candidates=None
+):
+    """The ``levi.events.sampling.plan`` of a refinement with event
+    intelligence on (see ``event_windows``): the draft's boundaries, then
+    candidate and change windows, within ``cap``, ``limit`` (None: the whole
+    episode, as ``episode_batches`` plans it) and the evidence ledger.
+    Returns (plan, spacing, times, workflow, cameras)."""
     from levi.events import sampling
 
     from .schema import TaskContext
@@ -1135,11 +1271,7 @@ def event_windows(
         held_images=len(ledger),
         ledger_cap=flow.max_evidence_frames,
     )
-    # Every member's instant of a shared candidate window: the frames read
-    # (``frame_scope`` around each) are then exactly the planned ones.
-    windows = plan.read_at()
-    summary = {"spacing_seconds": spacing, **plan.summary()}
-    return list(proposals) + [Candidate(t) for t in windows], windows, summary
+    return plan, spacing, times, flow, len(context.cameras)
 
 
 def harness_windows(

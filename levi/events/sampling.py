@@ -35,10 +35,23 @@ give every member of an accepted or covered window a frame before and a
 frame after it within the window (``Plan.member_context``); a member
 without one (at an episode's first or last frame) is named, not hidden.
 
+A draft too long for one request (planner v3, ``episode_batches``) is
+planned once on the whole episode, without the image limit, and then
+delivered in as many requests as the draft alone needs: the model's context
+decides how the plan is split, not whether its windows are read. Each
+request reads its proposals' boundary windows (never dropped), the windows
+centred in its time range and, as context, those reaching across a seam;
+what does not fit a request is named (``REQUEST_LIMIT``). Unique evidence
+(distinct source frames x cameras), request images and acquisition are
+three separate accounts.
+
 Pure: arrays and numbers in, a ``Plan`` out.
 """
 
+import math
+import re
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 import numpy as np
 
@@ -49,7 +62,14 @@ REQUIRED, CANDIDATES, UNCERTAIN = "required", "candidates", "uncertain"
 # not show: an approved plan must then be approved again.
 # v2 (2026-10-15): overlapping candidate windows are one window that keeps
 # every member (``candidate_windows``); v1 read one merged candidate's window.
-PLANNER_VERSION = "levi.events.evidence_planner.v2"
+# v3 (2026-10-15): a draft too long for one request is planned on the whole
+# episode and delivered in batches that keep their windows
+# (``episode_batches``); before, its batches read no window.
+PLANNER_VERSION = "levi.events.evidence_planner.v3"
+# The first planner version that plans a batched refinement on the whole
+# episode. The version an on plan froze decides (``plans_episode``), so a plan
+# approved before keeps its batches, whatever the running code's version.
+EPISODE_PLAN_SINCE = 3
 # Most entries of one list in a plan's summary (the counts stay exact).
 SUMMARY_ROWS = 32
 
@@ -120,6 +140,12 @@ class Plan:
     # after)``, whether a chosen frame lies within the window before (after)
     # its time.
     member_context: list = field(default_factory=list)
+    # One batch of an episode plan (``episode_batches``): the time range
+    # ``(lo, hi)`` whose windows it reads (None for an open end) and the keys
+    # of the windows it reads as context for a neighbouring batch. None and
+    # empty on any other plan, whose summary then does not name them.
+    range: tuple | None = None
+    context_copies: list = field(default_factory=list)
 
     def windows(self, tier=None):
         """Centres (seconds) of the accepted windows, of one tier or all."""
@@ -152,6 +178,14 @@ class Plan:
 
         before = [m for m, _, ok, _ in self.member_context if not ok]
         after = [m for m, _, _, ok in self.member_context if not ok]
+        batch = (
+            {
+                "range": [None if math.isinf(t) else round(t, 3) for t in self.range],
+                "context_copies": list(self.context_copies[:SUMMARY_ROWS]),
+            }
+            if self.range is not None
+            else {}
+        )
 
         return {
             "budget_images": self.budget,
@@ -175,11 +209,24 @@ class Plan:
                 "missing_before": before[:SUMMARY_ROWS],
                 "missing_after": after[:SUMMARY_ROWS],
             },
+            **batch,
         }
 
 
 def _images(positions, cameras):
     return len(positions) * max(1, cameras)
+
+
+def _member_context(times, chosen, windows, window):
+    """``Plan.member_context`` of ``windows`` given the ``chosen`` rows."""
+    at = times[sorted(chosen)]
+    out = []
+    for w in windows:
+        for member, t in zip(w.member_candidate_ids, w.member_times, strict=True):
+            before = bool(np.any((at < t - 1e-9) & (at >= t - window - 1e-9)))
+            after = bool(np.any((at > t + 1e-9) & (at <= t + window + 1e-9)))
+            out.append((member, t, before, after))
+    return out
 
 
 def plan(
@@ -293,12 +340,9 @@ def plan(
         check(chosen)
     result.positions = frozenset(chosen)
     result.images = _images(chosen, cameras)
-    at = times[sorted(chosen)]
-    for w in [w for w, _ in result.accepted] + result.covered:
-        for member, t in zip(w.member_candidate_ids, w.member_times, strict=True):
-            before = bool(np.any((at < t - 1e-9) & (at >= t - window - 1e-9)))
-            after = bool(np.any((at > t + 1e-9) & (at <= t + window + 1e-9)))
-            result.member_context.append((member, t, before, after))
+    result.member_context = _member_context(
+        times, chosen, [w for w, _ in result.accepted] + result.covered, window
+    )
     return result
 
 
@@ -333,3 +377,254 @@ def legacy(times, *, required, ranked, window, spacing, cameras, cap, limit=None
             return kept, frozenset(chosen)
         kept = kept[:-1]
     return [], base.positions
+
+
+# ------------------------------------------------- the episode-level plan
+
+# Why a batch of an episode plan did not read a window: no room left in
+# that request (the episode plan itself never skips a window for it).
+REQUEST_LIMIT = "request_limit"
+ACCOUNTING_SCHEMA = "levi.event_evidence_accounting.v1"
+
+
+def plans_episode(version):
+    """Whether an on plan frozen with planner ``version`` (its
+    ``event_algorithm["version"]``) plans a batched refinement on the whole
+    episode (``EPISODE_PLAN_SINCE``). Anything else -- an older version, no
+    version -- keeps the batches it was approved with."""
+    found = re.fullmatch(r"levi\.events\.evidence_planner\.v(\d+)", str(version or ""))
+    return bool(found) and int(found.group(1)) >= EPISODE_PLAN_SINCE
+
+
+def _acquisition():
+    # The third account: what it cost to get the frames (decoding, its time).
+    # Measured by the trace work (L2-PERF-TRACE); until then the fields say
+    # so instead of a guess.
+    return {"status": "unmeasured", "decoded_frames": None, "decode_seconds": None}
+
+
+def single_accounting(summary):
+    """The three accounts of a refinement made in one request, from its
+    plan ``summary``: what is read is what is sent."""
+    images = int(summary["images"])
+    cameras = max(1, int(summary["cameras"]))
+    return {
+        "schema": ACCOUNTING_SCHEMA,
+        "scope": "refinement",
+        "planner_version": PLANNER_VERSION,
+        "batches": 1,
+        "unique": {
+            "source_frames": images // cameras,
+            "cameras": cameras,
+            "images": images,
+        },
+        "requests": {"images": images, "per_batch": [images], "repeated_images": 0},
+        "acquisition": _acquisition(),
+    }
+
+
+@dataclass
+class Delivery:
+    """An episode plan split into requests (``episode_batches``): the cut
+    indices into the draft's proposals, one ``Plan`` per request with the
+    instants its windows are read at, how the seams were placed and the
+    three accounts."""
+
+    cuts: list
+    plans: list
+    read_at: list
+    partition: str
+    accounting: dict
+
+
+def _instants(w):
+    return w.member_times or (w.at,)
+
+
+def _span(w, window):
+    instants = _instants(w)
+    return min(instants) - window, max(instants) + window
+
+
+def _bounds(starts, cuts, k):
+    """The time range of batch ``k``: from its first proposal's start (the
+    first batch from the episode's start) to the next batch's."""
+    lo = -math.inf if k == 0 else float(starts[cuts[k]])
+    hi = math.inf if k == len(cuts) - 2 else float(starts[cuts[k + 1]])
+    return lo, hi
+
+
+def _partition(own, starts, windows, cuts, cameras, limit):
+    """Seams for ``len(cuts) - 1`` requests -- the number the draft alone
+    needs (``cuts``, greedy, so never more requests) -- placed so that the
+    fewest frames of the windows in each request's range are left out.
+    ``own``: each proposal's frame rows. Returns (cuts, "balanced" or
+    "greedy", left-out images, greedy's left-out images); greedy's seams
+    are kept unless others leave out strictly less."""
+    m = len(own)
+    count = len(cuts) - 1
+    left_out = {}
+    for i in range(m):
+        acc = set()
+        for j in range(i + 1, m + 1):
+            acc |= own[j - 1]
+            if _images(acc, cameras) > limit:
+                # A wider group only holds more.
+                break
+            lo = -math.inf if i == 0 else float(starts[i])
+            hi = math.inf if j == m else float(starts[j])
+            load = set(acc)
+            for w in windows:
+                if lo <= w.at < hi:
+                    load |= w.positions
+            left_out[i, j] = max(0, _images(load, cameras) - limit)
+    greedy = sum(left_out.get(pair, math.inf) for pair in pairwise(cuts))
+    best = [[math.inf] * (m + 1) for _ in range(count + 1)]
+    back = [[None] * (m + 1) for _ in range(count + 1)]
+    best[0][0] = 0
+    for k in range(1, count + 1):
+        for j in range(k, m + 1):
+            for i in range(k - 1, j):
+                if best[k - 1][i] == math.inf or (i, j) not in left_out:
+                    continue
+                cost = best[k - 1][i] + left_out[i, j]
+                if cost < best[k][j]:
+                    best[k][j], back[k][j] = cost, i
+    if best[count][m] < greedy:
+        out, j = [m], m
+        for k in range(count, 0, -1):
+            j = back[k][j]
+            out.append(j)
+        return out[::-1], "balanced", best[count][m], greedy
+    return list(cuts), "greedy", greedy, greedy
+
+
+def episode_batches(
+    times, episode, proposals, cuts, *, window, spacing, cameras, limit
+):
+    """Deliver an ``episode`` plan (``plan`` over the whole draft, without
+    an image limit) in requests of at most ``limit`` images.
+
+    ``proposals``: ``[(start, instants), ...]`` of the draft in start
+    order, ``instants`` every boundary of that proposal; ``cuts``: the
+    indices where the draft alone must be split (greedy), whose count of
+    requests is kept: the episode plan adds no request. Seams may move
+    (``_partition``) so that each request keeps room for the windows in its
+    time range.
+
+    Each request reads its proposals' boundary windows, never dropped, then
+    the episode plan's windows (accepted, then covered) whose centre falls
+    in its range, then -- as context -- those of a neighbouring range whose
+    frames reach across the seam into its own, each whole or skipped
+    (``REQUEST_LIMIT``). Every frame read is one the episode plan chose, so
+    the frames across all requests stay within its cap; a frame read by two
+    requests is one source frame and two request images (``accounting``).
+    """
+    from levi.agent.observations import ContextOverflow
+
+    if limit is None:
+        raise ValueError(
+            "Delivering an episode plan in batches needs the model's image limit"
+        )
+    times = np.asarray(times, dtype=float)
+    cameras = max(1, int(cameras))
+    starts = [float(s) for s, _ in proposals]
+    own = [
+        frozenset().union(
+            *(window_positions(times, float(t), window, spacing) for t in instants)
+        )
+        for _, instants in proposals
+    ]
+    for a, b in pairwise(cuts):
+        # The grouping that made ``cuts`` may start a group with a proposal
+        # that alone does not fit; the caller then tries a coarser spacing.
+        need = _images(frozenset().union(*own[a:b]), cameras)
+        if need > limit:
+            raise ContextOverflow(
+                f"{need} images of the draft's own boundaries exceed the "
+                f"{limit} one request holds"
+            )
+    windows = [w for w, _ in episode.accepted] + list(episode.covered)
+    cuts, seams, left_out, greedy_left_out = _partition(
+        own, starts, [w for w, _ in episode.accepted], cuts, cameras, limit
+    )
+    plans, read_at = [], []
+    reads = [0] * len(windows)
+    for k in range(len(cuts) - 1):
+        lo, hi = _bounds(starts, cuts, k)
+        chosen = set().union(*own[cuts[k] : cuts[k + 1]])
+        result = Plan(
+            positions=frozenset(),
+            images=0,
+            budget=limit,
+            cameras=cameras,
+            required_frames=len(chosen),
+            added={REQUIRED: len(chosen)},
+            range=(lo, hi),
+        )
+        home = [n for n, w in enumerate(windows) if lo <= w.at < hi]
+        near = [
+            n
+            for n, w in enumerate(windows)
+            if n not in home and _span(w, window)[0] < hi and _span(w, window)[1] >= lo
+        ]
+        for n in home + near:
+            w = windows[n]
+            result.added.setdefault(w.tier, 0)
+            new = w.positions - chosen
+            if not new:
+                result.covered.append(w)
+            elif _images(chosen | new, cameras) > limit:
+                result.skipped.append((w, REQUEST_LIMIT))
+                continue
+            else:
+                chosen |= new
+                result.added[w.tier] += len(new)
+                result.accepted.append((w, len(new)))
+            reads[n] += 1
+            if n in near:
+                result.context_copies.append(w.key)
+        result.positions = frozenset(chosen)
+        result.images = _images(chosen, cameras)
+        result.member_context = _member_context(
+            times, chosen, [w for w, _ in result.accepted] + result.covered, window
+        )
+        plans.append(result)
+        read_at.append(result.read_at())
+    read = frozenset().union(*(p.positions for p in plans))
+    sent = [p.images for p in plans]
+    unique = _images(read, cameras)
+
+    def finite(value):
+        return None if value == math.inf else int(value)
+
+    accounting = {
+        "schema": ACCOUNTING_SCHEMA,
+        "scope": "refinement",
+        "planner_version": PLANNER_VERSION,
+        "batches": len(plans),
+        "unique": {"source_frames": len(read), "cameras": cameras, "images": unique},
+        "requests": {
+            "images": sum(sent),
+            "per_batch": sent,
+            "repeated_images": sum(sent) - unique,
+        },
+        "acquisition": _acquisition(),
+        "partition": {
+            "seams": seams,
+            "left_out_images": finite(left_out),
+            "greedy_left_out_images": finite(greedy_left_out),
+        },
+        "delivery": {
+            "windows": len(windows),
+            "delivered": sum(1 for n in reads if n),
+            "in_several_batches": sum(1 for n in reads if n > 1),
+            "undelivered": [
+                {"tier": w.tier, "key": w.key, "at": round(w.at, 3)}
+                for w, n in zip(windows, reads, strict=True)
+                if not n
+            ][:SUMMARY_ROWS],
+        },
+        "episode_plan": episode.summary(),
+    }
+    return Delivery(cuts, plans, read_at, seams, accounting)

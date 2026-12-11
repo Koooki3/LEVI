@@ -317,6 +317,10 @@ def test_a_long_draft_is_refined_in_batches_that_each_fit(bench, dataset):
     assert [b.start for b in batches] == sorted(b.start for b in batches)
     assert sum(len(b.boundaries) for b in batches) == len(draft)
     assert all(b.end == nxt.start for b, nxt in itertools.pairwise(batches))
+    # Without event intelligence a batch reads its proposals only: the
+    # instruction's count (``Batch.proposals``) is its boundaries' count.
+    assert all(b.proposals == b.boundaries and b.windows == [] for b in batches)
+    assert all(b.plan is None and b.episode is None for b in batches)
 
     def seg(start, end, content):
         return {
