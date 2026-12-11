@@ -204,7 +204,8 @@ export function useRunSubtasks(
 }
 
 /** The rollout sets, fetched once `enabled` (the view is open) and again
- * when the run's `seq` moved and at least `ROLLOUTS_REFRESH_MS` passed: the
+ * when the run's `seq` moved, coalescing changes until `ROLLOUTS_REFRESH_MS`
+ * has passed since the last request (and any in-flight request finished): the
  * manifest is rebuilt from every demo's metadata, so it is not re-read on
  * every journal line. */
 export const ROLLOUTS_REFRESH_MS = 15_000;
@@ -216,48 +217,88 @@ export function useRunRollouts(
   const [data, setData] = useState<RolloutsResponse | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const last = useRef<{ at: number; seq: number | undefined } | null>(null);
-  // A seq change inside the refresh window skips a fetch, so it must not
-  // cancel the one in flight: only unmounting or another run does.
-  const request = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
-      request.current?.abort();
-      request.current = null;
-      last.current = null;
-    },
-    [runId],
-  );
+  const update = useRef<
+    ((seq: number | undefined, enabled: boolean) => void) | null
+  >(null);
   useEffect(() => {
-    if (!enabled) return;
-    const now = Date.now();
-    const before = last.current;
-    if (before && (before.seq === seq || now - before.at < ROLLOUTS_REFRESH_MS))
-      return;
-    last.current = { at: now, seq };
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setLoading(true);
-    automaticApi
-      .rollouts(runId, controller.signal)
-      .then((value) => {
-        if (request.current !== controller) return;
-        setData(value);
-        setError("");
-      })
-      .catch((caught) => {
-        if (request.current !== controller || caught?.name === "AbortError")
-          return;
-        // Let the next open or seq change try again.
-        last.current = null;
-        setError(caught instanceof Error ? caught.message : String(caught));
-      })
-      .finally(() => {
-        if (request.current !== controller) return;
-        request.current = null;
+    let stopped = false;
+    let active = false;
+    let wanted: number | undefined;
+    let last: { at: number; seq: number | undefined } | null = null;
+    let retry = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let request: AbortController | null = null;
+    setData(null);
+    setError("");
+    setLoading(false);
+
+    function schedule() {
+      clearTimeout(timer);
+      // Never replace an in-flight request on a seq change. Its completion
+      // schedules the latest pending seq, even if the run has stopped moving.
+      if (
+        stopped ||
+        !active ||
+        request ||
+        (last && last.seq === wanted && !retry)
+      )
+        return;
+      const delay = last ? last.at + ROLLOUTS_REFRESH_MS - Date.now() : 0;
+      if (delay > 0) {
+        timer = setTimeout(schedule, delay);
+        return;
+      }
+      retry = false;
+      const requestedSeq = wanted;
+      last = { at: Date.now(), seq: requestedSeq };
+      const controller = new AbortController();
+      request = controller;
+      setLoading(true);
+      automaticApi
+        .rollouts(runId, controller.signal)
+        .then((value) => {
+          if (stopped || request !== controller) return;
+          setData(value);
+          setError("");
+        })
+        .catch((caught) => {
+          if (stopped || request !== controller) return;
+          // Keep the request's timestamp for throttling pending changes.
+          // A failed seq can be retried on the next open or seq change.
+          if (caught?.name !== "AbortError")
+            setError(caught instanceof Error ? caught.message : String(caught));
+          retry = true;
+        })
+        .finally(() => {
+          if (stopped || request !== controller) return;
+          request = null;
+          setLoading(false);
+          if (wanted !== requestedSeq) schedule();
+        });
+    }
+    update.current = (seq, enabled) => {
+      wanted = seq;
+      active = enabled;
+      if (!enabled) {
+        clearTimeout(timer);
+        const cancelled = request;
+        request = null;
+        cancelled?.abort();
+        if (cancelled) retry = true;
         setLoading(false);
-      });
+        return;
+      }
+      schedule();
+    };
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      request?.abort();
+      update.current = null;
+    };
+  }, [runId]);
+  useEffect(() => {
+    update.current?.(seq, enabled);
   }, [runId, seq, enabled]);
   return { data, error, loading };
 }
