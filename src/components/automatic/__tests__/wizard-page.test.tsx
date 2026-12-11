@@ -199,7 +199,7 @@ describe("compact wizard navigation and identifiers", () => {
     const { host } = await render(<WizardPage api={api} navigate={() => {}} />);
     await flush(10);
     await click(buttonNamed(host, "Step actions")!);
-    expect(document.activeElement).toBe(buttonNamed(host, "Next"));
+    expect(document.activeElement).toBe(buttonNamed(host, "Next")!);
     expect(api.createJob).not.toHaveBeenCalled();
     await toSettings(host);
     expect(document.activeElement).toBe(host.querySelector("#aw-step-title"));

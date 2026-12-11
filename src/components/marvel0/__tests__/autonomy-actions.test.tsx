@@ -759,7 +759,7 @@ describe("the dead and the stuck", () => {
     expect(go.disabled).toBe(false);
     await click(go);
     const d = dialog()!;
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     expect(text(d)).toContain(E["marvel0.autonomy.end.kills"]);
     expect(textFields(d)).toHaveLength(0);
     const confirm = Array.from(d.querySelectorAll("button")).find(

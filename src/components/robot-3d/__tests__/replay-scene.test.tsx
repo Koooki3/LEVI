@@ -555,16 +555,14 @@ describe("ReplayScene: the reconstructed arm (pose-only data, declared frame)", 
     expect(replay.mode).toBe("pose");
     expect(replay.reconstructed!.failed).toBe(0);
     const sources = makeClockSources();
-    let loaded: boolean | null = null;
+    let loaded = null as boolean | null;
     await render(
       scene(sources, replay, { onLoad: (ok: boolean) => (loaded = ok) }),
     );
     expect(loaded).toBe(true);
     expect(decorations.at(-1)).toBe(tintReconstructed);
     await act(async () => sources.seek(3));
-    const solved = Array.from(
-      replay.reconstructed!.track.values.subarray(21, 28),
-    );
+    const solved = Array.from(replay.reconstructed!.track.values).slice(21, 28);
     solidCalls()
       .at(-1)!
       .joints.forEach((value, c) => expect(value).toBeCloseTo(solved[c], 9));

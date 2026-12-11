@@ -3,6 +3,7 @@ import {
   FR3_INITIAL_JOINTS,
   forwardPose,
 } from "@/lib/robot-studio/fr3-kinematics";
+import { initialJoints } from "./fr3-fixtures";
 import {
   createManualApi,
   validManualAnchor,
@@ -54,7 +55,7 @@ const view = (active = false): ManualView => ({
         // Deliberately differs from nominal FK: delta must use the measured joints.
         position: [0.9, 0.9, 0.9],
         quaternion: [0, 0, 0, 1],
-        joints_rad: [...FR3_INITIAL_JOINTS],
+        joints_rad: initialJoints(),
         sampled_at_mono: 1,
       }
     : null,
@@ -461,7 +462,7 @@ describe("manual same-origin HTTP adapter contracts", () => {
           },
         }),
         { status: 409 },
-      )) as typeof fetch;
+      )) as unknown as typeof fetch;
     try {
       await expect(createManualApi().status()).rejects.toMatchObject({
         reason: "stop_unproven",
@@ -776,7 +777,7 @@ describe("real createCaller lost-start recovery and strict ownership", () => {
       reason_code: null,
     };
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify(document))) as typeof fetch;
+      new Response(JSON.stringify(document))) as unknown as typeof fetch;
     try {
       const api = createManualApi();
       expect((await api.status()).reason_code).toBe("");

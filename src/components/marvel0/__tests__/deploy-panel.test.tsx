@@ -188,7 +188,7 @@ describe("deploying", () => {
     expect(field(c, "VLASH overlap steps")).toBeNull();
     await choose(field(c, "Inference mode")!, "vlash");
     const overlap = field<HTMLInputElement>(c, "VLASH overlap steps");
-    expect(overlap.value).toBe("2");
+    expect(overlap!.value).toBe("2");
     await type(overlap, "0");
     expect(button(c, "Deploy")!.disabled).toBe(true);
     await type(overlap, "3");
@@ -218,7 +218,7 @@ describe("deploying", () => {
     // Nothing is typed: the page sends the phrase of the action itself.
     expect(textFields(d)).toHaveLength(0);
     expect(text(d)).not.toMatch(/Confirmation phrase|Type exactly/);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     expect(button(d, "Deploy")!.disabled).toBe(false);
     expect(calls.startDeploy).toHaveLength(0);
     await doubleClick(button(d, "Deploy")!);
@@ -321,7 +321,7 @@ describe("deploying", () => {
     await click(button(dialog(host)!, "Cancel")!);
     expect(dialog(host)).toBeNull();
     await click(button(card(host), "Deploy")!);
-    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel"));
+    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel")!);
     await press(document.activeElement, "Escape");
     expect(dialog(host)).toBeNull();
     await click(button(card(host), "Deploy")!);
@@ -700,7 +700,7 @@ describe("a server that runs", () => {
     expect(text(d)).toContain("Keep a hand on the physical e-stop");
     // The override is the only field; the base phrase is not typed.
     expect(textFields(d)).toHaveLength(1);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     expect(button(d, STOP)!.disabled).toBe(true);
     await type(
       field(d, "Extra phrase for a connected client"),
@@ -1562,7 +1562,7 @@ describe("the labels and what a lost state takes with it", () => {
     await click(button(card(host), "Deploy")!);
     expect(field(dialog(host)!, label)!.checked).toBe(false);
     expect(button(dialog(host)!, "Deploy")!.disabled).toBe(true);
-    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel"));
+    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel")!);
   });
 
   test("the acceptance of an unverified model is not kept for the next deploy", async () => {

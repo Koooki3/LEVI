@@ -76,7 +76,7 @@ async function ready(host: ParentNode, id: string) {
 
 describe("the takeover buttons (GRASP_ASSIST)", () => {
   test("the table of the page is the backend's: thirteen keys, the bytes of grasp_assist.KEY_CHARS", () => {
-    expect([...ASSIST_KEY_IDS]).toEqual(Object.keys(BYTES));
+    expect<string[]>([...ASSIST_KEY_IDS]).toEqual(Object.keys(BYTES));
     for (const id of ASSIST_KEY_IDS) expect(KEY_BYTE[id]).toBe(BYTES[id]);
   });
 

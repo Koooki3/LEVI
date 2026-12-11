@@ -116,7 +116,7 @@ describe("nominal offline FR3 flange", () => {
     const impossible = solvePose({ ...target, position: [0, 0, 0] }, initial);
     expect(impossible.converged).toBe(false);
     expect(impossible.joints).toEqual(initial);
-    expect(initial).toEqual(FR3_INITIAL_JOINTS);
+    expect(initial).toEqual([...FR3_INITIAL_JOINTS]);
   });
 
   test("rejects invalid finite values, malformed quaternion and out-of-limit seeds", () => {

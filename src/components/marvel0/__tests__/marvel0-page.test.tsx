@@ -210,7 +210,8 @@ describe("the marvel0 page", () => {
   test("before the first answer it says Loading… once, in the body only", async () => {
     // Both requests stay open, so the page is still on its first round.
     const original = globalThis.fetch;
-    globalThis.fetch = (() => new Promise<Response>(() => {})) as typeof fetch;
+    globalThis.fetch = (() =>
+      new Promise<Response>(() => {})) as unknown as typeof fetch;
     restore = () => {
       globalThis.fetch = original;
     };
@@ -230,7 +231,8 @@ describe("the marvel0 page", () => {
   test("step 5 (terminal D, which moves the arm) is mounted before the status poll answers, in its place after the steps", async () => {
     autonomyMounts = 0;
     const original = globalThis.fetch;
-    globalThis.fetch = (() => new Promise<Response>(() => {})) as typeof fetch;
+    globalThis.fetch = (() =>
+      new Promise<Response>(() => {})) as unknown as typeof fetch;
     restore = () => {
       globalThis.fetch = original;
     };
@@ -263,7 +265,8 @@ describe("the marvel0 page", () => {
 
   test("a card leads to the offline FR3 3D preview, already before the first answer", async () => {
     const original = globalThis.fetch;
-    globalThis.fetch = (() => new Promise<Response>(() => {})) as typeof fetch;
+    globalThis.fetch = (() =>
+      new Promise<Response>(() => {})) as unknown as typeof fetch;
     restore = () => {
       globalThis.fetch = original;
     };

@@ -298,7 +298,7 @@ describe("the request follows the whole scope", () => {
     const second = await loader.load({ ...scope, includeExcluded: true }, 25);
     release(null);
     expect(await first).toBeNull();
-    expect(second).toEqual({ enabled: true, n: 2 });
+    expect(second as unknown).toEqual({ enabled: true, n: 2 });
   });
   test("a failed request rejects", async () => {
     const loader = createStatsLoader(async () => ({

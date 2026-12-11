@@ -1131,7 +1131,7 @@ describe("the sentence as heard", () => {
       "leading_dash",
       "control_char",
       "empty",
-    ]) {
+    ] as const) {
       const read = match(
         matchC({ as_heard: asHeard("pick the cup's lid", problem) }),
       );

@@ -111,7 +111,9 @@ describe("offline rehearsal inside autonomy", () => {
     expect(diagnostics?.tagName).toBe("DETAILS");
     expect(diagnostics?.hasAttribute("open")).toBe(false);
     expect(eventDetails?.hasAttribute("open")).toBe(false);
-    expect(get(f.host, "events")?.closest("details")).toBe(eventDetails);
+    expect<Element | null | undefined>(
+      get(f.host, "events")?.closest("details"),
+    ).toBe(eventDetails);
     await click(diagnostics!.querySelector("summary"));
     expect(diagnostics?.hasAttribute("open")).toBe(true);
     expect(diagnostics?.textContent).toContain("0.4200, -0.2100, 0.1000");

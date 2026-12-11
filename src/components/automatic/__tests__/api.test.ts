@@ -57,7 +57,7 @@ describe("the automatic API client", () => {
   test("a body that is not JSON keeps the status line", async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () =>
-      new Response("oops", { status: 502 })) as typeof fetch;
+      new Response("oops", { status: 502 })) as unknown as typeof fetch;
     restore = () => {
       globalThis.fetch = original;
     };

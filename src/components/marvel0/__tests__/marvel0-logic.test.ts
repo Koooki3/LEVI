@@ -1865,7 +1865,7 @@ describe("an idle verdict is kept only while the parts under it are known", () =
   });
 
   test("busy and unknown verdicts are not changed, whatever the parts say", () => {
-    for (const state of ["busy", "unknown"]) {
+    for (const state of ["busy", "unknown"] as const) {
       const banner = idle((marvel0) => {
         marvel0.schema = "levi.marvel0.status.v2";
         marvel0.units = { state: "unknown", items: [], detail: "x" };
@@ -2343,9 +2343,9 @@ describe("what the idle reasons say, from their code and params", () => {
 
   test.each(CODED)(
     "%s %s %s is worded in both languages, with no sentence of the server's",
-    (...coded) => {
+    (source, state, code, params) => {
+      const coded: Coded = [source, state, code, params];
       const [reason] = reasonsOf(wire(coded));
-      const params = coded[3];
       expect(reason.say).not.toBeNull();
       expect(reason.text).toBe(`SERVER SENTENCE ${coded[2]}`);
       const english = sayText(reason.say!, inEn);

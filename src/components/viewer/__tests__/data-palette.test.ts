@@ -47,7 +47,7 @@ describe("viewer data palette", () => {
     );
     expect(system).toHaveLength(8);
     expect(manual).toEqual(system);
-    expect([...DATA_ON_MEDIA]).toEqual(system);
+    expect<string[]>([...DATA_ON_MEDIA]).toEqual(system);
   });
 
   test("light and dark steps differ (dark is selected, not flipped)", () => {

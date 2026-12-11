@@ -812,6 +812,17 @@ describe("the rule of in-chunk acceleration", () => {
 
   describe("with the arm controller that runs", () => {
     /** The facts of `act.arm` for an anyspeedup A (or none) at a preset. */
+    // The command card does not read the controller select of the stack card.
+    const noChoice = {
+      file: null,
+      choice: { state: "default", choice: null, code: null },
+      options: [],
+      chooseBlockers: [],
+      canChoose: false,
+    } satisfies Pick<
+      ArmView,
+      "file" | "choice" | "options" | "chooseBlockers" | "canChoose"
+    >;
     const arm = (
       preset: string,
       over: Partial<ArmView> = {},
@@ -828,6 +839,7 @@ describe("the rule of in-chunk acceleration", () => {
         problem: null,
         rampOk: preset === "today",
         suffix: `_any-${preset}`,
+        ...noChoice,
         ...over,
       };
     };
@@ -840,6 +852,7 @@ describe("the rule of in-chunk acceleration", () => {
       problem: null,
       rampOk: true,
       suffix: "",
+      ...noChoice,
     };
     const openArm = (given: ArmView | null, zhLanguage = false) =>
       open(

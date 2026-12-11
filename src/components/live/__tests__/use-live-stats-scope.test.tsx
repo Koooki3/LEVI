@@ -92,7 +92,7 @@ test("same-scope pending and failed refresh immediately revoke prior results", a
           Response.json({
             episodes: { rows: [{ demo: "old-permitted-row" }] },
           }),
-        )) as typeof fetch;
+        )) as unknown as typeof fetch;
   const { host } = await render(<RefreshProbe />);
   await waitFor(() => host.textContent?.includes("old-permitted-row"));
   pending = true;
@@ -112,7 +112,7 @@ test("an abandoned request error cannot clear a newer successful same-scope refr
         })
       : Promise.resolve(
           Response.json({ episodes: { rows: [{ demo: "new-current-row" }] } }),
-        )) as typeof fetch;
+        )) as unknown as typeof fetch;
   const { host } = await render(<RefreshProbe />);
   await click(host.querySelector("button"));
   await waitFor(() => host.textContent?.includes("new-current-row"));

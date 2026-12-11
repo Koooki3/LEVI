@@ -449,7 +449,13 @@ describe("new and changed microphones", () => {
     );
   const stored = () => {
     const raw = localStorage.getItem(MIC_CHOICE_KEY);
-    return raw ? (JSON.parse(raw) as { id: string; label: string }) : null;
+    return raw
+      ? (JSON.parse(raw) as {
+          id: string;
+          label: string;
+          replaced?: { id: string; label: string };
+        })
+      : null;
   };
   const select = (h: H) =>
     q(h, "marvel0-speech-mic-select") as HTMLSelectElement;

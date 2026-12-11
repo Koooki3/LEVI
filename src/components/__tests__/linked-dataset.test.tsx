@@ -295,7 +295,7 @@ describe("annotations of a linked dataset", () => {
 describe("what the source context says", () => {
   test("a dataset on the Hub is never linked", async () => {
     serve(null);
-    let seen: boolean | null = null;
+    let seen = null as boolean | null;
     function Seen() {
       seen = useDatasetSource().linked;
       return null;

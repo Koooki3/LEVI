@@ -579,7 +579,7 @@ describe("preparing a run", () => {
             field: "reset_policy",
             reason: "template",
           })
-        : undefined;
+        : { ok: true, status: 200, data: {} };
     await type(
       textFields($(f.host, "marvel0-autonomy-form")!)[0],
       "pick the pepper into the white plate",
@@ -1015,7 +1015,7 @@ describe("the two things that stop something", () => {
     const box = $(f.host, "marvel0-autonomy-live")!;
     await click(button(box, E["marvel0.autonomy.live.button"]));
     const d = dialog()!;
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     expect(text(d)).toContain(E["marvel0.autonomy.live.hazard"]);
     expect(textFields(d)).toHaveLength(0);
     await doubleClick(

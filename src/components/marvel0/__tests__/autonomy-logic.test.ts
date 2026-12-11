@@ -415,7 +415,7 @@ describe("which keys are shown, and where", () => {
       ["await_home_o", "home_o"],
       ["await_home_p", "home_p"],
       ["await_home_h", "home_h"],
-    ]) {
+    ] as const) {
       const run = view(id);
       expect([id, visibleKeys(run).map((k) => k.id)]).toEqual([
         id,

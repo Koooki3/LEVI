@@ -81,6 +81,7 @@ function fake(initial: Doc) {
     hold: write("hold"),
     end: write("end"),
     log: async () => errorOf(404, {}),
+    frame: async () => ({ ok: false, reason: "unavailable" }),
   };
   return { api, state };
 }
@@ -530,7 +531,7 @@ describe("leaving the run", () => {
     expect(text(d)).toContain(en["marvel0.run.exit_home.hint"]);
     expect(text(d)).toContain(en["marvel0.run.start.estop"]);
     expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     expect(state.calls).toEqual([]);
     const confirm = button(d, "Exit and go home")!;
     expect(confirm.className).toContain("ds-btn--danger");
@@ -568,7 +569,7 @@ describe("leaving the run", () => {
     await click(button(dialog(host)!, "Cancel")!);
     expect(dialog(host)).toBeNull();
     await click(button(exit as HTMLElement, "Exit and go home")!);
-    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel"));
+    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel")!);
     await press(document.activeElement, "Escape");
     expect(dialog(host)).toBeNull();
     expect(state.calls).toEqual([]);
@@ -589,7 +590,7 @@ describe("leaving the run", () => {
     expect(text(d)).toContain(en["marvel0.run.end.kills"]);
     expect(text(d)).toContain(en["marvel0.stack.gates_scope"]);
     expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     const end = button(d, "End run")!;
     expect(end.disabled).toBe(false);
     expect(end.className).toContain("ds-btn--danger");
@@ -646,7 +647,7 @@ describe("leaving the run", () => {
     await tick(3, 10);
     expect(dialog(host)).toBeNull();
     await click(endOpener());
-    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel"));
+    expect(document.activeElement).toBe(button(dialog(host)!, "Cancel")!);
     await press(document.activeElement, "Escape");
     expect(dialog(host)).toBeNull();
     // Nothing was sent by the Cancel, the Escape or the reopening.

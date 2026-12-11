@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { foldPoll, pollDelay, pollEvaluating } from "../use-live";
 import { POLL_ACTIVE_MS, POLL_IDLE_MS, clock, liveSource } from "../live-logic";
 import { PULSE_OFF_MS } from "../live-pulse-store";
-import type { LiveSessionsResponse, LiveStatusResponse } from "../types";
+import type {
+  Fr3State,
+  LiveSessionsResponse,
+  LiveStatusResponse,
+} from "../types";
 
 const empty = {
   status: null,
@@ -31,7 +35,10 @@ const status = (
   service: { state: "idle", datasets: {}, fr3: { state: "ok" } },
   ...extra,
 });
-const sessions = (state: string, fr3 = "ok"): LiveSessionsResponse => ({
+const sessions = (
+  state: string,
+  fr3: Fr3State = "ok",
+): LiveSessionsResponse => ({
   enabled: true,
   sessions: [{ group: "m", task_folder: "t", state }],
   fr3: { state: fr3 },

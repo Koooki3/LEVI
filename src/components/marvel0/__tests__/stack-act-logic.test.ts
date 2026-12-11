@@ -21,6 +21,7 @@ import {
   type ActView,
 } from "../stack-act-logic";
 import { STACK_VIEWS, stackDoc } from "./ctl-fixtures";
+import { sayKey } from "./say-key";
 import { stackView } from "../stack-status-logic";
 
 const KNOWN = new Set(Object.keys(en));
@@ -75,7 +76,7 @@ describe("the backend's own views, read by the page", () => {
     expect(a.blockers.map((b) => b.code)).toContain("gate.marker_set");
     // Worded from the catalogue, with the facts that fill the sentence.
     for (const blocker of a.blockers)
-      expect(blocker.worded.say?.key ?? "").toMatch(/^marvel0\./);
+      expect(sayKey(blocker.worded.say) ?? "").toMatch(/^marvel0\./);
   });
 
   test("a blocker the catalogue does not know shows the server's sentence, never a made-up one", () => {
@@ -179,7 +180,7 @@ describe("starting: what has been seen and what is still missing", () => {
   test("a failure is worded and its reason is the backend's code", () => {
     const a = act("a_failed").comps.A;
     expect(a.state).toBe("failed");
-    expect(a.failure?.say?.key).toMatch(/^marvel0\.ctl\.failure\./);
+    expect(sayKey(a.failure?.say)).toMatch(/^marvel0\.ctl\.failure\./);
   });
 });
 

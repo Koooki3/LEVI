@@ -29,6 +29,7 @@ import { readDeploy } from "../deploy-logic";
 import { sayText } from "../marvel0-say";
 import { modelsAnswer, siteAnswer } from "./catalog-fixtures";
 import { COMMAND, preview } from "./command-fixtures";
+import { sayKey } from "./say-key";
 import { deployInfo, idle, ready, starting } from "./deploy-fixtures";
 import deploySamples from "./marvel0-deploy.samples.json";
 
@@ -173,11 +174,11 @@ describe("the request body", () => {
       "min_z",
       "rtc_horizon",
     ]);
-    expect(sayText(errors.max_steps, catalogue("en"))).toBe(
+    expect(sayText(errors.max_steps!, catalogue("en"))).toBe(
       "Enter a whole number.",
     );
-    expect(sayText(errors.min_z, catalogue("en"))).toBe("Enter a number.");
-    expect(sayText(errors.min_z, catalogue("zh"))).toMatch(/[一-鿿]/);
+    expect(sayText(errors.min_z!, catalogue("en"))).toBe("Enter a number.");
+    expect(sayText(errors.min_z!, catalogue("zh"))).toMatch(/[一-鿿]/);
   });
 
   test("only plain decimals are numbers: no hex, no spaces inside, no infinity", () => {
@@ -823,8 +824,8 @@ describe("in-chunk acceleration", () => {
       text: "English",
       params: { alpha: "0.005" },
     });
-    expect(main.say?.key).toBe("marvel0.cmd.warning.chunk_accel_v3");
-    expect(alpha.say?.key).toBe("marvel0.cmd.warning.chunk_accel_v3_alpha");
+    expect(sayKey(main.say)).toBe("marvel0.cmd.warning.chunk_accel_v3");
+    expect(sayKey(alpha.say)).toBe("marvel0.cmd.warning.chunk_accel_v3_alpha");
     for (const lang of ["en", "zh"] as const) {
       const a = sayText(main.say!, catalogue(lang));
       const b = sayText(alpha.say!, catalogue(lang));

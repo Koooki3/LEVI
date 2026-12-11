@@ -40,7 +40,7 @@ describe("authoritative local episode navigation", () => {
       );
       return Response.json({ indices: [2, 7] });
     });
-    globalThis.fetch = fetcher as typeof fetch;
+    globalThis.fetch = fetcher as unknown as typeof fetch;
     try {
       const { host } = await render(<Probe session="run:a/b" />);
       await flush();
@@ -60,7 +60,9 @@ describe("authoritative local episode navigation", () => {
     const original = globalThis.fetch;
     const pending: ((response: Response) => void)[] = [];
     globalThis.fetch = (() =>
-      new Promise((resolve) => pending.push(resolve))) as typeof fetch;
+      new Promise((resolve) =>
+        pending.push(resolve),
+      )) as unknown as typeof fetch;
     const seen: [string, number[] | null][] = [];
     try {
       const view = await render(
@@ -95,7 +97,7 @@ describe("authoritative local episode navigation", () => {
     globalThis.fetch = (async () =>
       ++calls === 1
         ? Response.json({ detail: "temporary failure" }, { status: 503 })
-        : Response.json({ indices: [8] })) as typeof fetch;
+        : Response.json({ indices: [8] })) as unknown as typeof fetch;
     try {
       const view = await render(<Probe />);
       await flush();
@@ -112,7 +114,7 @@ describe("authoritative local episode navigation", () => {
   test("an empty selection stays empty and never invents episode zero", async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () =>
-      Response.json({ indices: [] })) as typeof fetch;
+      Response.json({ indices: [] })) as unknown as typeof fetch;
     try {
       const { host } = await render(<Probe session="empty-run" />);
       await flush();

@@ -5,7 +5,7 @@ import { RunMetrics } from "../run-metrics";
 setupDom();
 
 const report = {
-  reset_mode: "human_assisted",
+  reset_mode: "human_assisted" as const,
   comparable: ["automation.unplanned", "turnaround"],
   mode_specific: ["automation.planned"],
   truth_labels: { task_outcome: 1, initial_state: 0 },

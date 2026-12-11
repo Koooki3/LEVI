@@ -90,7 +90,9 @@ for (const status of [409, 503, 200]) {
     saveProbe();
     let error = "";
     globalThis.fetch = (async () =>
-      new Response("foreign/private report", { status })) as typeof fetch;
+      new Response("foreign/private report", {
+        status,
+      })) as unknown as typeof fetch;
     const { host } = await render(
       <SessionStatisticsExport
         scope={scope}
@@ -119,7 +121,7 @@ test("a late old-source success or error cannot save or affect a new source down
         ? new Promise<Response>((r) => {
             resolve = r;
           })
-        : Promise.resolve(success())) as typeof fetch;
+        : Promise.resolve(success())) as unknown as typeof fetch;
     const { host, rerender } = await render(
       <SessionStatisticsExport
         scope={scope}
@@ -156,7 +158,7 @@ test("unmount while export is pending revokes the request and prevents a late sa
   globalThis.fetch = (() =>
     new Promise<Response>((r) => {
       resolve = r;
-    })) as typeof fetch;
+    })) as unknown as typeof fetch;
   const { host, rerender } = await render(
     <SessionStatisticsExport
       scope={scope}

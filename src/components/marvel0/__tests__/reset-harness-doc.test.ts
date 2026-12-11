@@ -23,7 +23,7 @@ describe("offline reset documents", () => {
     expect(run?.status).toBe("succeeded");
     expect(run?.final_observation?.evidence.released).toBe(true);
     expect(run?.final_observation?.evidence.object_at_target).toBe(true);
-    expect(run?.target?.position_xyz).toEqual(
+    expect<unknown>(run?.target?.position_xyz).toEqual(
       run?.final_observation?.evidence.measured_object_xyz,
     );
   });
@@ -55,7 +55,7 @@ describe("offline reset documents", () => {
       ),
     };
     const parsed = parseResetHarnessRun(JSON.parse(JSON.stringify(current)));
-    expect(parsed).toEqual(current);
+    expect<unknown>(parsed).toEqual(current);
     expect(parsed?.holding.evidence.before_captured_ms).toBe(1000);
     expect(parsed?.holding.evidence.after_captured_ms).toBe(1010);
     expect(
@@ -67,7 +67,7 @@ describe("offline reset documents", () => {
       evidence: { open_measured: false, closed_measured: true },
     });
     const legacy = parseResetHarnessRun(wire.success);
-    expect(legacy).toEqual(wire.success);
+    expect<unknown>(legacy).toEqual(wire.success);
     expect(legacy?.holding.evidence.before_captured_ms).toBeUndefined();
     expect(legacy?.holding.evidence.after_captured_ms).toBeUndefined();
   });

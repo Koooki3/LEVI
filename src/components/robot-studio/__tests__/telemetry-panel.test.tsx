@@ -1,8 +1,8 @@
 import { click, flush, render, setupDom } from "@/components/ds/__tests__/dom";
 import { act } from "react";
 import { describe, expect, spyOn, test } from "bun:test";
+import { initialJoints } from "./fr3-fixtures";
 import TelemetryPanel from "../telemetry-panel";
-import { FR3_INITIAL_JOINTS } from "@/lib/robot-studio/fr3-kinematics";
 import type {
   RobotStudioMeasurement,
   RobotStudioState,
@@ -18,7 +18,7 @@ const sample = (): RobotStudioState => ({
   source_id: "fixture",
   sequence: 1,
   measurement: {
-    joints_rad: [...FR3_INITIAL_JOINTS],
+    joints_rad: initialJoints(),
     gripper: null,
     reported_ee: null,
   },
@@ -77,7 +77,9 @@ describe("read-only snapshot polling", () => {
     let clock = 0;
     const time = spyOn(performance, "now").mockImplementation(() => clock);
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify(sample()), { status: 200 })) as typeof fetch;
+      new Response(JSON.stringify(sample()), {
+        status: 200,
+      })) as unknown as typeof fetch;
     let copies = 0;
     try {
       const { host } = await render(
@@ -109,7 +111,9 @@ test("follow and edit actions recheck freshness and report opt-in changes", asyn
   let clock = 0;
   const time = spyOn(performance, "now").mockImplementation(() => clock);
   globalThis.fetch = (async () =>
-    new Response(JSON.stringify(sample()), { status: 200 })) as typeof fetch;
+    new Response(JSON.stringify(sample()), {
+      status: 200,
+    })) as unknown as typeof fetch;
   const optIns: boolean[] = [];
   const follows: (RobotStudioMeasurement | null)[] = [];
   const edits: RobotStudioMeasurement[] = [];
@@ -128,7 +132,7 @@ test("follow and edit actions recheck freshness and report opt-in changes", asyn
     expect(optIns).toEqual([]);
     expect(host.textContent).toContain("Gripper model unavailable");
     await click(button(host, "Follow actual robot"));
-    expect(follows.at(-1)?.joints_rad).toEqual([...FR3_INITIAL_JOINTS]);
+    expect(follows.at(-1)?.joints_rad).toEqual(initialJoints());
     await rerender(<TelemetryPanel {...props} following />);
     expect(button(host, "Follow actual robot").disabled).toBe(true);
     await click(button(host, "Edit target from actual pose"));
@@ -167,7 +171,9 @@ describe("a hidden tab and screen readers", () => {
   test("the changing age is not a live region; only the status word is", async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify(sample()), { status: 200 })) as typeof fetch;
+      new Response(JSON.stringify(sample()), {
+        status: 200,
+      })) as unknown as typeof fetch;
     try {
       const { host } = await render(<TelemetryPanel {...props} />);
       await flush();
@@ -186,7 +192,7 @@ describe("a hidden tab and screen readers", () => {
     globalThis.fetch = (async () => {
       calls += 1;
       return new Response(JSON.stringify(sample()), { status: 200 });
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     try {
       await render(<TelemetryPanel {...props} />);
       await flush();

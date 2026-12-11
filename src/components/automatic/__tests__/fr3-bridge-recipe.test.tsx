@@ -78,7 +78,7 @@ describe("FR3 preparation recipe", () => {
     globalThis.fetch = (async () =>
       new Response(JSON.stringify({ detail: "missing" }), {
         status: 404,
-      })) as typeof fetch;
+      })) as unknown as typeof fetch;
     const { host } = await render(
       <Fr3BridgeRecipe target={{ campaignId: "camp", segment: 2 }} />,
     );
@@ -102,7 +102,7 @@ describe("FR3 preparation recipe", () => {
 describe("FR3 preparation recipe headings", () => {
   test("sits one level below the section it is shown in (h3, then h4)", async () => {
     globalThis.fetch = (async () =>
-      new Response(JSON.stringify(recipe))) as typeof fetch;
+      new Response(JSON.stringify(recipe))) as unknown as typeof fetch;
     const { host } = await render(
       <section>
         <h2>Launch</h2>

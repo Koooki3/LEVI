@@ -172,7 +172,7 @@ export function field<T extends Element = HTMLInputElement>(
 
 /** Two clicks before React has rendered the first one's result: what a double
  * click does. */
-export async function doubleClick(target: Element | null) {
+export async function doubleClick(target: Element | null | undefined) {
   if (!target) throw new Error("no element to double click");
   await act(async () => {
     (target as HTMLElement).click();

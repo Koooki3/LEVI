@@ -108,7 +108,12 @@ function api(state: () => CampaignSnapshot, extra: Partial<WizardApi> = {}) {
     ...extra,
   } as unknown as Pick<
     WizardApi,
-    "getCampaign" | "confirmCampaign" | "campaignCommand"
+    | "getCampaign"
+    | "confirmCampaign"
+    | "campaignCommand"
+    | "attachCampaign"
+    | "getCampaignCards"
+    | "confirmCampaignCard"
   >;
 }
 

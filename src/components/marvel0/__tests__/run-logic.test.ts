@@ -4,6 +4,7 @@ import { join } from "path";
 import en from "@/i18n/en.json";
 import {
   ACTIONS,
+  type ActionId,
   RUN_STATES,
   armedActions,
   holdEnabled,
@@ -15,6 +16,7 @@ import {
   stepBar,
 } from "../run-logic";
 import { RUN_VIEWS, runDoc } from "./ctl-fixtures";
+import { sayKey } from "./say-key";
 
 const KNOWN = new Set(Object.keys(en));
 const view = (
@@ -68,7 +70,7 @@ describe("the hosted client's document", () => {
       key: "marvel0.run.reason.running",
       params: { episode: 1 },
     });
-    expect(view("failed").reason?.say?.key).toBe(
+    expect(sayKey(view("failed").reason?.say)).toBe(
       "marvel0.run.reason.exit_code",
     );
     expect(view("failed").reason?.say).toMatchObject({
@@ -105,8 +107,8 @@ describe("the hosted client's document", () => {
 describe("which key each state carries", () => {
   test("at the start gate only Enter and q (End at the gate); never s or p", () => {
     expect(allowed("at_gate")).toEqual(
-      ["enter", "hold", "end_at_gate"].sort(
-        (a, b) => ACTIONS.indexOf(a as never) - ACTIONS.indexOf(b as never),
+      (["enter", "hold", "end_at_gate"] as ActionId[]).sort(
+        (a, b) => ACTIONS.indexOf(a) - ACTIONS.indexOf(b),
       ),
     );
     expect(armedActions("at_gate")).toEqual(["enter"]);

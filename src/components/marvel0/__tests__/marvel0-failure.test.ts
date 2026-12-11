@@ -12,6 +12,7 @@ import {
 } from "../marvel0-failure";
 import { FORM_CODES, GUARD_CODES, REFUSALS } from "./backend-codes";
 import { siteAnswer } from "./catalog-fixtures";
+import { sayKey } from "./say-key";
 
 const fail = (
   code: string,
@@ -464,7 +465,7 @@ describe("fieldMessages", () => {
     );
     expect(Object.keys(messages)).toEqual(["chunk_accel_alpha"]);
     const say = messages.chunk_accel_alpha.say!;
-    expect(say.key).toBe("marvel0.err.chunk_accel_alpha_arm_mismatch");
+    expect(sayKey(say)).toBe("marvel0.err.chunk_accel_alpha_arm_mismatch");
     for (const lang of ["en", "zh"] as const) {
       const said = sayText(say, catalogue(lang));
       expect(said, lang).not.toMatch(/^marvel0\./);

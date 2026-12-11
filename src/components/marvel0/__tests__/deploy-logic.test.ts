@@ -431,8 +431,9 @@ describe("checks", () => {
     expect(rows.map((r) => r.code)).toEqual(CHECKS);
     for (const row of rows) {
       expect(row.level).toBe("ok");
+      expect(row.title, row.code).not.toBeNull();
       for (const lang of ["en", "zh"] as const) {
-        expect(say({ key: row.title }, lang), row.code).not.toMatch(
+        expect(say({ key: row.title! }, lang), row.code).not.toMatch(
           /^marvel0\./,
         );
         expect(worded(row.say, lang), row.code).not.toMatch(/^marvel0\./);

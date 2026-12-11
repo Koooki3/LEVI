@@ -101,7 +101,7 @@ describe("exact session results", () => {
     globalThis.fetch = (async () =>
       available
         ? Response.json(resultFixture())
-        : new Response("blocked", { status: 409 })) as typeof fetch;
+        : new Response("blocked", { status: 409 })) as unknown as typeof fetch;
     const { host, rerender } = await render(
       <SessionResults
         identity={resultIdentity(resultFixture())}

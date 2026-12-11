@@ -29,7 +29,7 @@ describe("parameter capability inspector", () => {
     globalThis.fetch = ((...args: unknown[]) => {
       calls.push(args);
       throw new Error("parameter panel must be local");
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     try {
       const { host } = await render(<ParameterPanel />);
       expect(host.textContent).toContain("Controller parameter readback");

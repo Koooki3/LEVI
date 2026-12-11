@@ -32,7 +32,7 @@ describe("result source index", () => {
       identity: { ...first.identity, root: "/other-root" },
     });
     globalThis.fetch = (async () =>
-      Response.json(index([first, second]))) as typeof fetch;
+      Response.json(index([first, second]))) as unknown as typeof fetch;
     const { host } = await render(<ResultDirectory />);
     await waitFor(() => host.querySelectorAll("article").length === 2);
     const links = [...host.querySelectorAll("article h3 a")].map((a) =>
@@ -55,7 +55,7 @@ describe("result source index", () => {
       };
     });
     globalThis.fetch = (async () =>
-      Response.json(index(items))) as typeof fetch;
+      Response.json(index(items))) as unknown as typeof fetch;
     const { host } = await render(<ResultDirectory />);
     await waitFor(() => host.querySelectorAll("article").length === 6);
     await click(
@@ -90,7 +90,7 @@ describe("result source index", () => {
         complete: false,
         truncated: ["catalog"],
         limits: { catalog_entries: 100 },
-      })) as typeof fetch;
+      })) as unknown as typeof fetch;
     const { host } = await render(<ResultDirectory />);
     await waitFor(() => host.textContent?.includes("This index is incomplete"));
     expect(host.textContent).toContain("history-v9");
@@ -136,7 +136,7 @@ describe("result source index", () => {
       identity: { ...first.identity, root: "/second" },
     });
     globalThis.fetch = (async () =>
-      Response.json(index([first, second]))) as typeof fetch;
+      Response.json(index([first, second]))) as unknown as typeof fetch;
     const { host } = await render(
       <AnnotationSessionLinks repo="local/model__task" run="annotation-1" />,
     );
@@ -148,7 +148,7 @@ describe("result source index", () => {
     globalThis.fetch = (async () => {
       calls++;
       return Response.json(index([]));
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     const { host } = await render(
       <AnnotationSessionLinks repo="remote/model__task" run="run-1" />,
     );

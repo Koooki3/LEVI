@@ -15,6 +15,7 @@ import {
   teleopDraftFields,
   toolPoseFields,
   type TeleopDraft,
+  type ToolDraft,
 } from "../tool-draft";
 
 const pose = (): PreviewPose => ({
@@ -128,7 +129,7 @@ describe("tool and teleoperation configuration drafts", () => {
   });
 
   test("invalid transform fields cannot yield a replacement calibration", () => {
-    const previous = { mount: pose(), tcp: null };
+    const previous: ToolDraft = { mount: pose(), tcp: null };
     const snapshot = cloneToolDraft(previous);
     for (const value of ["", " ", "NaN", "Infinity", "-Infinity", "2001"]) {
       expect(parseToolPoseFields([value, "0", "0", "0", "0", "0"])).toBeNull();

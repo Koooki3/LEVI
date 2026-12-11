@@ -21,7 +21,7 @@ function answer(body: unknown, status = 200) {
 describe("the Agent Workbench request helpers", () => {
   test("a read is a GET that skips the cache", async () => {
     const calls = answer({ ok: 1 });
-    expect(await api("/runs")).toEqual({ ok: 1 });
+    expect(await api<{ ok: number }>("/runs")).toEqual({ ok: 1 });
     expect(calls[0].url).toBe(`${base}/runs`);
     expect(calls[0].init).toEqual({ cache: "no-store" });
   });

@@ -149,10 +149,10 @@ describe("agent-content.css", () => {
   test("tokens only: no colour literal, no infinite animation, weights 400-600", () => {
     expect(css.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g)).toBeNull();
     expect(css).not.toMatch(/infinite|@keyframes|animation:\s*(?!\s|none)/);
-    expect(css.match(/font-weight:\s*[^;]+/g)?.sort()).toEqual(
-      css
-        .match(/font-weight:\s*[^;]+/g)
-        ?.filter((w) => /var\(--ds-weight-(regular|medium|semibold)\)/.test(w))
+    const weights = [...(css.match(/font-weight:\s*[^;]+/g) ?? [])];
+    expect([...weights].sort()).toEqual(
+      weights
+        .filter((w) => /var\(--ds-weight-(regular|medium|semibold)\)/.test(w))
         .sort(),
     );
     // No size below 12px: sizes come from the type tokens or are not set.

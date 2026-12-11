@@ -30,7 +30,7 @@ export async function render(node: ReactNode): Promise<{
 }
 
 export async function press(
-  target: Element | null,
+  target: Element | null | undefined,
   key: string,
   init: KeyboardEventInit = {},
 ): Promise<void> {
@@ -47,7 +47,7 @@ export async function press(
   });
 }
 
-export async function click(target: Element | null): Promise<void> {
+export async function click(target: Element | null | undefined): Promise<void> {
   if (!target) throw new Error("no element to click");
   await act(async () => {
     (target as HTMLElement).click();
@@ -55,7 +55,7 @@ export async function click(target: Element | null): Promise<void> {
 }
 
 export async function fire(
-  target: Element | null,
+  target: EventTarget | null | undefined,
   event: Event,
 ): Promise<void> {
   if (!target) throw new Error(`no element for ${event.type}`);
@@ -64,7 +64,7 @@ export async function fire(
   });
 }
 
-export async function focus(target: Element | null): Promise<void> {
+export async function focus(target: Element | null | undefined): Promise<void> {
   if (!target) throw new Error("no element to focus");
   await act(async () => {
     (target as HTMLElement).focus();

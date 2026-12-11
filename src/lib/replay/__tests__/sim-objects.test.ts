@@ -151,7 +151,7 @@ describe("parseSimObjectsFile", () => {
       "distractor_0",
     ]);
     expect(Array.from(track.tracks[0].t)).toEqual([0, 0.1, 0.2]);
-    expect(Array.from(track.tracks[1].values.slice(3, 7))).toEqual([
+    expect(Array.from(track.tracks[1].values).slice(3, 7)).toEqual([
       0, 0, 0, 1,
     ]);
   });

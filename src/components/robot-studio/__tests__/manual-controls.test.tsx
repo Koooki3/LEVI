@@ -11,6 +11,7 @@ import {
   FR3_INITIAL_JOINTS,
   forwardPose,
 } from "@/lib/robot-studio/fr3-kinematics";
+import { initialJoints } from "./fr3-fixtures";
 import ManualControls, { MANUAL_EXTRA_LIMIT_KEYS } from "../manual-controls";
 import type { ManualAnchor, ManualApi, ManualView } from "../manual-api";
 import type { ManualDragController } from "../manual-session";
@@ -44,7 +45,7 @@ const doc = (active = false): ManualView => ({
     ? {
         position: forwardPose(FR3_INITIAL_JOINTS).position,
         quaternion: forwardPose(FR3_INITIAL_JOINTS).quaternion,
-        joints_rad: [...FR3_INITIAL_JOINTS],
+        joints_rad: initialJoints(),
         sampled_at_mono: 1,
       }
     : null,

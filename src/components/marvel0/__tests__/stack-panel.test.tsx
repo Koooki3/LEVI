@@ -882,7 +882,7 @@ describe("starting a terminal", () => {
     // a stray Enter cancels.
     expect(textFields(d)).toHaveLength(0);
     expect(text(d)).not.toMatch(/type exactly|confirmation phrase/i);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     const go = () => button(d, "Start")!;
     expect(go().disabled).toBe(true);
     await tickBox(d, /Desk is done/);
@@ -1071,7 +1071,7 @@ describe("the other writes", () => {
     const confirm = () => button(d, "Stop")!;
     // The override is the only field, and Cancel has the focus.
     expect(textFields(d)).toHaveLength(1);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     expect(confirm().disabled).toBe(true);
     await type(textFields(d)[0], "stop robot server");
     expect(confirm().disabled).toBe(true); // the base phrase is not the override
@@ -1272,7 +1272,7 @@ describe("the other writes", () => {
     await click(button(foreign.host, "Adopt marker")!);
     const d = dialog(foreign.host)!;
     expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     await click(button(d, "Adopt marker")!);
     await tick(3, 10);
     expect(foreign.state.calls[0]).toMatchObject({ op: "marker" });
@@ -1296,7 +1296,7 @@ describe("the other writes", () => {
     await click(button(host, "Release marker")!);
     const d = dialog(host)!;
     expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     const go = button(d, "Release marker")!;
     expect(go.className).toContain("ds-btn--danger");
     await doubleClick(go);
@@ -1339,7 +1339,7 @@ describe("the other writes", () => {
     expect(pause.checked).toBe(false);
     expect(text(d)).toContain(en["marvel0.ctl.dialog.sequence_pause"]);
     expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     // No Confirm until every check is ticked; the switch does not count.
     expect(button(d, "Start whole stack")!.disabled).toBe(true);
     await click(pause);
@@ -1514,7 +1514,7 @@ describe("no window of the arm stack asks for a typed phrase", () => {
       const d = dialog(host)!;
       expect(d).not.toBeNull();
       expect(textFields(d)).toHaveLength(c.fields);
-      expect(document.activeElement).toBe(button(d, "Cancel"));
+      expect(document.activeElement).toBe(button(d, "Cancel")!);
       expect(state.calls).toHaveLength(0);
       // Nothing in the window reads as a prompt to type.
       expect(text(d)).not.toMatch(/Confirmation phrase|Type the phrase/);
@@ -1593,7 +1593,7 @@ describe("Stop whole stack", () => {
       expect(b.textContent).not.toMatch(/e-?stop|emergency/i);
     expect(textFields(d)).toHaveLength(0);
     expect(d.querySelectorAll("input[type=checkbox]")).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     // The Confirm button is the danger one.
     const go = button(d, "Stop whole stack")!;
     expect(go.className).toContain("ds-btn--danger");

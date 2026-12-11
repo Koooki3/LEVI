@@ -108,7 +108,7 @@ describe("one selected model for the whole page", () => {
     const command = host.querySelector(
       "[data-testid=marvel0-command]",
     ) as HTMLElement;
-    const mode = field<HTMLSelectElement>(policy(host), "Inference mode");
+    const mode = field<HTMLSelectElement>(policy(host), "Inference mode")!;
     expect(Array.from(mode.options, (option) => option.value)).toEqual([
       "plain",
       "rtc",
@@ -129,13 +129,13 @@ describe("one selected model for the whole page", () => {
         ),
       ).not.toBeNull();
       expect(
-        field<HTMLInputElement>(command, "Rollout group").placeholder,
+        field<HTMLInputElement>(command, "Rollout group")!.placeholder,
       ).toBe(group);
       const overlap = field<HTMLInputElement>(
         policy(host),
         "VLASH overlap steps",
       );
-      if (value === "vlash") expect(overlap.value).toBe("2");
+      if (value === "vlash") expect(overlap!.value).toBe("2");
       else expect(overlap).toBeNull();
       await click(button(command, "Make the command")!);
       await tick(3, 10);
@@ -213,14 +213,14 @@ describe("one selected model for the whole page", () => {
       const selectedMode = field<HTMLSelectElement>(
         policy(host),
         "Inference mode",
-      );
+      )!;
       expect(selectedMode.value).toBe(mode);
       expect(selectedMode.disabled).toBe(true);
       if (mode === "vlash") {
         const overlap = field<HTMLInputElement>(
           policy(host),
           "VLASH overlap steps",
-        );
+        )!;
         expect(overlap.value).toBe("3");
         expect(overlap.disabled).toBe(true);
       }

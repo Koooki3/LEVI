@@ -85,7 +85,7 @@ describe("the confirm window", () => {
     ).toEqual(["It moves.", "It is slow."]);
     expect(d.textContent).toContain("Gates stop mistakes.");
     expect(textFields(d)).toHaveLength(0);
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     expect(button(d, "Do it")!.disabled).toBe(true);
     await click(d.querySelectorAll("input[type=checkbox]")[0]);
     expect(button(d, "Do it")!.disabled).toBe(true);
@@ -154,7 +154,7 @@ describe("the confirm window", () => {
     expect(text.getAttribute("role")).toBe("group");
     expect(text.getAttribute("aria-label")).toBe("Do the thing");
     // Cancel keeps the initial focus (a stray Enter cancels).
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
   });
 
   test("a window without ticks is on at once, but the caller's own condition can keep it off", async () => {

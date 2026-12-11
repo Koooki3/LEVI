@@ -370,11 +370,13 @@ describe("review fixes", () => {
     const button = host.querySelector("button")!;
     expect(button.getAttribute("aria-label")).toBe("Remove camera wrist");
     expect(button.querySelector(".ds-tag__remove-mark")).not.toBeNull();
-    // @ts-expect-error removeLabel is required when the tag is not plain text
     void (
-      <Tag onRemove={onRemove}>
-        <strong>x</strong>
-      </Tag>
+      (
+        // @ts-expect-error removeLabel is required when the tag is not plain text
+        <Tag onRemove={onRemove}>
+          <strong>x</strong>
+        </Tag>
+      )
     );
   });
 

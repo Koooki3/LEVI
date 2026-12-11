@@ -4,6 +4,7 @@ import { join } from "path";
 import en from "@/i18n/en.json";
 import { sayRefusal, RUN_REFUSE, STACK_REFUSE } from "../ctl-failure";
 import { blockersOf, codedSay, paramsOf, stopping, wordOf } from "../ctl-text";
+import { sayKey } from "./say-key";
 import { errorOf } from "../deploy-api";
 import * as runApi from "../run-api";
 import * as stackApi from "../stack-api";
@@ -436,9 +437,7 @@ describe("a refusal in words", () => {
 
   test("the run's refusals and the reasons an action is not offered", () => {
     expect(
-      sayRefusal(failure("challenge_expired"), RUN_REFUSE, KNOWN).say?.[
-        "key" as never
-      ],
+      sayKey(sayRefusal(failure("challenge_expired"), RUN_REFUSE, KNOWN).say),
     ).toBe("marvel0.run.refuse.challenge_expired");
     expect(sayRefusal(failure("enter_locked"), RUN_REFUSE, KNOWN).say).toEqual({
       key: "marvel0.run.why.enter_locked",

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { initialJoints } from "./fr3-fixtures";
 import {
-  FR3_INITIAL_JOINTS,
   FR3_JOINT_LIMITS,
   forwardPose,
 } from "@/lib/robot-studio/fr3-kinematics";
@@ -24,7 +24,7 @@ const sample = (): RobotStudioState => ({
   sequence: 4,
   source_id: "fixture",
   measurement: {
-    joints_rad: [...FR3_INITIAL_JOINTS],
+    joints_rad: initialJoints(),
     gripper: { knuckle_angle_rad: 0 },
     reported_ee: null,
   },

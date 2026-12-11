@@ -359,7 +359,7 @@ describe("a level B key stands behind a window", () => {
     await click(keyButton(f.host, "verdict_success"));
     const d = dialog()!;
     expect(d).not.toBeNull();
-    expect(document.activeElement).toBe(button(d, "Cancel"));
+    expect(document.activeElement).toBe(button(d, "Cancel")!);
     expect(text(d)).toContain(E["marvel0.autonomy.hazard.verdict"]);
     expect(text(d)).not.toMatch(/e-stop/i); // the standing line is the step's
     expect(text(d)).toContain(E["marvel0.autonomy.gates_scope"]);
@@ -368,7 +368,7 @@ describe("a level B key stands behind a window", () => {
     await click(button(d, "Cancel"));
     expect(dialog()).toBeNull();
     await click(keyButton(f.host, "verdict_success"));
-    expect(document.activeElement).toBe(button(dialog()!, "Cancel"));
+    expect(document.activeElement).toBe(button(dialog()!, "Cancel")!);
     await press(document.activeElement, "Escape");
     expect(dialog()).toBeNull();
     expect(callsOf(f.state, "key")).toEqual([]);

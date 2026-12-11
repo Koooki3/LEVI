@@ -53,7 +53,7 @@ describe("what each confirmation asks", () => {
   });
 
   test("the controller a window names for A is the one its start sends; no other window names one", () => {
-    const s1 = { controller: "anyspeedup", preset: "S1" };
+    const s1 = { controller: "anyspeedup" as const, preset: "S1" };
     expect(
       dialogSpec({ kind: "start", comp: "A" }, act("arm_chosen_s1")).arm,
     ).toEqual(s1);

@@ -15,8 +15,8 @@ const value = (name: string) =>
 describe("the browser chrome colour", () => {
   test("is the page background of each theme (--ds-bg → gray step)", () => {
     // light: --ds-bg: var(--ds-gray-l-2); dark: var(--ds-gray-d-1)
-    expect(THEME_COLOR.light).toBe(value("gray-l-2"));
-    expect(THEME_COLOR.dark).toBe(value("gray-d-1"));
+    expect<string | undefined>(THEME_COLOR.light).toBe(value("gray-l-2"));
+    expect<string | undefined>(THEME_COLOR.dark).toBe(value("gray-d-1"));
     expect(tokens).toMatch(/--ds-bg:\s*var\(--ds-gray-l-2\)/);
     expect(tokens).toMatch(/--ds-bg:\s*var\(--ds-gray-d-1\)/);
   });

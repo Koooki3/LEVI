@@ -175,7 +175,7 @@ describe("blind labels", () => {
   });
   test("the agreement group of the metrics is left out while blind", () => {
     const report = {
-      reset_mode: "human_assisted",
+      reset_mode: "human_assisted" as const,
       comparable: ["agreement"],
       agreement: {
         judged: 5,
@@ -251,7 +251,7 @@ describe("the metrics in words (P5)", () => {
       "automatic.duration.min": "{m} min {s} s",
     })[key] ?? key;
   const report = {
-    reset_mode: "human_assisted",
+    reset_mode: "human_assisted" as const,
     comparable: ["automation.unplanned"],
     truth_labels: { task_outcome: 1 },
     automation: {

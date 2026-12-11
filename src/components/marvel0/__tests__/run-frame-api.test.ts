@@ -61,7 +61,7 @@ describe("RunApi.frame", () => {
   });
 
   test("a 404 carries its reason; any other answer is 'unavailable'", async () => {
-    for (const code of ["no_run", "no_episode", "no_frame"]) {
+    for (const code of ["no_run", "no_episode", "no_frame"] as const) {
       const { api } = apiOf(() => Promise.resolve(notFound(code)));
       expect(await api.frame("side")).toEqual({ ok: false, reason: code });
     }

@@ -2,6 +2,7 @@ import { click, press, render, setupDom } from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import { act, useEffect, type ComponentProps } from "react";
 import { describe, expect, mock, test } from "bun:test";
+import { initialJoints } from "./fr3-fixtures";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROBOTIQ_STROKE_M } from "@/lib/robot-studio/robotiq-2f85";
@@ -245,7 +246,7 @@ test("reset and measured-copy obey the same applied box as dragging", async () =
   expect(host.textContent).toContain("outside the draft box");
   await act(async () =>
     telemetry.onUseMeasurement({
-      joints_rad: [...FR3_INITIAL_JOINTS],
+      joints_rad: initialJoints(),
       gripper: null,
       reported_ee: null,
     }),

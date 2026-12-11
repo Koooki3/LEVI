@@ -248,7 +248,7 @@ describe("the ticks of a window are the table the backend holds the key to (SAFE
     const withTicks = [...KEY_IDS, "end" as const].filter(
       (id) => requiredAttest(id).length > 0,
     );
-    expect([...withTicks].sort()).toEqual(Object.keys(table).sort());
+    expect<string[]>([...withTicks].sort()).toEqual(Object.keys(table).sort());
   });
 
   test("the codes of each, in order, are the ones the page sends in `attest`", () => {
@@ -313,9 +313,9 @@ describe("the constants of the backend", () => {
     expect(backendIds.sort()).toEqual([...KEY_IDS].sort());
     for (const [, id, label, level, motion, slot] of rows) {
       expect([id, label]).toEqual([id, KEY_BYTE[id as keyof typeof KEY_BYTE]]);
-      expect(KEY_LEVELS).toContain(level);
-      expect(KEY_MOTIONS).toContain(motion);
-      expect(KEY_SLOTS).toContain(slot);
+      expect<readonly string[]>(KEY_LEVELS).toContain(level);
+      expect<readonly string[]>(KEY_MOTIONS).toContain(motion);
+      expect<readonly string[]>(KEY_SLOTS).toContain(slot);
     }
   });
 

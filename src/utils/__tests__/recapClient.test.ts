@@ -99,7 +99,7 @@ describe("RECAP client", () => {
           : new Response(JSON.stringify(payload), { status: 200 }),
       );
     }) as unknown as typeof fetch;
-    expect((await fetchRecapRevisions(ident)).revisions).toEqual(
+    expect<unknown>((await fetchRecapRevisions(ident)).revisions).toEqual(
       payload.revisions,
     );
     expect(calls.map((call) => new URL(call.url).pathname)).toEqual([

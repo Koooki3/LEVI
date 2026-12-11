@@ -173,7 +173,7 @@ describe("allowedHosts / hostAllowed", () => {
   });
 
   test("wildcards are not supported and are reported", () => {
-    const warn = mock(() => {});
+    const warn = mock<(...args: unknown[]) => void>(() => {});
     const realWarn = console.warn;
     console.warn = warn;
     try {

@@ -51,7 +51,9 @@ function trajectory(n: number) {
     return { q, pose: handTcp(q) };
   });
 }
-function poseRows(motion: ReturnType<typeof trajectory>) {
+function poseRows(
+  motion: ReturnType<typeof trajectory>,
+): Record<string, number>[] {
   return motion.map(({ pose }, i) => ({
     timestamp: i * 0.1,
     ...Object.fromEntries(
@@ -72,7 +74,7 @@ describe("reconstructJoints", () => {
     expect(result.failed).toBe(0);
     expect(result.solved).toBe(200);
     for (const i of [0, 57, 199]) {
-      const q = Array.from(result.track.values.subarray(i * 7, i * 7 + 7));
+      const q = Array.from(result.track.values).slice(i * 7, i * 7 + 7);
       const hand = handTcp(q);
       const gap = Math.hypot(
         hand[0] - motion[i].pose[0],
