@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { click, setupDom, waitFor } from "@/components/ds/__tests__/dom";
+import {
+  click,
+  setupDom,
+  unmountAll,
+  waitFor,
+} from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import { tick } from "./actions-helpers";
 import {
@@ -130,6 +135,7 @@ describe("the answer to D's start prompt after the click on Start", () => {
 
   test("a D that stops or breaks before it asks ends it", async () => {
     for (const name of ["ended_refused", "unknown_drift", "fault_locked"]) {
+      await unmountAll(); // one page at a time (see unmountAll)
       const f = await openStep({ ready: allMet(), run: runDoc("idle") });
       await clickStart(f);
       await serve(f, runDoc("launching"));

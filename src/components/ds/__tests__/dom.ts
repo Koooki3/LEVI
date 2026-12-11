@@ -150,6 +150,9 @@ export async function unmountAll(): Promise<void> {
   }
 }
 
+/** How many pages rendered in this test are still mounted. */
+export const mountedCount = (): number => mounted.length;
+
 /**
  * Call once at the top of every component test file. Hooks are scoped to the
  * calling file (a module is evaluated once per run, so they cannot live at

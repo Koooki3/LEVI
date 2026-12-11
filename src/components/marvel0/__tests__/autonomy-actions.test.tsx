@@ -1,6 +1,11 @@
 import { act } from "react";
 import { afterEach, describe, expect, test } from "bun:test";
-import { click, setupDom, waitFor } from "@/components/ds/__tests__/dom";
+import {
+  click,
+  setupDom,
+  unmountAll,
+  waitFor,
+} from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import zh from "@/i18n/zh.json";
 import { button, doubleClick, tick } from "./actions-helpers";
@@ -328,11 +333,13 @@ describe("the other keys: one press each", () => {
     expect(text(keyButton(ask.host, "resume_ask")!)).toContain(
       E["marvel0.autonomy.key.resume_ask_confirm"],
     );
+    await unmountAll(); // one page at a time (see unmountAll)
     const direct = await openStep({ run: runDoc("await_resume_direct") });
     expect(text(keyButton(direct.host, "resume_ask")!)).toContain(
       E["marvel0.autonomy.key.resume_ask"],
     );
     // A document that does not say which gets the stricter one.
+    await unmountAll();
     const unsaid = await openStep({
       run: runDoc(
         "await_resume",
@@ -342,6 +349,7 @@ describe("the other keys: one press each", () => {
     expect(text(keyButton(unsaid.host, "resume_ask")!)).toContain(
       E["marvel0.autonomy.key.resume_ask"],
     );
+    await unmountAll();
     const confirm = await openStep({ run: runDoc("await_resume_confirm") });
     const second = confirm.host.querySelector('[data-slot="second"]')!;
     expect(
@@ -652,6 +660,7 @@ describe("how the card is laid out", () => {
         ) as HTMLDetailsElement
       ).open,
     ).toBe(false);
+    await unmountAll(); // one page at a time (see unmountAll)
     const orphan = await openStep({ run: runDoc("orphaned") });
     expect(
       (
@@ -660,6 +669,7 @@ describe("how the card is laid out", () => {
         ) as HTMLDetailsElement
       ).open,
     ).toBe(true);
+    await unmountAll();
     const red = await openStep({
       run: runDoc("await_release", (doc) => (doc.monitor.state = "red")),
     });
@@ -675,8 +685,10 @@ describe("how the card is laid out", () => {
   test("the keys are in two columns only when both a first and a second step are offered", async () => {
     const both = await openStep({ run: runDoc("await_resume_confirm") });
     expect(both.host.querySelector(".rg-akeys__cols--two")).not.toBeNull();
+    await unmountAll(); // one page at a time (see unmountAll)
     const single = await openStep({ run: runDoc("forward_running") });
     expect(single.host.querySelector(".rg-akeys__cols--two")).toBeNull();
+    await unmountAll();
     const first = await openStep({ run: runDoc("await_release") });
     expect(first.host.querySelector(".rg-akeys__cols--two")).toBeNull();
   });
@@ -848,9 +860,12 @@ describe("presence", () => {
     expect(new Set(beats.map((b) => b.tab_id)).size).toBe(1);
     const keyTab = (callsOf(live.state, "key")[0] ?? {}).tab_id;
     expect(keyTab === undefined || keyTab === beats[0].tab_id).toBe(true);
+    // one tab at a time (see unmountAll); each page has its own fake backend
+    await unmountAll();
     const quiet = await openStep({ run: runDoc("idle") });
     await wait(250);
     expect(callsOf(quiet.state, "presence")).toEqual([]);
+    await unmountAll();
     const over = await openStep({ run: runDoc("ended_done") });
     await wait(150);
     expect(callsOf(over.state, "presence")).toEqual([]);
@@ -895,9 +910,11 @@ describe("hosting off, no site section, a run that cannot be read", () => {
     expect($(idle.host, "marvel0-autonomy-plan")).not.toBeNull();
     expect($(idle.host, "marvel0-autonomy-run")).toBeNull();
     expect(idle.state.calls).toEqual([]);
+    await unmountAll(); // one page at a time (see unmountAll)
     const live = await openStep({ run: runDoc("forward_running") });
     expect($(live.host, "marvel0-autonomy-plan")).toBeNull();
     expect($(live.host, "marvel0-autonomy-overview")).not.toBeNull();
+    await unmountAll();
     const unreadable = await openStep({ run: null });
     expect($(unreadable.host, "marvel0-autonomy-plan")).toBeNull();
     expect($(unreadable.host, "marvel0-autonomy-run")).not.toBeNull();

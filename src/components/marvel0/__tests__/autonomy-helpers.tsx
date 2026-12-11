@@ -2,7 +2,7 @@
 // short timings, and the few gestures it needs.
 import { setDefaultTimeout } from "bun:test";
 import { act } from "react";
-import { render, waitFor } from "@/components/ds/__tests__/dom";
+import { mountedCount, render, waitFor } from "@/components/ds/__tests__/dom";
 import { LocaleProvider } from "@/components/levi-locale";
 import { AutonomyStep } from "../autonomy-step";
 import { LIMITS, type Limits } from "../autonomy-logic";
@@ -38,6 +38,12 @@ export const FAST: Limits = {
   macroStartMs: 3_000,
 };
 
+/** At most two Step-5 pages at once. Each keeps polling (every 25 ms with FAST),
+ * and tests that opened four or five in a row outran the 20 s limit on CI
+ * (runs 48834522346, 48838396444). A test that checks one page after another
+ * calls unmountAll() before the next; two side by side stay allowed. */
+export const MAX_OPEN_PAGES = 2;
+
 export interface Open {
   /** Both reads are refused with this. */
   fail?: ApiResult;
@@ -56,6 +62,11 @@ export async function openStep({
   zh = false,
   fail,
 }: Open = {}) {
+  if (mountedCount() >= MAX_OPEN_PAGES)
+    throw new Error(
+      `openStep: ${mountedCount()} pages of this test are still mounted; ` +
+        "call unmountAll() before opening the next one (MAX_OPEN_PAGES in autonomy-helpers.tsx)",
+    );
   if (zh) localStorage.setItem("levi-language", "zh");
   const f = fakeAutonomy({ run, ready });
   if (fail) {

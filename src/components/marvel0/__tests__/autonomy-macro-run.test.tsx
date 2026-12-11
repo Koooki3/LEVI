@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { click, setupDom, waitFor } from "@/components/ds/__tests__/dom";
+import {
+  click,
+  setupDom,
+  unmountAll,
+  waitFor,
+} from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import zh from "@/i18n/zh.json";
 import { doubleClick, tick } from "./actions-helpers";
@@ -71,6 +76,7 @@ describe("the button", () => {
       ["await_home_p", "2"],
       ["await_home_h", "3"],
     ] as const) {
+      await unmountAll(); // one page at a time (see unmountAll)
       const { host } = await openStep({ run: home(name) });
       expect([name, shownKeys(host).sort()]).toEqual([
         name,

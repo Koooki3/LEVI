@@ -1,6 +1,12 @@
 import { act } from "react";
 import { afterEach, describe, expect, test } from "bun:test";
-import { click, press, setupDom, waitFor } from "@/components/ds/__tests__/dom";
+import {
+  click,
+  press,
+  setupDom,
+  unmountAll,
+  waitFor,
+} from "@/components/ds/__tests__/dom";
 import en from "@/i18n/en.json";
 import { doubleClick, textFields, tick } from "./actions-helpers";
 import { stateHintKey } from "../autonomy-logic";
@@ -581,11 +587,20 @@ describe("what the card says when it can only watch", () => {
   });
 });
 
+test("a third page opened while two are still mounted is refused, naming unmountAll", async () => {
+  await openStep({ run: runDoc("idle") });
+  await openStep({ run: runDoc("idle") });
+  await expect(openStep({ run: runDoc("idle") })).rejects.toThrow("unmountAll");
+});
+
 describe("the edge of the card follows what can be trusted", () => {
   const edge = async (
     name: string,
     change?: (doc: ReturnType<typeof runDoc>) => void,
   ) => {
+    // one page at a time (see unmountAll): five pages polling at once outran
+    // the test limit on CI (run 48838396444)
+    await unmountAll();
     const { host } = await openStep({ run: runDoc(name, change) });
     return $(host, "marvel0-autonomy-run")!.className;
   };
