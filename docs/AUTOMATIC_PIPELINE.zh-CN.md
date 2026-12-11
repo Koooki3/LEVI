@@ -494,11 +494,12 @@ reset:
 
 策略只在每个子任务片段里运行，每个片段各存成一个 demo 目录（正向在 `<forward_folder>__subtask/demo_NNNN`，逆向在 `<forward_folder>__reverse/demo_NNNN`）。所以一轮包含一个正向集和一个逆向集，各有一个或多个子任务；重试的子任务有多次尝试，也就有多个 demo。运行目录里的 `rollouts.json`（`levi.aeri.rollouts.v1`）把它们组织成：轮 → 集（`forward`、`reverse`）→ 子任务（序号、指令、pick、place）→ 尝试（片段 ID、相对录制根目录的 `demo`、帧数、起止时间、秒数、停止原因、`check`）。它是派生文件，随时可以删掉重建；不复制、不移动任何 demo。
 
-- 只从运行已经写下的内容生成：运行日志（不拿锁读取，从不写入）、日志里点名的 `subtasks/` 附属文件、`plan.json`、`labels/` 和每个 demo 的 `metadata.json`。一次尝试对应一条 `subtask_started` note；它的 demo 是 `eval.aeri.episode_id` 与该片段 ID 完全相同的目录（存成 Python repr 的值用 `ast.literal_eval` 读取，从不 `eval`）。没有 demo 的尝试、对不上任何尝试的 demo（`unmatched_demos`）都列进 `problems`，不猜。仍叫 `incomplete_*` 的 demo（录制未封存）记为 `demo: null`，并在 `incomplete` 里说明原因。
+- 只从运行已经写下的内容生成：运行日志（不拿锁读取，从不写入）、日志里点名的 `subtasks/` 附属文件、`plan.json`、`labels/` 和每个 demo 的 `metadata.json`。一个录制片段对应一条 `subtask_started` note；它的 demo 是 `eval.aeri.episode_id` 与该片段 ID 完全相同的目录（存成 Python repr 的值用 `ast.literal_eval` 读取，从不 `eval`）。没有 demo 的尝试、对不上任何尝试的 demo（`unmatched_demos`）都列进 `problems`，不猜。仍叫 `incomplete_*` 的 demo（录制未封存）记为 `demo: null`，并在 `incomplete` 里说明原因。
+- `attempts` 保留兼容的数组名称，每项实际是一个录制片段。`attempt` 保留日志原值；`segment` 和 `continues` 来自开始 note（含点名的附属文件）。仅新生成、同时省略两字段的首段 note 默认片段 1；旧缓存缺字段显示“片段序号未记录”，重复尝试编号不推断续跑。界面统计录制片段数，仅在明确记录时显示接续的前一片段 ID。新字段经过既有投影校验和文本清洗。
 - `check` 是 VLM 对子任务的判断（`subtask_check`，`by: vlm`），不是操作员标签，也不是结局。人的标签只在存在时出现：轮的 `operator_label` 来自 `labels/round_label.jsonl`，尝试的来自 `labels/operator_label.jsonl`。
 - 轮的 `outcome` 取 `forward_done`、`forward_failed`、`discarded`、`abandoned`（`subtask_round_abandoned`，例如恢复之后）、`locked`（这一轮里运行进入 `FAULT_LOCKED`）或 `incomplete`（日志在正向循环结束前就结束了）；每个集另有自己的 `outcome`。`motion_refused` 等 note 留在发生时所在的轮里。
 - 运行收尾时（subtask_loop 运行，`fr3_run`）尽力写一次该文件：失败只留一条 `rollouts_write_failed` 日志 note，不改变任何运动、状态或退出码。
-- `levi automatic rollouts --run-dir D [--rollout-root R] [--write] [--json]`（也可 `python scripts/aeri.py rollouts ...`）打印摘要（各轮、每个集的子任务 × 尝试、problems）。只读；`--write` 才写 `rollouts.json`（先写临时文件再改名），不写别的。`--rollout-root` 默认取运行的 `launch.json` 或计划。读取方用 `rollouts.load_or_build`：文件比日志新时读文件，否则在内存里现算。
+- `levi automatic rollouts --run-dir D [--rollout-root R] [--write] [--json]`（也可 `python scripts/aeri.py rollouts ...`）打印摘要（各轮、每个集的子任务 × 录制片段、problems）。只读；`--write` 才写 `rollouts.json`（先写临时文件再改名），不写别的。`--rollout-root` 默认取运行的 `launch.json` 或计划。读取方用 `rollouts.load_or_build`：文件比日志新时读文件，否则在内存里现算。
 
 
 ### 运行窗口里的 rollout 集

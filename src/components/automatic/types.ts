@@ -321,6 +321,9 @@ export type RolloutMedia =
   | { available: false; reason: string };
 
 export interface RolloutAttempt {
+  // Optional for cached manifests written before segment metadata was exposed.
+  segment?: number | null;
+  continues?: string | null;
   attempt: number | null;
   episode_id: string | null;
   demo: string | null;

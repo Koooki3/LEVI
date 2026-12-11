@@ -511,7 +511,7 @@ def test_cli_writes_nothing_without_write(run, capsys):
     out = capsys.readouterr().out
     assert code == 0
     assert "round 1" in out and "reverse (done): 1 subtask(s)" in out
-    assert "3 attempt(s)" in out and "problems: 1" in out
+    assert "3 recording segment(s)" in out and "problems: 1" in out
     assert _files(run.root) == before
     # The default root is the run's own (plan / launch.json, else <root>).
     assert cli.main(["rollouts", "--run-dir", str(run.run_dir), "--json"]) == 0
@@ -590,3 +590,65 @@ def test_load_or_build_rebuilds_after_a_later_label(run):
     later.write_text("")
     os.utime(later, ns=(mtime + 2 * 10**9, mtime + 2 * 10**9))
     assert "marker" not in rollouts.load_or_build(run.run_dir, run.root)
+
+
+@pytest.mark.parametrize("sidecar", [False, True])
+def test_continuations_keep_attempt_and_journal_segment_truth(tmp_path, sidecar):
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    journal = _Journal(run_dir)
+    journal.release(1)
+    for episode, number, extra in [
+        ("first", 1, {}),
+        ("continued", 1, {"segment": 2, "continues": "first"}),
+        ("retry", 2, {}),
+        ("legacy_duplicate", 2, {}),
+    ]:
+        detail = dict(
+            round=1,
+            loop="forward",
+            index=0,
+            attempt=number,
+            episode_id=episode,
+            instruction="move",
+            **extra,
+        )
+        if sidecar:
+            detail = {"file": journal.sidecar(episode + ".json", detail)}
+        journal.note("subtask_started", detail)
+    journal.write()
+    got = rollouts.build_rollouts(run_dir, tmp_path / "recordings")
+    rows = got["rollouts"][0]["sets"]["forward"]["subtasks"][0]["attempts"]
+    assert [row["attempt"] for row in rows] == [1, 1, 2, 2]
+    assert [row["segment"] for row in rows] == [1, 2, 1, 1]
+    assert [row["continues"] for row in rows] == [None, "first", None, None]
+    assert [row["episode_id"] for row in rows] == [
+        "first",
+        "continued",
+        "retry",
+        "legacy_duplicate",
+    ]
+    assert all(row["check"] is None for row in rows)
+
+
+@pytest.mark.parametrize("segment", [None, True, 0, -1, "2"])
+def test_invalid_declared_segment_is_not_replaced_with_first(tmp_path, segment):
+    journal = _Journal(tmp_path)
+    journal.release(1)
+    journal.note(
+        "subtask_started",
+        {
+            "round": 1,
+            "loop": "forward",
+            "index": 0,
+            "attempt": 1,
+            "episode_id": "next",
+            "segment": segment,
+            "continues": "previous",
+        },
+    )
+    journal.write()
+    got = rollouts.build_rollouts(tmp_path, tmp_path / "recordings")
+    row = got["rollouts"][0]["sets"]["forward"]["subtasks"][0]["attempts"][0]
+    assert row["segment"] is None
+    assert row["continues"] == "previous"

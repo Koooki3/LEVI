@@ -379,7 +379,7 @@ function SubtaskView({
           )}
         </strong>
         <span className="ar-muted">
-          {t("automatic.rollouts.attempts").replace(
+          {t("automatic.rollouts.recordings").replace(
             "{n}",
             String(subtask.attempts.length),
           )}
@@ -432,8 +432,21 @@ function AttemptView({
         <strong>
           {t("automatic.subtask.attempt_n").replace("{n}", String(n))}
         </strong>
+        <span data-testid="rollout-segment">
+          {Number.isInteger(attempt.segment) && (attempt.segment ?? 0) > 0
+            ? t("automatic.rollouts.segment_n").replace(
+                "{n}",
+                String(attempt.segment),
+              )
+            : t("automatic.rollouts.segment_unknown")}
+        </span>
         {attempt.episode_id && <code>{attempt.episode_id}</code>}
       </div>
+      {attempt.continues && (
+        <p data-testid="rollout-continues">
+          {t("automatic.rollouts.continues")} <code>{attempt.continues}</code>
+        </p>
+      )}
       <dl className="ar-dl">
         {attempt.instruction && attempt.instruction !== instruction && (
           <>

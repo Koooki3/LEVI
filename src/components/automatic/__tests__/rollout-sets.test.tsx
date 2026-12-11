@@ -219,7 +219,7 @@ describe("the rollout sets view", () => {
     expect(reverse.textContent).toContain("Reverse set");
     expect(attempts(forward)).toHaveLength(1);
     expect(attempts(reverse)).toHaveLength(2);
-    expect(reverse.textContent).toContain("2 attempts");
+    expect(reverse.textContent).toContain("2 recording segments");
     const [one, two] = attempts(reverse);
     expect(one.textContent).toContain(`${RUN}.reset.0001`);
     expect(row(one, "frames")).toBe("200");
@@ -230,6 +230,12 @@ describe("the rollout sets view", () => {
     expect(row(attempts(forward)[0], "check")).toBe("Done (model judgement)");
     expect(host.textContent).not.toContain("Success");
     expect(host.textContent).toContain("not a label");
+    expect(host.textContent).toContain(
+      "Rollout model judgements and stop reasons are shown without waiting for an operator label.",
+    );
+    expect(host.textContent).not.toContain(
+      "are shown after the operator labels the round",
+    );
     // The unsealed retry: no demo, the reason, the operator's label.
     expect(row(two, "demo")).toBe("Recording not sealed");
     expect(two.textContent).toContain("recording not sealed (incomplete_*)");
@@ -326,7 +332,7 @@ describe("the rollout sets view", () => {
       )!;
       expect(first.textContent).toContain("正向集");
       expect(reverse.textContent).toContain("逆向集");
-      expect(reverse.textContent).toContain("2 次尝试");
+      expect(reverse.textContent).toContain("2 个录制片段");
       const [one, two] = attempts(reverse);
       expect(row(one, "check")).toBe("未完成（模型判断）");
       expect(row(one, "stop")).toBe("达到步数上限");
@@ -346,6 +352,12 @@ describe("the rollout sets view", () => {
         ),
       ).toBe("未完成（模型判断）");
       expect(host.textContent).toContain("不是标签");
+      expect(host.textContent).toContain(
+        "Rollout 的模型判断和停止原因无需等待操作员标注即可显示。",
+      );
+      expect(host.textContent).not.toContain(
+        "要等操作员给这一轮打标签后才显示",
+      );
       expect(host.textContent).toContain("匹配 demo 时发现的问题（1）");
     });
   });
@@ -399,3 +411,57 @@ describe("the rollout sets section", () => {
     );
   });
 });
+
+for (const [language, segment, unknown, count, continued] of [
+  [
+    "en",
+    "Segment 2",
+    "Segment not recorded",
+    "4 recording segments",
+    "Continues recording:",
+  ],
+  ["zh", "片段 2", "片段序号未记录", "4 个录制片段", "接续录制："],
+]) {
+  test(`explicit segments and legacy rows (${language})`, async () => {
+    await withLanguage(language, async () => {
+      const data = fixture();
+      data.rollouts[0].sets.forward!.subtasks[0].attempts = [
+        attempt({ episode_id: "first", segment: 1 }),
+        attempt({ episode_id: "next", segment: 2, continues: "first" }),
+        attempt({ episode_id: "legacy-a", attempt: 2 }),
+        attempt({ episode_id: "legacy-b", attempt: 2 }),
+      ];
+      const { host } = await render(
+        <LocaleProvider>
+          <RolloutSets data={data} />
+        </LocaleProvider>,
+      );
+      const forward = host.querySelector(
+        '[data-testid="rollout-set-forward"]',
+      )!;
+      const rows = attempts(forward);
+      expect(rows).toHaveLength(4);
+      expect(forward.textContent).toContain(count);
+      expect(
+        rows[1].querySelector('[data-testid="rollout-segment"]')?.textContent,
+      ).toBe(segment);
+      expect(
+        rows[1].querySelector('[data-testid="rollout-continues"]')?.textContent,
+      ).toBe(`${continued} first`);
+      expect(rows[0].querySelector("strong")?.textContent).toBe(
+        rows[1].querySelector("strong")?.textContent,
+      );
+      for (const row of rows.slice(2)) {
+        expect(
+          row.querySelector('[data-testid="rollout-segment"]')?.textContent,
+        ).toBe(unknown);
+        expect(
+          row.querySelector('[data-testid="rollout-continues"]'),
+        ).toBeNull();
+      }
+      expect(
+        rows[0].querySelector('[data-testid="rollout-continues"]'),
+      ).toBeNull();
+    });
+  });
+}

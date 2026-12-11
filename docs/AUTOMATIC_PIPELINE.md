@@ -1702,7 +1702,7 @@ rebuilt at any time: no demo is copied or moved.
 
 - Built only from what the run already wrote: the journal (read without its
   lock, never written), the `subtasks/` sidecars it names, `plan.json`,
-  `labels/` and each demo's `metadata.json`. An attempt is one
+  `labels/` and each demo's `metadata.json`. A recording segment is one
   `subtask_started` note; its demo is the folder whose
   `eval.aeri.episode_id` is that episode id, exactly (a value stored as a
   Python repr is read with `ast.literal_eval`, never `eval`). An attempt
@@ -1710,6 +1710,7 @@ rebuilt at any time: no demo is copied or moved.
   listed in `problems`; nothing is guessed. A demo still named
   `incomplete_*` (never sealed) is `demo: null` with an `incomplete` entry
   that says why.
+- `attempts` remains the compatible array name, but each entry is a recording segment. `attempt` keeps its journal value; `segment` and `continues` come from the start note (including its named sidecar). Only newly generated first-segment notes that omit both fields default to segment 1. Old cached entries without these fields display “Segment not recorded”; repeated attempt numbers never imply continuation. The UI counts recording segments and displays the previous episode reference only when explicitly recorded. Both new fields use the existing projection validation and text scrubbing.
 - `check` is the VLM's judgement of the subtask (`subtask_check`, `by:
   vlm`). It is never an operator label nor an outcome. A person's labels
   appear only where they exist: `operator_label` on a round from
@@ -1725,7 +1726,7 @@ rebuilt at any time: no demo is copied or moved.
   changes no motion, state or exit code.
 - `levi automatic rollouts --run-dir D [--rollout-root R] [--write]
   [--json]` (also `python scripts/aeri.py rollouts ...`) prints a summary
-  (rounds, per set subtasks x attempts, problems). It reads only; `--write`
+  (rounds, per set subtasks x recording segments, problems). It reads only; `--write`
   writes `rollouts.json` (temporary file, then rename) and nothing else.
   `--rollout-root` defaults to the run's `launch.json` or plan. Readers use
   `rollouts.load_or_build`: the file when it is newer than the journal, else

@@ -18,7 +18,7 @@ deleted and rebuilt at any time.
 
 Rules:
 
-- each ``subtask_started`` note is one attempt; its ``episode_id`` is
+- each ``subtask_started`` note is one recording segment; its ``episode_id`` is
   matched exactly against ``metadata.json`` ``eval.aeri.episode_id``. A
   demo that matches no attempt, or an attempt without a demo, goes to
   ``problems``; nothing is guessed from folder names or numbers;
@@ -440,8 +440,18 @@ def build_rollouts(run_dir: Path, rollout_root: Path) -> dict:
                 sub = _subtask(entry, detail.get("index"))
                 if sub["instruction"] is None:
                     sub["instruction"] = detail.get("instruction")
+                # First-segment notes omit both fields; continuation notes declare
+                # them explicitly. Do not infer continuation from attempt numbers.
+                segment = detail.get("segment")
+                if "segment" not in detail and "continues" not in detail:
+                    segment = 1
+                continues = detail.get("continues")
                 attempt = {
                     "attempt": detail.get("attempt"),
+                    "segment": segment
+                    if type(segment) is int and segment > 0
+                    else None,
+                    "continues": continues if isinstance(continues, str) else None,
                     "episode_id": episode,
                     "instruction": detail.get("instruction"),
                     "demo": None,
@@ -670,7 +680,7 @@ def default_root(run_dir: Path) -> Path:
 
 
 def summary(manifest: dict) -> str:
-    """A compact text summary: rounds, per set subtasks x attempts, problems."""
+    """A compact text summary: rounds, per set subtasks x recording segments, problems."""
     lines = [
         (
             f"{manifest.get('run_id')}  task: {manifest.get('task')}  mode: "
@@ -695,7 +705,7 @@ def summary(manifest: dict) -> str:
             for sub in entry["subtasks"]:
                 lines.append(
                     f"    #{sub['index']} {sub['instruction']}: "
-                    f"{len(sub['attempts'])} attempt(s)"
+                    f"{len(sub['attempts'])} recording segment(s)"
                 )
                 for attempt in sub["attempts"]:
                     check = attempt.get("check") or {}
@@ -706,6 +716,8 @@ def summary(manifest: dict) -> str:
                     )
                     lines.append(
                         f"      try {attempt['attempt']} {attempt['episode_id']}: "
+                        f"segment {attempt.get('segment') or 'not recorded'}, "
+                        f"continues {attempt.get('continues') or '-'}, "
                         f"{where}, frames {attempt.get('frames')}, "
                         f"{attempt.get('seconds')} s, stop {attempt.get('stop_reason')}, "
                         f"check {check.get('value', '-')}"

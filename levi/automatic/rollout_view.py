@@ -341,8 +341,11 @@ def _attempt(row: dict, rule: _Rule, media: Media | None, clean: Clean) -> dict:
             stop = HIDDEN
         if check is not None:
             check = {HIDDEN: True}
+    segment = _int(row.get("segment"))
     out = {
         "attempt": _int(row.get("attempt")),
+        "segment": segment if segment is not None and segment > 0 else None,
+        "continues": _text(row.get("continues"), 200),
         "episode_id": episode_id,
         "demo": _text(row.get("demo"), 512),
         "instruction": _text(row.get("instruction")),

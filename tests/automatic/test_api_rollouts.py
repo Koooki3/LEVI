@@ -517,3 +517,26 @@ def test_the_route_attaches_media_after_scrubbing(
     got = body["rollouts"][0]["sets"]["forward"]["subtasks"][0]["attempts"][0]
     # The URL survives the path scrub (it is added after it).
     assert got["media"]["videos"][0]["url"].startswith(f"/api/levi/files/live.{name}/")
+
+
+@pytest.mark.parametrize("segment", [None, True, 0, -1, "2", 2])
+def test_segment_projection_is_optional_and_uses_existing_text_scrubbing(segment):
+    manifest = fake_manifest("run-x")
+    rows = manifest["rollouts"][0]["sets"]["forward"]["subtasks"][0]["attempts"]
+    rows.append(
+        attempt(
+            1,
+            "continued",
+            None,
+            segment=segment,
+            continues="subtasks/000003-request-evidence.json",
+        )
+    )
+    got = rollout_view.project(manifest, run_id="run-x")
+    out = got["rollouts"][0]["sets"]["forward"]["subtasks"][0]["attempts"]
+    assert out[0]["segment"] is None  # Legacy cache: never invent segment 1.
+    assert out[0]["continues"] is None
+    assert out[1]["segment"] == (2 if type(segment) is int and segment == 2 else None)
+    assert out[1]["continues"] == "<private>"
+    assert [row["attempt"] for row in out] == [1, 1]
+    assert out[1]["check"] == {"value": True}
