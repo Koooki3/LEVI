@@ -1635,15 +1635,15 @@ def assembled(
                         operator_text("console_close_failed", why=exc), file=sys.stderr
                     )
 
-        operations = (
-            ([close_console] if operator is not None else [])
-            # Derived rollout manifest, best effort (never raises, never moves).
-            + (
-                [lambda: keep_rollouts(orch, directory, job["rollout_root"])]
-                if orch is not None and subtask
-                else []
-            )
-            + ([fence.revoke, orch.close] if orch is not None else [])
+        def revoke_and_keep_rollouts():
+            # Revoke before derived I/O. If revocation fails, skip the scan;
+            # the operations loop still attempts every remaining close.
+            fence.revoke()
+            if subtask:
+                keep_rollouts(orch, directory, job["rollout_root"])
+
+        operations = ([close_console] if operator is not None else []) + (
+            [revoke_and_keep_rollouts, orch.close] if orch is not None else []
         )
         operations.append(recorder.close)
         if tracking is not None:
@@ -1675,8 +1675,10 @@ def keep_rollouts(orch, run_dir, rollout_root) -> None:
         from . import rollouts
 
         rollouts.write_rollouts(Path(run_dir), Path(rollout_root))
-    except Exception as exc:  # noqa: BLE001 - a derived file never decides a run
-        with contextlib.suppress(Exception):
+    except BaseException as exc:  # noqa: BLE001 - shutdown-only derived work cannot change exit
+        # Includes interruption of either the scan or its diagnostic note:
+        # retain the original return/exception and finish critical cleanup.
+        with contextlib.suppress(BaseException):
             orch.journal.note(
                 "rollouts_write_failed", str(exc)[:300], authority=orch._auth()
             )
