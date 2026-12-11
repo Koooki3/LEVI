@@ -33,7 +33,8 @@ episodes, report on episodes that were not used to choose.
 Plan spec::
 
     {"settings": {"window": 1.0, "spacing": 0.1, "cameras": 1, "cap": 96,
-                  "limit": null, "max_windows": 4, "tolerances": [0.2, 0.5]},
+                  "limit": null, "max_windows": 4, "merge_seconds": 0.5,
+                  "tolerances": [0.2, 0.5]},
      "episodes": {"<name>": {"times": [...], "draft": [s, ...],
                              "candidates": [{"at": s, "id": "..."}, ...],
                              "visual": [s, ...], "reference": [s, ...]}}}
@@ -64,6 +65,7 @@ DEFAULTS = {
     "cap": 96,
     "limit": None,
     "max_windows": 4,
+    "merge_seconds": 0.5,
     "tolerances": [0.2, 0.5],
 }
 
@@ -85,10 +87,15 @@ def arm_plan(arm, episode, settings):
         "cap": s["cap"],
         "limit": s["limit"],
     }
-    candidates = [
-        (c["at"], c.get("id", f"c{i}"), {})
-        for i, c in enumerate(episode.get("candidates") or [])
-    ]
+    # Overlapping candidate windows share one, as in a run
+    # (``sampling.candidate_windows``).
+    candidates = sampling.candidate_windows(
+        [
+            (c["at"], c.get("id", f"c{i}"), {})
+            for i, c in enumerate(episode.get("candidates") or [])
+        ],
+        s["merge_seconds"],
+    )
     visual = [(t, f"v{i}", {}) for i, t in enumerate(episode.get("visual") or [])]
     try:
         if arm == "off":
@@ -105,7 +112,7 @@ def arm_plan(arm, episode, settings):
                 max_windows={sampling.CANDIDATES: s["max_windows"]},
                 **common,
             )
-            windows, positions = planned.windows(), planned.positions
+            windows, positions = planned.read_at(), planned.positions
         else:
             raise ValueError(f"Unknown arm {arm!r}; arms: {', '.join(ARMS)}")
     except Overflow:

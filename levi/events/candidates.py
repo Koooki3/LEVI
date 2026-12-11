@@ -2,8 +2,8 @@
 
 ``read`` turns what the readers found -- gripper crossings, height turns and
 the edges of still spans (``facts``), penalised change points
-(``change_points``) -- into ``EventCandidate``s, merges the ones that point
-at the same moment and orders them for evidence gathering.
+(``change_points``) -- into ``EventCandidate``s, merges duplicate detections of
+one fact and orders them for evidence gathering.
 
 The order is a fixed rule, not a fitted model:
 
@@ -11,11 +11,22 @@ The order is a fixed rule, not a fitted model:
   grasp or release is the event subtask boundaries in manipulation most
   often sit on), then a change point (scaled by its own salience, the cost
   it saves against the penalty), a height turn, the edge of a still span;
-- candidates of any source within ``merge_seconds`` of a stronger one are
-  merged into it: the stronger keeps its time, takes their sources and its
-  window grows to cover theirs; the merged ones stay in the list with status
-  ``merged``, so nothing found is lost from the record;
-- ties: more distinct sources first, then earlier, then by id.
+- a candidate is merged only into a stronger one that is **the same fact**
+  (``same_fact``): the same actor, the same event type (or one ``EQUIVALENT``
+  declares the same; none is declared yet) and so the same source, within
+  ``merge_seconds`` -- a duplicate detection, such as the measured and the
+  commanded gripper of one arm crossing a moment apart. The stronger keeps
+  its time, takes their sources and its window grows to cover theirs; the
+  merged ones stay in the list with status ``merged``, so nothing found is
+  lost from the record. Two arms closing together, one arm's close and
+  open, a change point next to a gripper crossing: separate facts, never
+  merged (before ``MERGE_VERSION`` v2 any candidate within ``merge_seconds``
+  was folded into the stronger one, whatever its actor or type);
+- ties: more detections merged into it first, then earlier, then by id.
+
+Overlapping *evidence windows* of different facts are a separate matter:
+``sampling.candidate_windows`` reads their frames once and keeps every
+member's id.
 
 ``salience`` is this priority, on [0, 1]: an evidence ordering, **not a
 probability**, and the constants were set by hand (not tuned on any gold
@@ -34,6 +45,13 @@ SOURCES = ("gripper", "height", "still", "change_point")
 # point's own salience scales its share.
 PRIORITY = {"gripper": 0.9, "change_point": 0.7, "height": 0.5, "still": 0.3}
 MERGE_SECONDS = 0.5
+# How candidates are merged, as an on plan freezes it (``algorithm``). v2
+# (2026-10-15): only duplicate detections of one fact merge (``same_fact``);
+# v1 merged any candidate within ``merge_seconds`` of a stronger one.
+MERGE_VERSION = "levi.events.candidate_merge.v2"
+# Event types that name the same fact, ``{type: canonical type}``. Empty: no
+# two types are declared the same yet; a new entry is a new algorithm.
+EQUIVALENT = {}
 
 
 def _source_of(event_type):
@@ -85,10 +103,23 @@ def _from_facts(observations, times, episode_index, wanted):
     return out
 
 
+def _fact(c):
+    event_type = EQUIVALENT.get(c.event_type, c.event_type)
+    return (c.actor_id, _source_of(event_type), event_type)
+
+
+def same_fact(a, b):
+    """Whether candidates ``a`` and ``b`` state the same fact (if they are
+    close enough in time): the same actor, source and event type
+    (``EQUIVALENT`` applied)."""
+    return _fact(a) == _fact(b)
+
+
 def merge(found, merge_seconds=MERGE_SECONDS):
-    """``found`` in priority order, each within ``merge_seconds`` of a
-    stronger kept one marked ``merged`` and folded into it (see the module
-    docstring). Returns new records; the input is not changed."""
+    """``found`` in priority order; each candidate that is the same fact
+    (``same_fact``) as a stronger kept one within ``merge_seconds`` is
+    marked ``merged`` and folded into it (see the module docstring).
+    Returns new records; the input is not changed."""
 
     def order(c):
         return (-c.salience, c.center_time_s, c.id)
@@ -100,7 +131,8 @@ def merge(found, merge_seconds=MERGE_SECONDS):
             (
                 k
                 for k in kept
-                if abs(k.center_time_s - c.center_time_s) <= merge_seconds + 1e-9
+                if same_fact(k, c)
+                and abs(k.center_time_s - c.center_time_s) <= merge_seconds + 1e-9
             ),
             None,
         )
@@ -131,10 +163,10 @@ def merge(found, merge_seconds=MERGE_SECONDS):
                 }
             )
         )
-    distinct = {
-        k.id: len({_source_of(m.event_type) for m in groups[k.id]}) for k in kept
-    }
-    out.sort(key=lambda c: (-c.salience, -distinct[c.id], c.center_time_s, c.id))
+    # Members share their source now, so a tie goes to the fact detected
+    # more often.
+    detections = {k.id: len(groups[k.id]) for k in kept}
+    out.sort(key=lambda c: (-c.salience, -detections[c.id], c.center_time_s, c.id))
     return out + absorbed
 
 
@@ -197,6 +229,8 @@ def algorithm():
         "candidates.PRIORITY": dict(PRIORITY),
         "candidates.SOURCES": list(SOURCES),
         "candidates.MERGE_SECONDS": MERGE_SECONDS,
+        "candidates.MERGE_VERSION": MERGE_VERSION,
+        "candidates.EQUIVALENT": dict(EQUIVALENT),
         "change_points.PENALTY": change_points.PENALTY,
         "change_points.MIN_SECONDS": change_points.MIN_SECONDS,
         "change_points.MAX_PER_MINUTE": change_points.MAX_PER_MINUTE,

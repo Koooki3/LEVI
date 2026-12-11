@@ -38,19 +38,21 @@ TIMES = np.arange(60) / FPS
 # ------------------------------------------------------------ candidates
 
 
-def test_gripper_events_lead_and_nearby_ones_merge_into_them():
+def test_gripper_events_lead_and_only_duplicates_merge_into_them():
     found = candidates.read(table(TIMES), INFO)
     kept = candidates.proposed(found)
     assert [c.event_type for c in kept[:2]] == ["gripper_close", "gripper_open"]
     assert [c.center_time_s for c in kept[:2]] == pytest.approx([2.0, 4.5])
     assert all(c.salience <= 1 and c.boundary_probability is None for c in found)
-    # Everything found is kept in the record: merged ones say so.
+    # Everything found is kept in the record: merged ones say so, and each
+    # is a duplicate of a stronger kept one (same actor and event type).
     merged = [c for c in found if c.status == "merged"]
-    assert merged and found == kept + merged
+    assert found == kept + merged
     for c in merged:
         assert any(
             abs(k.center_time_s - c.center_time_s) <= candidates.MERGE_SECONDS + 1e-9
             and k.salience >= c.salience
+            and candidates.same_fact(k, c)
             for k in kept
         )
     # A kept candidate's window covers the ones merged into it.
@@ -59,13 +61,19 @@ def test_gripper_events_lead_and_nearby_ones_merge_into_them():
     assert len({s.feature for s in close.sources}) >= 1
 
 
-def test_kept_candidates_are_apart_by_more_than_the_merge_distance():
+def test_kept_candidates_of_one_fact_are_apart_by_more_than_the_merge_distance():
+    """Only the same fact (actor, event type) is merged; candidates of
+    different facts may lie closer (L2-EVT-MERGE-IDENTITY)."""
     for merge in (0.0, 0.3, 1.0, 2.5):
         kept = candidates.proposed(
             candidates.read(table(TIMES), INFO, merge_seconds=merge)
         )
-        times = sorted(c.center_time_s for c in kept)
-        assert all(b - a > merge for a, b in itertools.pairwise(times))
+        facts = {}
+        for c in kept:
+            facts.setdefault((c.actor_id, c.event_type), []).append(c.center_time_s)
+        for times in facts.values():
+            times.sort()
+            assert all(b - a > merge for a, b in itertools.pairwise(times))
 
 
 def test_sources_choose_the_readers():

@@ -25,6 +25,16 @@ are all already chosen costs nothing; it is recorded as ``covered``. Frame
 positions are computed exactly as ``observations.frame_scope`` computes them
 for a boundary (tested), so the frames planned here are the frames read.
 
+Candidates of different facts close together in time (two arms closing at
+once; a close and a change point) stay separate candidates
+(``candidates.merge``), but their windows overlap. ``candidate_windows``
+groups them: one ``Window`` whose frames are each member's own window,
+read once, counted once against ``max_windows``, with every member's id
+(``member_candidate_ids``). The plan then checks that the frames it chose
+give every member of an accepted or covered window a frame before and a
+frame after it within the window (``Plan.member_context``); a member
+without one (at an episode's first or last frame) is named, not hidden.
+
 Pure: arrays and numbers in, a ``Plan`` out.
 """
 
@@ -37,7 +47,9 @@ REQUIRED, CANDIDATES, UNCERTAIN = "required", "candidates", "uncertain"
 # (``candidates.algorithm``). Raise it with any change to how candidates are
 # found, merged or ordered or how windows are chosen that its constants do
 # not show: an approved plan must then be approved again.
-PLANNER_VERSION = "levi.events.evidence_planner.v1"
+# v2 (2026-10-15): overlapping candidate windows are one window that keeps
+# every member (``candidate_windows``); v1 read one merged candidate's window.
+PLANNER_VERSION = "levi.events.evidence_planner.v2"
 # Most entries of one list in a plan's summary (the counts stay exact).
 SUMMARY_ROWS = 32
 
@@ -54,15 +66,39 @@ def window_positions(times, at, window, spacing):
     return frozenset(int(np.abs(times - t).argmin()) for t in targets)
 
 
+def candidate_windows(items, merge_seconds):
+    """Candidate tier items grouped into shared windows. ``items``:
+    ``[(at, id, detail), ...]`` of the kept candidates in priority order.
+    Each joins the first earlier group whose first member is within
+    ``merge_seconds`` of it, whatever its actor or type; returns
+    ``[(at, key, detail, members), ...]`` -- the first member's time, id and
+    detail, and ``members`` ``((id, at), ...)`` in priority order -- the
+    four-field tier items ``plan`` reads."""
+    groups = []
+    for at, key, detail in items:
+        at = float(at)
+        home = next((g for g in groups if abs(g[0] - at) <= merge_seconds + 1e-9), None)
+        if home is None:
+            groups.append((at, str(key), dict(detail or {}), [(str(key), at)]))
+        else:
+            home[3].append((str(key), at))
+    return [(at, key, detail, tuple(members)) for at, key, detail, members in groups]
+
+
 @dataclass(frozen=True)
 class Window:
-    """One window that may be refined: where, why, and how much it adds."""
+    """One window that may be refined: where, why, and how much it adds.
+    A shared candidate window (``candidate_windows``) names its members
+    (``member_candidate_ids``, at ``member_times``) and its positions are
+    the union of their own windows; other windows have no members."""
 
     at: float
     tier: str
     key: str
     positions: frozenset
     detail: dict = field(default_factory=dict, compare=False)
+    member_candidate_ids: tuple = ()
+    member_times: tuple = field(default=(), compare=False)
 
 
 @dataclass
@@ -80,10 +116,27 @@ class Plan:
     covered: list = field(default_factory=list)
     skipped: list = field(default_factory=list)
     added: dict = field(default_factory=dict)
+    # Per member of an accepted or covered window: ``(id, at, before,
+    # after)``, whether a chosen frame lies within the window before (after)
+    # its time.
+    member_context: list = field(default_factory=list)
 
     def windows(self, tier=None):
         """Centres (seconds) of the accepted windows, of one tier or all."""
         return [w.at for w, _ in self.accepted if tier is None or w.tier == tier]
+
+    def read_at(self, tier=None):
+        """The instants whose windows a refinement reads to take exactly the
+        accepted windows' frames: each member's time of a shared window (its
+        frames are the union of the members' windows), the centre of any
+        other. Distinct, in the order taken."""
+        out = []
+        for w, _ in self.accepted:
+            if tier is None or w.tier == tier:
+                for t in w.member_times or (w.at,):
+                    if t not in out:
+                        out.append(t)
+        return out
 
     def summary(self):
         """A compact, JSON-ready record of the plan (for run events and
@@ -91,9 +144,14 @@ class Plan:
 
         def row(w, frames=None):
             out = {"tier": w.tier, "key": w.key, "at": round(w.at, 3), **w.detail}
+            if w.member_candidate_ids:
+                out["members"] = list(w.member_candidate_ids)
             if frames is not None:
                 out["frames"] = frames
             return out
+
+        before = [m for m, _, ok, _ in self.member_context if not ok]
+        after = [m for m, _, _, ok in self.member_context if not ok]
 
         return {
             "budget_images": self.budget,
@@ -111,6 +169,11 @@ class Plan:
                 "accepted": len(self.accepted),
                 "covered": len(self.covered),
                 "skipped": len(self.skipped),
+            },
+            "member_context": {
+                "members": len(self.member_context),
+                "missing_before": before[:SUMMARY_ROWS],
+                "missing_after": after[:SUMMARY_ROWS],
             },
         }
 
@@ -138,7 +201,9 @@ def plan(
 
     ``required``: boundary instants that must be read (seconds). ``tiers``:
     ``[(name, [(at, key, detail), ...]), ...]`` in priority order, each list
-    already in its own order. ``max_windows``: ``{tier: n}``, the most
+    already in its own order; an item may carry a fourth field, its members
+    ``((id, at), ...)`` (``candidate_windows``), and its window is then the
+    union of the members' windows. ``max_windows``: ``{tier: n}``, the most
     windows (that add frames) a tier may take. ``cap``: the frame cap left
     for this refinement, in images (frames x cameras); ``limit``: the
     model's image limit, or None.
@@ -194,13 +259,19 @@ def plan(
     for tier, items in tiers:
         most = (max_windows or {}).get(tier)
         result.added.setdefault(tier, 0)
-        for at, key, detail in items:
+        for at, key, detail, *rest in items:
+            members = tuple(rest[0]) if rest else ()
+            positions = window_positions(times, float(at), window, spacing)
+            for _, t in members:
+                positions |= window_positions(times, float(t), window, spacing)
             w = Window(
                 float(at),
                 tier,
                 str(key),
-                window_positions(times, float(at), window, spacing),
+                positions,
                 dict(detail or {}),
+                tuple(str(m) for m, _ in members),
+                tuple(float(t) for _, t in members),
             )
             new = w.positions - chosen
             if not new:
@@ -222,6 +293,12 @@ def plan(
         check(chosen)
     result.positions = frozenset(chosen)
     result.images = _images(chosen, cameras)
+    at = times[sorted(chosen)]
+    for w in [w for w, _ in result.accepted] + result.covered:
+        for member, t in zip(w.member_candidate_ids, w.member_times, strict=True):
+            before = bool(np.any((at < t - 1e-9) & (at >= t - window - 1e-9)))
+            after = bool(np.any((at > t + 1e-9) & (at <= t + window + 1e-9)))
+            result.member_context.append((member, t, before, after))
     return result
 
 

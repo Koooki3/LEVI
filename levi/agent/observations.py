@@ -980,7 +980,11 @@ def event_focus(wb, run, episode):
             tiers=[
                 (
                     sampling.CANDIDATES,
-                    [(c["center_time_s"], c["id"], {}) for c in kept],
+                    # Overlapping windows of different facts are read once.
+                    sampling.candidate_windows(
+                        [(c["center_time_s"], c["id"], {}) for c in kept],
+                        settings["merge_seconds"],
+                    ),
                 )
             ],
             window=flow.boundary_window_seconds,
@@ -1089,18 +1093,25 @@ def event_windows(
     tiers = [
         (
             sampling.CANDIDATES,
-            [
-                (
-                    c["center_time_s"],
-                    c["id"],
-                    {
-                        "event_type": c["event_type"],
-                        "salience": round(c["salience"], 3),
-                    },
-                )
-                for c in candidates
-                if c.get("status", "proposed") == "proposed"
-            ],
+            # Kept candidates of different facts whose windows overlap share
+            # one window: its frames are read once and it names every member
+            # (``sampling.candidate_windows``).
+            sampling.candidate_windows(
+                [
+                    (
+                        c["center_time_s"],
+                        c["id"],
+                        {
+                            "event_type": c["event_type"],
+                            "actor_id": c.get("actor_id"),
+                            "salience": round(c["salience"], 3),
+                        },
+                    )
+                    for c in candidates
+                    if c.get("status", "proposed") == "proposed"
+                ],
+                settings["merge_seconds"],
+            ),
         ),
         (
             sampling.UNCERTAIN,
@@ -1124,7 +1135,9 @@ def event_windows(
         held_images=len(ledger),
         ledger_cap=flow.max_evidence_frames,
     )
-    windows = plan.windows()
+    # Every member's instant of a shared candidate window: the frames read
+    # (``frame_scope`` around each) are then exactly the planned ones.
+    windows = plan.read_at()
     summary = {"spacing_seconds": spacing, **plan.summary()}
     return list(proposals) + [Candidate(t) for t in windows], windows, summary
 
