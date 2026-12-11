@@ -723,6 +723,7 @@ const NO_AUTO_KEY: Record<NoAutoWhy, string> = {
   truncated: "marvel0.speech.run.no_auto.truncated",
   guessed: "marvel0.speech.run.no_auto.guessed",
   disagree: "marvel0.speech.run.no_auto.disagree",
+  order: "marvel0.speech.run.no_auto.order",
   choose: "marvel0.speech.run.no_auto.choose",
   person: "marvel0.speech.run.no_auto.person",
   earlier: "marvel0.speech.run.no_auto.earlier",

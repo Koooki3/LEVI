@@ -664,3 +664,19 @@ def test_english_words_next_to_each_other_still_name_one_thing(frames):
     assert gen("put the dragon fruit into the red bowl", frames)["prompt"] == (
         "pick dragon fruit into red bowl"
     )
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "pick the apple on the plate then before that put the banana in the bowl",
+        "put the banana in the bowl then earlier pick the apple on the plate",
+        "先把苹果放到碗里，然后在此之前把香蕉放到盘子里",
+        "把苹果放到碗里然后之前把香蕉放到盘子里",
+    ],
+)
+def test_a_word_that_may_reverse_the_steps_gets_no_sentence(said, frames):
+    # The frames are joined in the spoken order, so "then before that" would be
+    # written as the wrong order; no sentence is better (main: no_task).
+    result = gen(said, frames)
+    assert result["status"] == "no_task" and result["prompt"] is None

@@ -46,6 +46,7 @@ export type NoAutoWhy =
   | "truncated"
   | "guessed"
   | "disagree"
+  | "order"
   | "choose"
   | "person"
   | "earlier";
@@ -85,6 +86,11 @@ export function autoPick(proposal: Proposal, armedAt: number): AutoPick {
     return { why: "earlier" };
   if (proposal.edited) return { why: "edited" };
   if (proposal.truncated) return { why: "truncated" };
+  // The steps of a sentence may not be in the order they were meant ("Y after
+  // X", "then before that", or spoken ordinals that moved them): a countdown
+  // must not start a run whose order is only a guess.
+  if (match.taskSet?.orderUncertain || match.taskSet?.reordered)
+    return { why: "order" };
   if (proposal.showAll || proposal.editing || proposal.picked !== null)
     return { why: "person" };
   const best = match.tier === "A" && match.best ? match.best.prompt : null;

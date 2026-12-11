@@ -6603,6 +6603,7 @@
   "marvel0.speech.run.no_auto.truncated": "录音到时长上限被截断，结尾可能缺了：确认后点运行按钮。",
   "marvel0.speech.run.no_auto.guessed": "有词是按常见识别错误猜出来的：确认后点运行按钮。",
   "marvel0.speech.run.no_auto.disagree": "生成的句子和匹配到的指令不一致：选一条后点它的运行按钮。",
+  "marvel0.speech.run.no_auto.order": "步骤的先后顺序不能确定：确认后点运行按钮。",
   "marvel0.speech.run.no_auto.choose": "没有唯一明确的指令：选一条后点它的运行按钮。",
   "marvel0.speech.run.status.starting": "正在生成命令并启动客户端：{prompt}",
   "marvel0.speech.run.status.changing": "正在开始闸门结束客户端，并用新指令重启：{prompt}",

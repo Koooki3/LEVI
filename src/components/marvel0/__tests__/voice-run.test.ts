@@ -507,4 +507,37 @@ describe("the task set preview and the voice run", () => {
     const p = proposal(matchA(KNOWN[2], { task_set: set }));
     expect(pick(p)).toEqual(runs(KNOWN[2]));
   });
+
+  test.each([
+    ["orderUncertain", { order_uncertain: true }],
+    ["reordered", { reordered: true }],
+  ])("a set with %s waits for a person", (_name, flag) => {
+    const set = taskSetOf(
+      [taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])],
+      flag,
+    );
+    const p = proposal(matchA(KNOWN[2], { task_set: set }));
+    expect(pick(p)).toEqual({ why: "order" });
+  });
+
+  test("an uncertain order also stops the generated sentence", () => {
+    const set = taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])], {
+      order_uncertain: true,
+    });
+    const p = proposal(matchC({ generated: generated(), task_set: set }));
+    expect(pick(p)).toEqual({ why: "order" });
+    const plain = proposal(
+      matchC({
+        generated: generated(),
+        task_set: taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])]),
+      }),
+    );
+    expect("prompt" in pick(plain)).toBe(true);
+  });
+
+  test("a plain ordered set still runs the whole transcript's sentence", () => {
+    const set = taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])]);
+    const p = proposal(matchA(KNOWN[2], { task_set: set }));
+    expect(pick(p)).toEqual(runs(KNOWN[2]));
+  });
 });

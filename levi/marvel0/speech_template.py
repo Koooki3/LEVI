@@ -724,6 +724,10 @@ def generate(
         return _empty("vetoed")
     if dropped:
         return _empty("unclear")
+    if "B:ORDER" in concepts:
+        # "then before that put ...": a word that may reverse two steps. The
+        # frames are joined in the spoken order, so no sentence is written.
+        return _empty("no_task")
     if any(t.concept == "C" for t in tokens):
         # 红色和蓝色的积木, 苹果和香蕉: a frame holds one thing per slot.
         return _empty("unsupported")
