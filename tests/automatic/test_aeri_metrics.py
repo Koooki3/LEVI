@@ -10,6 +10,7 @@ from test_aeri_orchestrator import no_network  # noqa: F401
 from test_aeri_recorder import FOLDERS, build_run, reset_first
 
 from levi.automatic import metrics as M
+from levi.automatic.journal import Journal
 from levi.automatic.recorder import MANIFEST
 from levi.automatic.termination import TerminationConfig
 
@@ -261,6 +262,7 @@ def test_metrics_of_a_run_with_a_reset_and_two_early_stops(tmp_path):
         cfg.forward_max_steps - steps[ep(n)] for n in (1, 2)
     )
     assert et["false_success"] == 1
+    assert found["agreement"]["by_ended_by"]["early_stop"]["episodes"] == 2
     rs = found["reset"]
     assert rs["resets"] == 1 and rs["decisions"] == 3 and rs["skipped"] == 2
     assert rs["skip_accuracy"]["n"] == 2 and rs["skip_accuracy"]["of"] == 2
@@ -310,3 +312,53 @@ def test_control_episodes_are_reported_apart(tmp_path):
     found = M.early_termination(records, {ep(1): "success"})
     assert found["early_stops"] == 0 and found["control"]["labelled"] == 1
     assert found["recall"]["of"] == 0
+
+
+@pytest.mark.parametrize("answer", [True, False, None])
+def test_subtask_checkpoints_stay_out_of_detector_early_stop_metrics(tmp_path, answer):
+    from test_subtask_early_check import F1, MAX, release, rig
+
+    from levi.automatic import subtask_loop as st
+
+    r = rig(
+        tmp_path,
+        checks=[st.check_answer(answer), *st.checks(True, True, True, True)],
+        events={F1: [release(4)]},
+    )
+    assert r.orch.run() == "COMPLETED"
+    # Read the persisted journal, including the continuation when the
+    # checkpoint did not confirm completion, through the normal report path.
+    events = Journal.read(r.directory).events
+    records = [record for record in M.episodes(events) if record.role == "forward"]
+    continued = answer is not True
+    assert [record.stop_reason for record in records] == [
+        "subtask_early_check",
+        *(["horizon_exhausted"] * (1 + continued)),
+    ]
+    # Direct labels are a statistics-layer fixture only: label_operator
+    # rejects per-episode operator labels for real subtask_loop runs.
+    labels = M.LabelStore(r.directory)
+    for record in records:
+        labels.add("operator_label", record.episode_id, "success", by="op-1")
+    found = M.report(events, labels=labels, max_steps=MAX)
+    early = found["early_termination"]
+    assert early["early_stops"] == 0
+    assert early["cut_short"] == 1
+    assert early["confusion"] == {"tp": 0, "fp": 0, "fn": 1 + continued, "tn": 0}
+    strata = found["agreement"]["by_ended_by"]
+    assert {name: group["episodes"] for name, group in strata.items()} == {
+        "budget": 1 + continued,
+        "early_stop": 0,
+        "operator_stop": 0,
+        "unknown": 1,
+    }
+    total = found["agreement"]["total"]
+    assert total["episodes"] == total["operator_decided"] == 2 + continued
+    for key in ("episodes", "operator_decided", "judged", "agree", "undecided", "none"):
+        assert sum(group[key] for group in strata.values()) == total[key]
+    for operator in M.DECIDED:
+        for automatic in M.AUTOMATIC_KINDS:
+            assert (
+                sum(group["matrix"][operator][automatic] for group in strata.values())
+                == total["matrix"][operator][automatic]
+            )

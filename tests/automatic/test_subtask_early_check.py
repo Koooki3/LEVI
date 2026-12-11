@@ -440,7 +440,7 @@ def test_new_codes_are_registered():
     assert st.R_EARLY_CHECK in aeri.STOP_REASONS
     assert st.R_EARLY_CHECK in sm.FORWARD_STOPS
     assert {st.NOTE_EARLY_CHECK, st.NOTE_CONTINUED} <= set(st.NOTES)
-    assert metrics.ended_by(st.R_EARLY_CHECK) == "early_stop"
+    assert metrics.ended_by(st.R_EARLY_CHECK) == "unknown"
 
 
 def test_the_inventory_fixture_is_unchanged():

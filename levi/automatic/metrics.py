@@ -130,8 +130,9 @@ _ENDED_OF_STOP = {
     # A person ended the episode with a verdict (terminal s/f/d): like a stop,
     # it does not carry over to unattended runs.
     "operator_verdict": "operator_stop",
-    # subtask_loop: ended before its budget for the VLM's done check.
-    "subtask_early_check": "early_stop",
+    # A checkpoint requests a VLM check, not a detector-confirmed terminal
+    # outcome; the same subtask may continue in another episode.
+    "subtask_early_check": "unknown",
 }
 # The automatic verdict for the agreement, from the final judgement:
 # decided (success, failure), left undecided, or none (not judged).
