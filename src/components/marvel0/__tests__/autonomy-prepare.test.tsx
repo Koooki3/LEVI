@@ -579,7 +579,7 @@ describe("preparing a run", () => {
             field: "reset_policy",
             reason: "template",
           })
-        : undefined;
+        : { ok: true, status: 200, data: {} };
     await type(
       textFields($(f.host, "marvel0-autonomy-form")!)[0],
       "pick the pepper into the white plate",

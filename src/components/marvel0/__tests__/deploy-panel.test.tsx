@@ -187,8 +187,8 @@ describe("deploying", () => {
     expect(field(c, "VLASH overlap steps")).toBeNull();
     await choose(field(c, "Inference mode")!, "vlash");
     const overlap = field<HTMLInputElement>(c, "VLASH overlap steps");
-    expect(overlap.value).toBe("2");
-    await type(overlap, "0");
+    expect(overlap!.value).toBe("2");
+    await type(overlap!, "0");
     expect(button(c, "Deploy")!.disabled).toBe(true);
     await type(overlap, "3");
     await click(button(c, "Deploy")!);

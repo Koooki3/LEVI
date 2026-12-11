@@ -79,6 +79,7 @@ function fake(initial: Doc) {
     hold: write("hold"),
     end: write("end"),
     log: async () => errorOf(404, {}),
+    frame: async () => ({ ok: false, reason: "unavailable" }),
   };
   return { api, state };
 }
