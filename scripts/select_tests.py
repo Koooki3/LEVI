@@ -61,6 +61,19 @@ TS_WIDEN = (
 DOC_CHECK = ("tests/test_docs.py",)
 # Scan every shipped file for developer paths and the like.
 ALWAYS = ("tests/test_live_portable.py",)
+# Robot-safety and deletion paths: a change here also runs every robot-side and live test
+# (the commit tier of AGENTS.md; the selector says it so the prose need not).
+SAFETY_PATHS = (
+    "levi/automatic/",
+    "levi/domain/aeri.py",
+    "integrations/fr3_automatic/",
+    "levi/live/",
+    "levi/inference/gpu.py",
+    "levi/maintenance.py",
+    "levi/children.py",
+    "levi/agent/housekeeping.py",
+)
+SAFETY_TESTS = ("tests/automatic/", "tests/live/", "tests/test_live_")
 GENERIC_NAMES = {"page.tsx", "layout.tsx", "index.ts", "index.tsx", "route.ts", "__init__.py"}
 
 IMPORT_RE = re.compile(
@@ -514,6 +527,13 @@ def select(changed: list[str], files: list[str], graphs: tuple | None = None) ->
     # Guards that scan every shipped file run whenever shipped code or data changes.
     if any(not is_test(c) and not is_ts_test(c) for c in changed):
         selected |= {t for t in ALWAYS if t in py.text}
+    safety = sorted(c for c in changed if any(c == p or c.startswith(p) for p in SAFETY_PATHS))
+    if safety:
+        selected |= {t for t in all_py_tests if t.startswith(SAFETY_TESTS)}
+        out["other"].append(
+            f"robot-safety or deletion path changed ({', '.join(safety)}): tests/automatic, tests/live and "
+            "tests/test_live_*.py are selected; note the time they took in the commit message"
+        )
     # A deleted test file cannot be run, and nothing else breaks because it is gone.
     out["pytest"]["tests"] = sorted(t for t in selected if is_test(t) and t in py.text)
     out["bun"]["tests"] = sorted(t for t in ts_sel if is_ts_test(t))

@@ -57,6 +57,7 @@ backend/__pycache__/
 # ...except repo-level skills, which are meant to be committed and shared —
 # see .claude/skills/systematic-test-audit/SKILL.md
 !.claude/skills/
+!.claude/settings.json
 
 # LEVI: private runtime, credentials, generated artifacts
 .venv/

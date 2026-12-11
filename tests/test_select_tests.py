@@ -414,3 +414,26 @@ def test_a_source_that_runs_a_deleted_script_by_path_is_followed(tmp_path):
     )
     out = sel.select(["scripts/helper.py"], files)["pytest"]
     assert "tests/test_runner.py" in out["tests"]
+
+
+def test_a_robot_safety_or_deletion_path_selects_every_robot_side_and_live_test(tmp_path):
+    sel = load(tmp_path)
+    files = write(
+        tmp_path,
+        {
+            "levi/agent/housekeeping.py": "X = 1\n",
+            "levi/other.py": "Y = 1\n",
+            "tests/automatic/test_gate.py": "def test_x():\n    pass\n",
+            "tests/live/test_core.py": "def test_x():\n    pass\n",
+            "tests/test_live_service.py": "def test_x():\n    pass\n",
+            "tests/test_unrelated.py": "def test_x():\n    pass\n",
+        },
+    )
+    out = sel.select(["levi/agent/housekeeping.py"], files)
+    assert {"tests/automatic/test_gate.py", "tests/live/test_core.py", "tests/test_live_service.py"} <= set(
+        out["pytest"]["tests"]
+    )
+    assert "tests/test_unrelated.py" not in out["pytest"]["tests"]
+    assert any("robot-safety or deletion path" in o for o in out["other"])
+    plain = sel.select(["levi/other.py"], files)
+    assert "tests/automatic/test_gate.py" not in plain["pytest"]["tests"]
