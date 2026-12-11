@@ -165,6 +165,19 @@ def test_file_type_size_and_identity_are_checked(store, document):
         store.get(document["review_id"])
 
 
+def test_names_that_are_not_review_ids_do_not_use_up_the_entry_limit(
+    store, document, monkeypatch
+):
+    publish(store, document)
+    reviews = store.harness_root / "reviews"
+    for number in range(5):
+        (reviews / f"not a review {number}").mkdir()
+    monkeypatch.setattr(review, "MAX_REVIEWS", 1)
+    assert [item["review_id"] for item in store.catalog()["reviews"]] == [
+        document["review_id"]
+    ]
+
+
 def test_catalog_has_entry_and_byte_limits(store, document, monkeypatch):
     publish(store, document)
     monkeypatch.setattr(review, "MAX_CATALOG_BYTES", 1)

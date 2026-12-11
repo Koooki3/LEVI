@@ -306,6 +306,10 @@ Prefix: `/api/levi/marvel0/reset-harness`.
 | GET    | `/runs/{run_id}`      | Latest evidence, including terminal results           |
 | POST   | `/runs/{run_id}/stop` | `{request_id}` → current run and durable stop request |
 
+The GET routes (including `/reviews`) are an intentional read surface: like the
+existing run status, they carry no identity guard, change nothing and expose only
+fixed-directory, size-bounded, validated summaries.
+
 Writes use the existing Web UI identity guard; they accept neither Bearer
 agent credentials nor physical parameters. Seeds are integers in
 `[0, 2^32)`. Request IDs bind the scenario and seed: a conflicting reuse

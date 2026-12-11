@@ -98,3 +98,47 @@ def test_worker_failure_retains_failed_receipt_and_measurements(tmp_path, monkey
     }
     assert (output / "sequence.json").is_file()
     assert not (output / "review.json").exists()
+
+
+def test_a_file_that_appeared_meanwhile_is_not_replaced(tmp_path):
+    target = tmp_path / "out.json"
+    original_open = Path.open
+
+    def racing_open(self, *args, **kwargs):
+        stream = original_open(self, *args, **kwargs)
+        if self.name == "out.json.partial":
+            target.write_text("someone else")  # a concurrent writer wins the name
+        return stream
+
+    Path.open = racing_open
+    try:
+        with pytest.raises(FileExistsError):
+            cli._json(target, {"a": 1})
+    finally:
+        Path.open = original_open
+    assert target.read_text() == "someone else"
+    assert not (tmp_path / "out.json.partial").exists()
+
+
+@pytest.mark.parametrize("which", ["--samples", "--predictions"])
+def test_input_files_inside_the_output_are_rejected(tmp_path, monkeypatch, which):
+    source = tmp_path / "recording"
+    source.mkdir()
+    output = tmp_path / "new_report"
+    output.mkdir()
+    manifest = tmp_path / "samples.json"
+    manifest.write_text(json.dumps({"samples": [{"source": str(source)}]}))
+    inside = output / "inputs.json"
+    inside.write_text(json.dumps({"samples": [{"source": str(source)}]}))
+    args = ["--samples", str(manifest), "--output", str(output)]
+    if which == "--samples":
+        args[1] = str(inside)
+    else:
+        args += ["--predictions", str(inside)]
+    monkeypatch.setattr(
+        cli,
+        "build_recorded_sequence",
+        lambda *a, **k: pytest.fail("must reject before source decoding"),
+    )
+    with pytest.raises(ValueError, match="outside the output"):
+        cli.main(args)

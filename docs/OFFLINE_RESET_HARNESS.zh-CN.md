@@ -218,6 +218,8 @@ Autonomy 离线卡片展开后才读取已保存报告，显示录制帧数、�
 
 新增只读 `GET /reviews` 和 `GET /reviews/{review_id}`：返回有界摘要与损坏条目问题；固定目录为
 `$LEVI_WORKSPACE/offline-reset-harness/reviews/<review_id>/review.json`，不接受任意路径。
+所有 GET 路由（含 `/reviews`）是有意开放的只读面：与已有的运行状态一样不设身份守卫、不改任何数据，
+只返回固定目录内、有大小上限且经校验的摘要。
 
 前缀为 `/api/levi/marvel0/reset-harness`。
 

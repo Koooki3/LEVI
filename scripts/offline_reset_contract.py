@@ -28,7 +28,11 @@ def _json(path, value):
         json.dump(value, stream, ensure_ascii=False, allow_nan=False, indent=2)
         stream.flush()
         os.fsync(stream.fileno())
-    temporary.rename(path)
+    try:
+        # A hard link fails if ``path`` appeared meanwhile; rename would replace it.
+        os.link(temporary, path)
+    finally:
+        temporary.unlink()
 
 
 def _no_links(path):
@@ -219,6 +223,12 @@ def main(argv=None):
     destinations = [output]
     if args.publish_workspace is not None:
         destinations.append(_no_links(args.publish_workspace))
+    for given in (args.samples, args.predictions):
+        if given is not None and any(
+            Path(given).resolve().is_relative_to(destination.resolve())
+            for destination in destinations
+        ):
+            raise ValueError("input files must lie outside the output directories")
     for sample in sources:
         source = Path(sample["source"]).resolve()
         if any(

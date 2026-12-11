@@ -238,6 +238,10 @@ class ReviewStore:
             with os.scandir(root) as entries:
                 names = []
                 for entry in entries:
+                    # Names that are not review IDs are ignored below, so they
+                    # must not use up the limit either.
+                    if REVIEW_ID.fullmatch(entry.name) is None:
+                        continue
                     if len(names) >= MAX_REVIEWS:
                         raise HarnessError(422, "review_store_limit")
                     names.append(entry.name)
