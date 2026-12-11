@@ -34,6 +34,38 @@ def _physical(path):
     return path
 
 
+PROTECTED_SOURCE = ("data_robot", "gold")
+
+
+def _protected(path):
+    """Source-data and gold trees are never deletion candidates by default."""
+    return any(
+        part in PROTECTED_SOURCE or part.startswith("online_rollout_data")
+        for part in Path(path).parts
+    )
+
+
+def _confine_scope(workspace, source, candidates, derived):
+    """Every listed deletion path lies in its source folder; derived ones in the workspace."""
+    for path in candidates:
+        if Path(path).parent != source or Path(path).is_symlink():
+            raise data_management.ManagementError(
+                409, "A source candidate lies outside its session source folder"
+            )
+    for key in ("exclusive", "member_updates"):
+        for row in derived[key]:
+            path = Path(row["path"])
+            if (
+                not path.is_absolute()
+                or ".." in path.parts
+                or not path.is_relative_to(workspace)
+                or "gold" in path.relative_to(workspace).parts
+            ):
+                raise data_management.ManagementError(
+                    409, "A derived deletion path lies outside the live workspace"
+                )
+
+
 def _manifest(directory, snapshot):
     rows, pending = [], [directory]
     while pending:
@@ -287,6 +319,7 @@ def plan(config, identity):
                 "pending": ["derived_membership_unverified"],
                 "reason": str(exc.detail),
             }
+        _confine_scope(workspace, source, candidates, derived)
         snapshot.assert_unchanged()
         manifest = before
         shared = [
@@ -348,6 +381,7 @@ def plan(config, identity):
                 "exclusive_derived_membership_not_implemented",
                 "staging_and_recovery_not_implemented",
                 "rescan_tombstones_not_implemented",
+                *(["source_data_root_protected"] if _protected(source) else []),
                 *derived["pending"],
             ],
             "plan_fingerprint": data_management.fingerprint(

@@ -124,6 +124,10 @@ def _session(config, identity):
         raise data_management.ManagementError(
             409, "A new evaluation session replaced this one"
         )
+    if identity.get("run_id") is not None and identity["run_id"] != session.run_id:
+        raise data_management.ManagementError(
+            409, "A new evaluation run replaced this one"
+        )
     # Old clients have no session_id. If the caller supplied its update time,
     # it must still identify the same record; the confirmation handles callers
     # with an older public Session shape that lacks updated_at.
@@ -217,7 +221,11 @@ def _session_snapshot(config, identity):
 
 
 def session_plan(config, identity: dict) -> dict:
-    """Preview a record-only deletion, refusing a live or uncertain client."""
+    """Preview record removal or an explicitly requested source ownership scope."""
+    if identity.get("delete_data") is True:
+        from .session_deletion import plan
+
+        return plan(config, identity)
     workspace = _workspace(config)
     session, _ = _session(config, identity)
     names = _session_names(config, session)
@@ -237,7 +245,17 @@ def _confirm(actual, supplied):
 
 
 def delete_session(config, identity: dict, confirmation: str) -> dict:
-    """Atomically add a local tombstone without writing a robot-side file."""
+    """Atomically add a local tombstone; unproven source deletion stays blocked."""
+    if identity.get("delete_data") is True:
+        current = session_plan(config, identity)
+        _confirm(current["plan_fingerprint"], confirmation)
+        # The planning and staging phases do not yet prove all writers, shared
+        # member publication or rediscovery protection. No tombstone or move
+        # is allowed through this branch until that complete contract exists.
+        raise data_management.ManagementError(
+            409,
+            "Source data deletion is unavailable: writer and derived membership proof is incomplete",
+        )
     workspace = _workspace(config)
     session, _ = _session(config, identity)
     names = _session_names(config, session)

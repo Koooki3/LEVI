@@ -45,7 +45,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import (
     analysis,
@@ -636,6 +636,23 @@ class SessionIdentity(BaseModel):
     group: str = Field(min_length=1, max_length=200)
     task_folder: str = Field(min_length=1, max_length=200)
     session_id: str = Field(default="", max_length=160)
+    run_id: str | None = Field(default=None, min_length=1, max_length=160, strict=True)
+    delete_data: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def data_scope(cls, value):
+        if isinstance(value, dict) and value.get("delete_data") is True:
+            allowed = set(cls.model_fields)
+            if (
+                set(value) - allowed
+                or "session_id" not in value
+                or not value.get("run_id")
+            ):
+                raise ValueError(
+                    "Source deletion requires a complete explicit session identity and known fields"
+                )
+        return value
 
 
 class SessionDeletion(SessionIdentity):
