@@ -25,6 +25,15 @@ Profiles come from two places:
 A declared ``open_level`` is what reads an episode that starts closed the
 right way up: ``open_levels(profile)`` gives it in the form
 ``agent.signals.summarize(open_levels=...)`` takes.
+
+A rotation's numbers mean nothing physical until it is known how they store
+it: a rotation channel may declare its ``rotation_representation``
+(``ROTATION_REPRESENTATIONS``; its ``axis`` is then the axis its angle turns
+about, or the component it is, ``w`` included for a quaternion). Nothing
+about it is inferred from names such as rx/ry/rz, so an inferred rotation's
+representation is None (unknown) and the change-point features read it only
+as a proxy (``change_points.features``). ``rotations(profile)`` gives each
+actor's rotation with its representation.
 """
 
 import json
@@ -51,6 +60,30 @@ ACTOR = re.compile(
     r"(?:^|[_.\s-])(left|right|(?:arm|robot)[_-]?\d+)(?=[_.\s-]|$)", re.IGNORECASE
 )
 DEFAULT_ACTOR = "arm_0"
+# How a rotation's channels store it (``ChannelSpec.rotation_representation``):
+# - ``euler_xyz_extrinsic``: angles (a, b, c) about the fixed x, y, z axes,
+#   applied in that order: R = Rz(c) Ry(b) Rx(a);
+# - ``euler_zyx_intrinsic``: about z, then the new y, then the new x, the
+#   angle of each channel being the one about its ``axis``: the same
+#   R = Rz(c) Ry(b) Rx(a) (roll-pitch-yaw), named either way by datasets;
+# - ``rotvec``: the rotation vector (axis times angle), components x, y, z;
+# - ``quaternion_xyzw`` / ``quaternion_wxyz``: a quaternion stored in that
+#   order (the channels' indices must follow it), unit after normalising.
+ROTATION_REPRESENTATIONS = (
+    "euler_xyz_extrinsic",
+    "euler_zyx_intrinsic",
+    "rotvec",
+    "quaternion_xyzw",
+    "quaternion_wxyz",
+)
+RotationRepresentation = Literal[
+    "euler_xyz_extrinsic",
+    "euler_zyx_intrinsic",
+    "rotvec",
+    "quaternion_xyzw",
+    "quaternion_wxyz",
+]
+_QUATERNION_ORDER = {"quaternion_xyzw": "xyzw", "quaternion_wxyz": "wxyz"}
 _ROTATION_AXIS = {
     "rx": "x",
     "ry": "y",
@@ -58,6 +91,19 @@ _ROTATION_AXIS = {
     "roll": "x",
     "pitch": "y",
     "yaw": "z",
+}
+# How a registered action contract (``levi.counterfactual.schema``, by its
+# ``ref``) stores its rotation. Kept here, not on the contract, because the
+# contract's ``describe()`` is part of approved AERI plans and jobs.
+# fr3-robotiq@1: rx, ry, rz are roll, pitch, yaw of the end-effector
+# quaternion, R = Rz(rz) Ry(ry) Rx(rx): raw2lerobot.py quaternion_to_euler,
+# levi/conversion/raw.py euler() and openpi's fr3_env.py
+# Rotation.as_euler("xyz") (scipy's lower-case "xyz" is extrinsic) all compute
+# it. Roll stored on [0, 2*pi), unwrapped along time, or shifted by the
+# training rebase (Rx(pi) on the right) leaves every relative rotation's
+# angle unchanged.
+CONTRACT_ROTATIONS: dict[str, RotationRepresentation] = {
+    "fr3-robotiq@1": "euler_xyz_extrinsic",
 }
 
 
@@ -72,8 +118,10 @@ class ChannelSpec(Contract):
     kind: Literal["measured", "commanded"] | None = None
     units: str | None = Field(default=None, max_length=40)
     frame: str | None = Field(default=None, max_length=80)
-    # Positions and rotations: which axis.
-    axis: Literal["x", "y", "z"] | None = None
+    # Positions and rotations: which axis (``w``: a quaternion's scalar part).
+    axis: Literal["x", "y", "z", "w"] | None = None
+    # Rotations: how the channels store the rotation; None = not known.
+    rotation_representation: RotationRepresentation | None = None
     # Grippers: which end of the range is open; None = not known.
     open_level: Literal["high", "low"] | None = None
     # The channel's valid range, when declared (used as the gripper's range).
@@ -87,6 +135,10 @@ class ChannelSpec(Contract):
             raise ValueError("open_level is only for a gripper channel")
         if self.role in {"position", "rotation"} and self.axis is None:
             raise ValueError(f"A {self.role} channel needs an axis")
+        if self.rotation_representation is not None and self.role != "rotation":
+            raise ValueError("rotation_representation is only for a rotation channel")
+        if self.axis == "w" and self.rotation_representation not in _QUATERNION_ORDER:
+            raise ValueError("Axis w is only for a declared quaternion rotation")
         if self.valid_range is not None:
             lo, hi = self.valid_range
             if not (np.isfinite([lo, hi]).all() and hi > lo):
@@ -294,8 +346,11 @@ def resolve(info, declared=None):
 def from_action_contract(contract, feature="action"):
     """A declaration from a registered action contract
     (``levi.counterfactual.schema``): its dimension order, units, frame and
-    which gripper value is open. ``feature`` is the vector column laid out
-    that way (the action, and on FR3 conversions the state as well)."""
+    which gripper value is open, and the rotation representation
+    ``CONTRACT_ROTATIONS`` records for it (else unknown). ``feature`` is the
+    vector column laid out that way (the action, and on FR3 conversions the
+    state as well)."""
+    representation = CONTRACT_ROTATIONS.get(contract.ref)
     values = tuple(float(v) for v in contract.gripper_values)
     open_value = float(contract.gripper_open_value)
     if open_value == max(values):
@@ -339,6 +394,7 @@ def from_action_contract(contract, feature="action"):
                     axis=_ROTATION_AXIS[name.lower()],
                     units=contract.rotation_unit,
                     frame=contract.frame,
+                    rotation_representation=representation,
                 )
             )
     return SignalProfile(origin="declared", channels=channels)
@@ -374,6 +430,45 @@ def open_levels(profile):
 
 def grippers(profile):
     return [c for c in profile.channels if c.role == "gripper"]
+
+
+def rotations(profile):
+    """``{actor: (feature, dims, representation)}``: per actor, the first
+    column (in profile order) holding a whole rotation. ``representation``
+    is the one its channels declare (``ROTATION_REPRESENTATIONS``), with
+    ``dims`` in the order it reads them (x, y, z; a quaternion in its stored
+    order), or None when one of them declares none (unknown; ``dims`` then
+    x, y, z). Raises ``ValueError`` when the channels of one rotation
+    declare different representations, or a quaternion's indices do not
+    follow the order its name states."""
+    found = {}
+    for actor in dict.fromkeys(c.actor_id for c in profile.channels):
+        by_feature = {}
+        for c in profile.channels:
+            if c.role == "rotation" and c.actor_id == actor:
+                by_feature.setdefault(c.feature, {}).setdefault(c.axis, c)
+        for feature, axes in by_feature.items():
+            declared = {c.rotation_representation for c in axes.values()}
+            known = declared - {None}
+            if len(known) > 1:
+                raise ValueError(
+                    f"The rotation channels of {actor!r} in {feature!r} declare "
+                    f"different representations: {sorted(known)}"
+                )
+            representation = None if None in declared else next(iter(known), None)
+            order = _QUATERNION_ORDER.get(representation, "xyz")
+            if not set(order) <= set(axes):
+                continue
+            dims = [axes[a].index for a in order]
+            if representation in _QUATERNION_ORDER and dims != sorted(dims):
+                raise ValueError(
+                    f"The {representation} rotation of {actor!r} in {feature!r} "
+                    f"stores its components at {dict(zip(order, dims))}, not in "
+                    f"the order {order}"
+                )
+            found[actor] = (feature, dims, representation)
+            break
+    return found
 
 
 def positions(profile, role="position"):

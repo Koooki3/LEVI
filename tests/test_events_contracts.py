@@ -259,6 +259,65 @@ def test_action_contract_declaration_for_fr3():
     assert open_levels(merged) == {"observation.state.gripper": "high"}
 
 
+def test_fr3_contract_declares_its_rotation_as_extrinsic_xyz():
+    p = from_action_contract(FR3_ROBOTIQ)
+    turns = [c for c in p.channels if c.role == "rotation"]
+    assert [(c.dimension, c.axis) for c in turns] == [
+        ("rx", "x"),
+        ("ry", "y"),
+        ("rz", "z"),
+    ]
+    assert {c.rotation_representation for c in turns} == {"euler_xyz_extrinsic"}
+    assert signal_profiles.rotations(p)["arm_0"][2] == "euler_xyz_extrinsic"
+
+
+def _matrix(q):
+    x, y, z, w = q
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
+
+
+def _extrinsic_xyz(a, b, c):
+    ca, sa, cb, sb, cc, sc = (f(v) for v in (a, b, c) for f in (np.cos, np.sin))
+    rx = np.array([[1, 0, 0], [0, ca, -sa], [0, sa, ca]])
+    ry = np.array([[cb, 0, sb], [0, 1, 0], [-sb, 0, cb]])
+    rz = np.array([[cc, -sc, 0], [sc, cc, 0], [0, 0, 1]])
+    return rz @ ry @ rx
+
+
+def test_fr3_conversion_writes_the_rotation_the_contract_declares():
+    """LEVI's FR3 conversion turns the capture's quaternion into rx, ry, rz
+    that rebuild it as R = Rz Ry Rx (extrinsic x, y, z), also after unwrapping
+    along time and the training rebase of roll by pi; the intrinsic reading of
+    the same numbers is a different attitude."""
+    from levi.conversion.raw import euler
+
+    rng = np.random.default_rng(7)
+    q = rng.normal(size=(500, 4))
+    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    angles = euler(q)
+    worst = max(
+        np.abs(_extrinsic_xyz(*a) - _matrix(row)).max() for a, row in zip(angles, q)
+    )
+    assert worst < 1e-9
+    # Intrinsic x, y, z (R = Rx Ry Rz) of the same numbers: another attitude.
+    # Its transpose is the extrinsic matrix of the negated angles in reverse.
+    intrinsic = max(
+        np.abs(_extrinsic_xyz(-a, -b, -c).T - _matrix(row)).max()
+        for (a, b, c), row in zip(angles, q)
+    )
+    assert intrinsic > 0.5
+    # A turn's angle survives the rebase (roll + pi = right-multiplying Rx(pi)).
+    r0, r1 = (_extrinsic_xyz(*angles[i]) for i in (0, 1))
+    s0, s1 = (_extrinsic_xyz(angles[i][0] + np.pi, *angles[i][1:]) for i in (0, 1))
+    assert np.isclose(np.trace(r0.T @ r1), np.trace(s0.T @ s1))
+
+
 def test_ignore_removes_and_new_channel_adds():
     names = ["x", "y", "z", "gripper_force", "width"]
     declared = {

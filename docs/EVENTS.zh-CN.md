@@ -13,7 +13,7 @@
 | `causal`、`causal_eval` | 基于 `stream` 的逐步、带类型的“看/不看”判定（快捷判定），以及按人工参照边界和 `candidates` 给它打分的离线回放。 |
 | `signal_profiles` | 每个记录通道的含义：角色、执行器、单位、坐标系、夹爪哪一端是张开。 |
 | `facts` | 把一个片段的信号事实按通道和执行器整理成 `SignalObservation`。 |
-| `change_points` | 对每个执行器的速度、夹爪电平、角速度做带惩罚的变点检测，输出 `EventCandidate`。 |
+| `change_points` | 对每个执行器的速度、夹爪电平、转动（只有声明了旋转表示才是物理角速度）做带惩罚的变点检测，输出 `EventCandidate`。 |
 | `calibrate` | 在开发集金标准上选定变点惩罚系数的脚本。 |
 | `third_party.json`、`third_party` | 本包所用外部来源的结构化登记，以及它必须遵守的规则。 |
 | `boundary_metrics` | 多个容差下的边界召回率、每分钟误报候选数、边界 MAE/P90、多个 IoU 阈值下的时间片段 F1。 |
@@ -31,9 +31,9 @@
 
 ## 信号语义声明（signal profile）
 
-一份声明（`levi.signal_profile.v1`）列出若干通道，每个通道有 `role`（`gripper`、`position`、`rotation`，声明里还可以写 `ignore`）、`feature` 和 `index`（以及维度名 `dimension`）、`actor_id`、`kind`（`action` 为 `commanded`，其余为 `measured`）、`units`、`frame`、`axis`、夹爪的 `open_level`（`high` 或 `low`）和可选的 `valid_range`。
+一份声明（`levi.signal_profile.v1`）列出若干通道，每个通道有 `role`（`gripper`、`position`、`rotation`，声明里还可以写 `ignore`）、`feature` 和 `index`（以及维度名 `dimension`）、`actor_id`、`kind`（`action` 为 `commanded`，其余为 `measured`）、`units`、`frame`、`axis`、夹爪的 `open_level`（`high` 或 `low`）、可选的 `valid_range`，以及姿态通道可选的 `rotation_representation`：`euler_xyz_extrinsic`（绕固定的 x、y、z 轴依次转，R = Rz(c) Ry(b) Rx(a)）、`euler_zyx_intrinsic`（绕 z、新的 y、新的 x 依次转；每个通道的角度对应它的 `axis` 时，得到的是同一个矩阵）、`rotvec`（旋转轴乘转角）、`quaternion_xyzw` 或 `quaternion_wxyz`（按该顺序存放；各通道的 index 必须符合这个顺序，`axis: "w"` 表示标量部分，只允许用于四元数）。不声明即为未知。已登记的动作合同的姿态表示记在 `signal_profiles.CONTRACT_ROTATIONS`，由 `from_action_contract` 声明：FR3 合同 `fr3-robotiq@1` 是 `euler_xyz_extrinsic`（rx、ry、rz 由末端四元数经 LEVI 的 FR3 转换、采集脚本的转换器和 openpi 的 `as_euler("xyz")` 得出，scipy 的小写 xyz 是外旋；有测试）。`signal_profiles.rotations(profile)` 给出每个执行器的姿态及其表示；同一姿态的通道声明了不同表示，或四元数的 index 与名称所说的顺序矛盾时，会拒绝。
 
-- `infer(info)` 按信号行一直用的规则读 `meta/info.json`：名字匹配 `grip|finger|claw|jaw` 的浮点向量维度是夹爪；名为 `x`/`y`/`z` 的是位置（每列每个轴取第一个）；`rx`/`ry`/`rz` 或 `roll`/`pitch`/`yaw` 是姿态。名字里带 `left`、`right`、`arm_N`、`robot_N` 的维度归该执行器，其余归 `arm_0`。**名字说明不了夹爪哪一端是张开**，所以推断出的 `open_level` 总是空的，读取器退回“片段开头的电平就是张开”的规则；片段开头夹爪已闭合时，这条规则会把整段读反。
+- `infer(info)` 按信号行一直用的规则读 `meta/info.json`：名字匹配 `grip|finger|claw|jaw` 的浮点向量维度是夹爪；名为 `x`/`y`/`z` 的是位置（每列每个轴取第一个）；`rx`/`ry`/`rz` 或 `roll`/`pitch`/`yaw` 是姿态，但不带表示：名字只说明轴，说明不了这些数是哪种顺序的欧拉角还是旋转向量，所以从不猜。名字里带 `left`、`right`、`arm_N`、`robot_N` 的维度归该执行器，其余归 `arm_0`。**名字说明不了夹爪哪一端是张开**，所以推断出的 `open_level` 总是空的，读取器退回“片段开头的电平就是张开”的规则；片段开头夹爪已闭合时，这条规则会把整段读反。
 - 声明可以纠正这一点，而且**声明总是优先**。`resolve(info, declared)` 把声明叠加到推断结果上：声明的通道替换同一 (feature, index) 上推断出的通道，或者新增一个通道；`role: "ignore"` 删除名字误导出的通道。同一 feature 里另一个序号上、含义相同的推断通道（位置和姿态看执行器和轴，夹爪看执行器和 measured/commanded）会被删掉，记入声明结果的 `overridden`，并发出 `SignalProfileWarning`（是告警而不是报错：替换推断本来就是声明的用途）。声明的通道排在最前，按角色只取一个通道的读取器取到的是声明的那个。声明里写了数据集没有的列、超出范围的序号、对不上的维度名，或者把同一执行器的同一个轴写了两次，一律拒绝；维度名个数与 shape 不符的列也拒绝。
 - `from_action_contract(contract, feature)` 把已登记的动作契约（`levi.counterfactual`，见 [COUNTERFACTUAL.zh-CN.md](COUNTERFACTUAL.zh-CN.md)）转成声明：维度顺序、单位、坐标系，以及夹爪哪个值是张开（`fr3-robotiq`：1.0 为张开，即 `high`）。
 - 数据集可以在 `meta/levi_signal_profile.json` 里自带声明，`for_dataset(root)` 会读取它。LEVI 从不写这个文件。
@@ -53,7 +53,7 @@
 
 ## 变点
 
-`change_points.candidates(table, info, profile)` 为每个执行器返回 `change_point` 类型的 `EventCandidate`。对每个执行器，它按信号语义声明拼出一个多维序列：位置的速度（按记录的时间戳算，丢帧不会变成跳变）、夹爪电平（有实测通道就不用指令通道）、姿态的角速度（先展开；声明单位为 `deg` 时按角度换算）。每个特征按稳健尺度缩放（取 1–99% 分位范围的四分之一与一阶差分估计的噪声中较大者；没有起伏的特征不用；缺失值由相邻值补齐），然后用分段常数均值和平方误差代价求精确的带惩罚分段（带剪枝的最优划分，即 PELT 一类方法；Truong、Oudre、Vayatis 2020，arXiv:1801.00718 描述了它并在 `ruptures` 中实现，BSD-2-Clause）。LEVI 不依赖 `ruptures`。有最短段长度时，剪枝推迟这段长度再执行（在第 t 行没通过剪枝检验的起点，对 t + min_size 之前的终点仍可能是最优起点），所以结果是精确最优解；测试在 1000 多个随机序列（噪声、阶跃、随机游走；最短段长度 1 到 8）上与不剪枝的最优划分对照。超过 `MAX_ROWS` 的序列在块上搜索，每块保存其中各行的充分统计量（行数 `W`、和 `S`、平方范数之和 `Q`）；连续若干块的代价为 `sum(Q) - |sum(S)|^2 / sum(W)`，正好是这些行自身的平方误差，惩罚也按行数计，所以结果是“变点只能落在块起点、最短长度向上取整到整块”时不分块问题的精确最优解（有测试：随机序列，块长不等、多维、含恒定区间，与在块起点上不剪枝的最优划分对照）。
+`change_points.candidates(table, info, profile)` 为每个执行器返回 `change_point` 类型的 `EventCandidate`。对每个执行器，它按信号语义声明拼出一个多维序列：位置的速度（按记录的时间戳算，丢帧不会变成跳变）、夹爪电平（有实测通道就不用指令通道）、转动有多快：声明了 `rotation_representation` 时是物理的 `angular_speed`，即相邻两行之间相对旋转 `R_{t-1}^T R_t` 的转角（用 numpy 计算，同时用迹和反对称部分，小转角也不丢精度）除以该步按记录时间戳算出的时长；没有声明时是一个代理特征，名为 `rotation_channel_change`，即展开后的各通道当作向量求速度，没有物理意义（同一姿态写成 (0, pi/2, 0) 和 (0.4, pi/2, 0.4) 时分量相差 0.566，实际转角约为 0；有测试）。声明单位为 `deg` 时按角度换算（四元数除外）。`change_points.VERSION` v3（2026-10-15）之前，不论通道含义如何，这个代理特征都叫 `angular_speed`。每个特征按稳健尺度缩放（取 1–99% 分位范围的四分之一与一阶差分估计的噪声中较大者；没有起伏的特征不用；缺失值由相邻值补齐），然后用分段常数均值和平方误差代价求精确的带惩罚分段（带剪枝的最优划分，即 PELT 一类方法；Truong、Oudre、Vayatis 2020，arXiv:1801.00718 描述了它并在 `ruptures` 中实现，BSD-2-Clause）。LEVI 不依赖 `ruptures`。有最短段长度时，剪枝推迟这段长度再执行（在第 t 行没通过剪枝检验的起点，对 t + min_size 之前的终点仍可能是最优起点），所以结果是精确最优解；测试在 1000 多个随机序列（噪声、阶跃、随机游走；最短段长度 1 到 8）上与不剪枝的最优划分对照。超过 `MAX_ROWS` 的序列在块上搜索，每块保存其中各行的充分统计量（行数 `W`、和 `S`、平方范数之和 `Q`）；连续若干块的代价为 `sum(Q) - |sum(S)|^2 / sum(W)`，正好是这些行自身的平方误差，惩罚也按行数计，所以结果是“变点只能落在块起点、最短长度向上取整到整块”时不分块问题的精确最优解（有测试：随机序列，块长不等、多维、含恒定区间，与在块起点上不剪枝的最优划分对照）。
 
 变点只说明信号的水平变了，不说明发生了什么：它是取证的候选，本身绝不是子任务边界。`salience` 取 `gain / (gain + beta)`（该变点相对惩罚节省的代价），只表示先后，不是概率。
 
@@ -111,7 +111,7 @@ python -m levi.events.calibrate --root <工作区> \
 | `planner` | `greedy` | 唯一的规划方式：按优先级取整个窗口，放不下的窗口跳过。 |
 | `active_evidence` | `false` | 模型自行要求更多证据：不提供，`true` 会被拒绝。 |
 
-改动其中任何一项，或者开启、关闭这个配置块，都会改变计划摘要，计划必须重新批准。候选算法也在批准范围内：开启的计划存一份 `event_algorithm`——规划器版本（`levi.events.sampling.PLANNER_VERSION`）和各读取器的常数（来源优先级、合并距离、变点惩罚、最短长度和上限、夹爪滞回、静止判定、高度转折），以及它们规范化 JSON 的 SHA-256（`levi.events.candidates.algorithm`）。它计入计划摘要；启动或续跑时，如果计划里的算法与当前代码不一致，运行会拒绝（“The event candidate algorithm changed”）。凡是常数体现不出的改动（候选怎么找、怎么合并、怎么排序，窗口怎么选），都要提高 `PLANNER_VERSION`（2026-10-15 起为 v2：重叠的候选窗口合成一个共用窗口）；合并规则的改动提高 `levi.events.candidates.MERGE_VERSION`，它也在常数之列（2026-10-15 起为 v2：只合并同一事实的重复检测）；变点搜索或其代价的改动提高 `levi.events.change_points.VERSION`，它也在常数之列（2026-10-15 分块修正后为 v2，此前批准的开启计划须重新批准）。关闭的计划没有这份记录。模型缓存的指纹包含计划的上下文，所以一次运行不会复用在其他设置下得到的回答。计划估计的请求数不变，另外加上 `estimate.event_intelligence`（`extra_requests: 0`、一个窗口增加的帧数、每个片段最多增加的帧数、帧上限），并在估计依据里加一句（精修请求的图像变多，token 也会增加，仍以 `max_tokens` 为上限）；`plan.event_intelligence` 把设置再列一遍。审批面板只读显示这些设置（模式、来源、窗口数、合并距离、惩罚系数、规划方式、模型自行要求证据固定关闭、每个片段最多增加的帧数与帧上限、不加请求）；没有这个配置块的计划，界面与以前相同。
+改动其中任何一项，或者开启、关闭这个配置块，都会改变计划摘要，计划必须重新批准。候选算法也在批准范围内：开启的计划存一份 `event_algorithm`——规划器版本（`levi.events.sampling.PLANNER_VERSION`）和各读取器的常数（来源优先级、合并距离、变点惩罚、最短长度和上限、夹爪滞回、静止判定、高度转折），以及它们规范化 JSON 的 SHA-256（`levi.events.candidates.algorithm`）。它计入计划摘要；启动或续跑时，如果计划里的算法与当前代码不一致，运行会拒绝（“The event candidate algorithm changed”）。凡是常数体现不出的改动（候选怎么找、怎么合并、怎么排序，窗口怎么选），都要提高 `PLANNER_VERSION`（2026-10-15 起为 v2：重叠的候选窗口合成一个共用窗口）；合并规则的改动提高 `levi.events.candidates.MERGE_VERSION`，它也在常数之列（2026-10-15 起为 v2：只合并同一事实的重复检测）；变点搜索或其代价的改动提高 `levi.events.change_points.VERSION`，它也在常数之列（2026-10-15 分块修正后为 v2，同日加入旋转表示合同后为 v3，此前批准的开启计划须重新批准）。关闭的计划没有这份记录。模型缓存的指纹包含计划的上下文，所以一次运行不会复用在其他设置下得到的回答。计划估计的请求数不变，另外加上 `estimate.event_intelligence`（`extra_requests: 0`、一个窗口增加的帧数、每个片段最多增加的帧数、帧上限），并在估计依据里加一句（精修请求的图像变多，token 也会增加，仍以 `max_tokens` 为上限）；`plan.event_intelligence` 把设置再列一遍。审批面板只读显示这些设置（模式、来源、窗口数、合并距离、惩罚系数、规划方式、模型自行要求证据固定关闭、每个片段最多增加的帧数与帧上限、不加请求）；没有这个配置块的计划，界面与以前相同。
 
 **LEVI 自己执行的运行。** 粗看请求之后，LEVI 从运行快照读取该片段的候选（每个片段读一次，运行事件 `event_candidates` 记下数量），再规划精修要读的帧（`levi.events.sampling`），预算是计划的帧上限减去粗看已用的帧，同时受模型的图像上限约束：
 

@@ -1,8 +1,14 @@
 """Where the statistics of an arm's signals change: penalised change points.
 
 A training-free detector over a multi-dimensional series of one actor --
-the speed of its position, its gripper level, the speed of its rotation --
-each scaled to a comparable spread. It answers "did the signal's level
+the speed of its position, its gripper level, how fast it turns -- each
+scaled to a comparable spread. How fast it turns is a physical
+``angular_speed`` (the angle of the relative rotation between rows over the
+step's time) only when the signal profile declares how the rotation is
+stored (``signal_profiles.ROTATION_REPRESENTATIONS``); otherwise it is the
+speed of the unwrapped rotation channels as a vector, named
+``rotation_channel_change``: a proxy that reads one attitude written two
+ways (Euler angles near gimbal lock) as a turn. It answers "did the signal's level
 change here", not "what happened": a change point is a candidate for
 evidence, never a subtask boundary by itself.
 
@@ -57,10 +63,13 @@ MAX_ROWS = 3000
 RAISE, MAX_RAISES = 1.5, 30
 # How change points are found, as an on plan freezes it
 # (``candidates.algorithm``). Raise it with any change to the search, its
-# cost or its blocks that the constants above do not show. v2 (2026-10-15):
-# blocks keep their sufficient statistics and the penalty counts rows (v1
-# scaled block means by the root of their length and counted blocks).
-VERSION = "levi.events.change_points.v2"
+# cost, its blocks or its features that the constants above do not show. v2
+# (2026-10-15): blocks keep their sufficient statistics and the penalty
+# counts rows (v1 scaled block means by the root of their length and counted
+# blocks). v3 (2026-10-15): a rotation is a physical angular speed only with
+# a declared representation, else the ``rotation_channel_change`` proxy (v2
+# called the proxy ``angular_speed`` whatever the channels meant).
+VERSION = "levi.events.change_points.v3"
 
 
 @dataclass
@@ -347,14 +356,120 @@ def _row_speed(times, values, fps):
     return np.concatenate([v[:1], v]) if len(v) else np.zeros(len(values))
 
 
+def _axis(angle, k):
+    """Rotations by ``angle`` (n,) about axis ``k`` (0, 1, 2): (n, 3, 3)."""
+    c, s = np.cos(angle), np.sin(angle)
+    m = np.zeros((len(angle), 3, 3))
+    i, j = [(1, 2), (2, 0), (0, 1)][k]
+    m[:, k, k] = 1
+    m[:, i, i] = c
+    m[:, j, j] = c
+    m[:, i, j] = -s
+    m[:, j, i] = s
+    return m
+
+
+def rotation_matrices(values, representation):
+    """Rotation matrices (n, 3, 3) of ``values`` (n rows, in radians where
+    angles) stored as ``representation`` (``ROTATION_REPRESENTATIONS``;
+    columns x, y, z, or a quaternion in its stored order). A row that is not
+    finite, or a zero quaternion, gives NaN."""
+    v = np.asarray(values, dtype=float)
+    if representation in {"euler_xyz_extrinsic", "euler_zyx_intrinsic"}:
+        # Both are R = Rz(c) Ry(b) Rx(a) for the angles about x, y, z.
+        return _axis(v[:, 2], 2) @ _axis(v[:, 1], 1) @ _axis(v[:, 0], 0)
+    if representation == "rotvec":
+        angle = np.linalg.norm(v, axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            k = np.where(angle[:, None] > 1e-12, v / angle[:, None], 0.0)
+        x, y, z = k[:, 0], k[:, 1], k[:, 2]
+        skew = np.zeros((len(v), 3, 3))
+        skew[:, 0, 1], skew[:, 0, 2], skew[:, 1, 2] = -z, y, -x
+        skew[:, 1, 0], skew[:, 2, 0], skew[:, 2, 1] = z, -y, x
+        s, c = np.sin(angle)[:, None, None], (1 - np.cos(angle))[:, None, None]
+        m = np.eye(3) + s * skew + c * (skew @ skew)
+        m[~np.isfinite(v).all(axis=1)] = np.nan
+        return m
+    if representation in {"quaternion_xyzw", "quaternion_wxyz"}:
+        q = v if representation == "quaternion_xyzw" else v[:, [1, 2, 3, 0]]
+        norm = np.linalg.norm(q, axis=1, keepdims=True)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            q = np.where(norm > 1e-12, q / norm, np.nan)
+        x, y, z, w = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+        return np.stack(
+            [
+                np.stack(
+                    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                    axis=1,
+                ),
+                np.stack(
+                    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                    axis=1,
+                ),
+                np.stack(
+                    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+                    axis=1,
+                ),
+            ],
+            axis=1,
+        )
+    raise ValueError(f"Unknown rotation representation {representation!r}")
+
+
+def relative_angles(values, representation):
+    """The angle (radians, on [0, pi]) of the rotation from each row to the
+    next, ``R_{t-1}^T R_t``: one fewer than rows; NaN where a row is not a
+    rotation. From both the trace and the skew part (``atan2``), so a small
+    turn keeps its precision."""
+    m = rotation_matrices(values, representation)
+    if len(m) < 2:
+        return np.zeros(0)
+    r = np.transpose(m[:-1], (0, 2, 1)) @ m[1:]
+    cos = (np.trace(r, axis1=1, axis2=2) - 1) / 2
+    sin = (
+        np.sqrt(
+            (r[:, 2, 1] - r[:, 1, 2]) ** 2
+            + (r[:, 0, 2] - r[:, 2, 0]) ** 2
+            + (r[:, 1, 0] - r[:, 0, 1]) ** 2
+        )
+        / 2
+    )
+    return np.arctan2(sin, cos)
+
+
+def angular_speed(times, values, representation, fps):
+    """Angular speed (rad/s) per row of a rotation stored as
+    ``representation``: each step's relative angle over its time, as
+    ``motion.speeds`` times a step (row 0 takes the first step's)."""
+    angle = relative_angles(values, representation)
+    if not len(angle):
+        return np.zeros(len(values))
+    timed = motion.uneven(times, fps)
+    if timed is None:
+        rate = np.full(len(angle), float(fps))
+    else:
+        dt = np.diff(timed)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rate = np.where(dt > 0, 1 / dt, fps)
+    v = angle * rate
+    return np.concatenate([v[:1], v])
+
+
 def features(table, info, profile=None, stats=None):
     """``{actor: (names, matrix, sources)}``: each actor's scaled features --
     the speed of its position, its gripper level (measured before commanded)
-    and the speed of its rotation -- one row per table row. ``sources`` are
-    the channels each feature was read from (``SignalSource``)."""
+    and how fast it turns -- one row per table row. ``sources`` are the
+    channels each feature was read from (``SignalSource``).
+
+    How fast it turns is ``<feature>.angular_speed`` (``angular_speed``)
+    when the profile declares the rotation's representation, else
+    ``<feature>.rotation_channel_change``: the speed of the unwrapped
+    channels as a vector, a proxy without physical meaning (see the module
+    docstring). Degrees (``units`` ``deg``) are converted either way, except
+    for a quaternion."""
     from ..agent.signals import _matrix
     from .contracts import SignalSource
-    from .signal_profiles import grippers, infer, positions
+    from .signal_profiles import grippers, infer, positions, rotations
 
     profile = profile or infer(info)
     times = table["timestamp"].to_numpy(dtype=float)
@@ -388,7 +503,7 @@ def features(table, info, profile=None, stats=None):
     out = {}
     actors = list(dict.fromkeys(c.actor_id for c in profile.channels))
     moved = positions(profile)
-    turned = positions(profile, "rotation")
+    turned = rotations(profile)
     for actor in actors:
         names, cols, sources = [], [], []
         if actor in moved:
@@ -413,19 +528,27 @@ def features(table, info, profile=None, stats=None):
                 sources.append([source(c.feature, c.index, c.kind)])
                 break
         if actor in turned:
-            feature, dims = turned[actor]
+            feature, dims, representation = turned[actor]
             m = column(feature)
             if m is not None and max(dims) < m.shape[1]:
-                angles = m[:, dims].astype(float)
+                values = m[:, dims].astype(float)
                 units = {by_key[(feature, d)].units for d in dims}
-                if units == {"deg"}:
-                    angles = np.deg2rad(angles)
-                filled = [_fill(angles[:, i]) for i in range(angles.shape[1])]
+                quaternion = (representation or "").startswith("quaternion")
+                if units == {"deg"} and not quaternion:
+                    values = np.deg2rad(values)
+                filled = [_fill(values[:, i]) for i in range(values.shape[1])]
                 if all(a is not None for a in filled):
-                    unwrapped = np.unwrap(np.stack(filled, axis=1), axis=0)
-                    f = scale(_row_speed(times, unwrapped, fps))
+                    values = np.stack(filled, axis=1)
+                    if representation is None:
+                        # Unknown storage: a proxy, named as one.
+                        name = "rotation_channel_change"
+                        speed = _row_speed(times, np.unwrap(values, axis=0), fps)
+                    else:
+                        name = "angular_speed"
+                        speed = angular_speed(times, values, representation, fps)
+                    f = scale(speed)
                     if f is not None:
-                        names.append(f"{feature}.angular_speed")
+                        names.append(f"{feature}.{name}")
                         cols.append(f)
                         sources.append([source(feature, d, "derived") for d in dims])
         if cols:
