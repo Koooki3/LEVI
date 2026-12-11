@@ -7,7 +7,7 @@
     "LICENSE",
     "NOTICE"
   ],
-  "local_path_re": "([A-Za-z]:[/\\\\](Users|codex)[/\\\\]|[/](Users|home)[/][A-Za-z0-9._-]+[/]|[/]mnt[/][a-z0-9]+[/])",
+  "local_path_re": "([A-Za-z]:[/\\\\](Users|codex)[/\\\\]|[/]home[/](?!(?-i:example|someone|leak-sample)[/])[A-Za-z0-9._-]+[/]|[/]Users[/][A-Za-z0-9._-]+[/]|[/]mnt[/][a-z0-9]+[/])",
   "strict_instruction_inventory": true,
   "instruction_files": [
     "AGENTS.md",

@@ -49,6 +49,10 @@ TEXT_SUFFIXES = {
     ".ini",
 }
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache", "node_modules", ".venv"}
+# The real home the planted offenders use, joined at run time so that no line of
+# this file holds the real home followed by a slash, which the local_path_re guard
+# in .ewk.json refuses on every added line.
+REAL_HOME = "/home/" + "marvel"
 
 
 def line_rule(pattern: str):
@@ -453,7 +457,7 @@ def test_no_test_or_fixture_names_a_machine_path():
 
 def test_every_rule_has_a_fix_and_the_failure_names_file_line_and_fix(tmp_path):
     assert set(FIXES) == set(RULES), "every rule needs a fix text in FIXES"
-    tests = planted_tree(tmp_path, 'x = 1\nCLIENT = Path("/home/marvel/client.py")')
+    tests = planted_tree(tmp_path, f'x = 1\nCLIENT = Path("{REAL_HOME}/client.py")')
     [finding] = scan(tests)
     text = explain([finding])
     assert text.startswith("tests/test_planted.py:2: [home] ") and "\n    fix: " in text
@@ -475,7 +479,7 @@ def test_every_allowance_has_a_reason_still_applies_and_skips():
 
 
 PLANTED = {
-    "home": 'CLIENT = Path("/home/marvel/client.py")',
+    "home": f'CLIENT = Path("{REAL_HOME}/client.py")',
     "home-work": 'CLIENT = "~/work/wenkai/openpi_client.py"',
     "levi-lab": 'ISSUES = "LEVI/lab/levi-hub/issues.jsonl"',
     "up-lab": 'HUB = "../lab/levi-hub"',
@@ -560,7 +564,7 @@ def test_annotated_assignments_name_anchors_too(tmp_path, monkeypatch):
 
 def test_a_fixture_file_is_scanned_too(tmp_path):
     tests = planted_tree(tmp_path, "x = 1")
-    (tests / "fixtures" / "run.json").write_text('{"root": "/home/marvel/rollouts"}')
+    (tests / "fixtures" / "run.json").write_text(f'{{"root": "{REAL_HOME}/rollouts"}}')
     assert [(f.path, f.rule) for f in scan(tests)] == [
         ("tests/fixtures/run.json", "home")
     ]

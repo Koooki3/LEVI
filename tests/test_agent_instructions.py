@@ -83,11 +83,31 @@ def test_guard_rejects_an_unreviewed_instruction_file():
 
 def test_guard_rejects_a_secret_and_a_machine_local_path_on_added_lines():
     secret = "token = ghp_" + "a" * 36
-    local = "see /home/" + "someone/work/levi"
+    local = "see /home/" + "alice/work/levi"
     fails = _findings(["x.py", "y.md"], added=[secret, local],
                       repo_files=CONF["instruction_files"], blobs={"x.py": b"", "y.md": b""})
     whats = " | ".join(what for what, _ in fails)
     assert "secret" in whats and "local path" in whats
+
+
+@pytest.mark.parametrize("name", ["example", "someone", "leak-sample"])
+def test_guard_lets_a_documented_placeholder_home_pass(name):
+    """tests/test_no_machine_paths.py tells tests to use these made-up homes instead of a real one."""
+    fails = _findings(["x.py"], added=["p = '/home/" + name + "/work/levi'"],
+                      repo_files=CONF["instruction_files"], blobs={"x.py": b""})
+    assert not any("local path" in what for what, _ in fails), fails
+
+
+@pytest.mark.parametrize("home", [
+    "/home/" + "marvel/", "/home/" + "examples/", "/home/" + "someone2/", "/home/" + "leak/",
+    "/home/" + "someone-else/", "/home/" + "example.x/",  # a \b in place of the slash would let these pass
+    "/home/" + "Example/",  # the placeholder names are lower case only
+    "/Users/" + "example/",  # the placeholders are /home ones; /Users is refused as before
+])
+def test_guard_still_rejects_any_other_home(home):
+    fails = _findings(["x.py"], added=["p = '" + home + "work/levi'"],
+                      repo_files=CONF["instruction_files"], blobs={"x.py": b""})
+    assert any("local path" in what for what, _ in fails), fails
 
 
 def test_vendored_skill_matches_its_origin():
