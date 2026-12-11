@@ -261,16 +261,17 @@ class _SlotReader(matcher._Reader):
 
     def __init__(self, repair: bool) -> None:
         super().__init__(repair)
+        self._base = 0
         self.dropped: list[str] = []
 
-    def miss(self, text: str, units: int = 1) -> None:
-        super().miss(text, units)
+    def miss(self, text: str, units: int = 1, start: int = 0, end: int = 0) -> None:
+        super().miss(text, units, start, end)
         if matcher._ENGLISH_WORD.fullmatch(text) or matcher._CJK.fullmatch(text):
             self.tokens.append(matcher._Tok("U", "unknown", text, text))
         else:
             self.dropped.append(text)
 
-    def chinese(self, run: str) -> None:
+    def chinese(self, run: str, base: int = 0) -> None:
         """As the matcher's, then one name for a glued span of things.
 
         A Chinese compound needs no space and puts its head last, so a name
@@ -288,6 +289,7 @@ class _SlotReader(matcher._Reader):
         right after 上/下/中/面/点/起/全/里/内 (上衣 would be 衣), an unknown
         piece + 夹 + another verb (文件夹放到, or 榴莲夹放到?) and a numbered
         thing (一号盘子) make the sentence ``unclear``."""
+        self._base = base  # where the run starts in the text (the matcher's offsets)
         spans: list[tuple[int, int]] = []  # characters of each token of this run
         first = len(self.tokens)
         gap: list[str] = []
@@ -387,7 +389,10 @@ class _SlotReader(matcher._Reader):
         run: str,
     ) -> None:
         before = len(self.tokens)
-        self._flush(gap)
+        if gap:
+            self.miss(
+                "".join(gap), len(gap), self._base + span[0], self._base + span[1]
+            )
         if len(self.tokens) > before:
             spans.append(span)
             if len(gap) == 1 and span[0] > 0 and run[span[0] - 1] in _NAME_STARTS:
@@ -506,7 +511,8 @@ def _read(
     translated name, as it stands in a generated sentence) is one unknown
     token, whatever lexicon words it holds ("pencil sharpener")."""
     reader = _SlotReader(repair=True)
-    pieces = matcher._TOKEN.findall(words)
+    spans = [m.span() for m in matcher._TOKEN.finditer(words)]
+    pieces = [words[start:end] for start, end in spans]
     names = sorted({tuple(name.split(" ")) for name in opaque}, key=len, reverse=True)
     at = 0
     while at < len(pieces):
@@ -520,13 +526,13 @@ def _read(
             reader.tokens.append(matcher._Tok("P", "exact", piece, piece))
             at += 1
         elif matcher._CJK.fullmatch(piece):
-            reader.chinese(piece)
+            reader.chinese(piece, spans[at][0])
             at += 1
         elif piece[0].isdigit():
-            reader.miss(piece)
+            reader.miss(piece, 1, *spans[at])
             at += 1
         else:
-            at = reader.english(pieces, at)
+            at = reader.english(pieces, at, spans)
     concepts = {t.concept for t in reader.tokens}
     kept = [t for t in reader.tokens if t.concept not in matcher._VETO]
     return kept, concepts, reader.dropped

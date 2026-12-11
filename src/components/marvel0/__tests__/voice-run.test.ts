@@ -30,6 +30,8 @@ import {
   matchC,
   matchNothing,
   matchV,
+  taskSetOf,
+  taskStep,
   translation,
 } from "./speech-fixtures";
 
@@ -487,5 +489,22 @@ describe("Enter at the gate of the client the voice started", () => {
       gateStep(wait, view("at_gate", savedForm("new"), NEXT), true, 10_000),
     ).toBe("late");
     expect(GATE_WAIT_MS).toBe(120_000);
+  });
+});
+
+describe("the task set preview and the voice run", () => {
+  test("a shown task set never runs by itself: its steps are not picked", () => {
+    // Two steps, each a tier-A sentence of the list, beside a whole-transcript
+    // result that names nothing: the voice run waits for a person.
+    const set = taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])]);
+    const p = proposal(matchC({ task_set: set }));
+    expect(p.match.taskSet?.steps.length).toBe(2);
+    expect(pick(p)).toEqual({ why: "choose" });
+  });
+
+  test("only the whole transcript's own tier-A sentence runs, not a step's", () => {
+    const set = taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])]);
+    const p = proposal(matchA(KNOWN[2], { task_set: set }));
+    expect(pick(p)).toEqual(runs(KNOWN[2]));
   });
 });
