@@ -866,6 +866,28 @@ def test_validate_refuses_what_the_design_refuses(world):
             )
 
 
+def test_phase_v_cap_is_optional_and_range_checked(world):
+    """--phase-v-cap (C1 of speedup_1104_update.md 4.3): off by default, (0, 0.40] when given, nothing else changes."""
+    entry = world.entry
+    # the page never writes it: the table value of the alpha stays in force
+    for alpha, table in ((0.005, 0.30), (0.01, 0.35)):
+        params = entry.validate(world.args("plain", phase_alpha=alpha))
+        assert params.v_cap is None and params.derived()["v_cap"] == table
+    for v in (0.30, 0.35, 0.40):
+        params = entry.validate(world.args("rtc", phase_alpha=0.01, phase_v_cap=v))
+        assert params.v_cap == v and params.derived()["v_cap"] == v
+    assert entry.validate(world.args("plain", phase_v_cap=0.05)).v_cap == 0.05  # slower is allowed
+    for bad in (0.0, -0.1, 0.41, float("nan"), float("inf"), True, "0.4"):
+        with pytest.raises(ValueError, match="--phase-v-cap"):
+            entry.validate(world.args("plain", phase_v_cap=bad))
+    # it moves v_cap and nothing else (the leash, the step limits and the lag caps stay as they were)
+    base = entry.validate(world.args("plain", phase_alpha=0.01)).as_dict()
+    over = entry.validate(
+        world.args("plain", phase_alpha=0.01, phase_v_cap=0.40)
+    ).as_dict()
+    assert {k for k in base if base[k] != over[k]} == {"v_cap"}
+
+
 def test_args_default_to_plain_and_the_inference_mode_is_not_a_flag(world):
     import dataclasses
 
@@ -1302,11 +1324,17 @@ for key in ("v3_plain", "v3_rtc", "v3_vlash"):
                       rtc_execute_horizon=args.rtc_execute_horizon, open_loop_horizon=args.open_loop_horizon,
                       overlap=args.vlash_overlap_steps, hz=args.control_hz, inference_mode=args.inference_mode,
                       step_by_step=args.step_by_step, binarize=args.binarize_gripper,
-                      params=[params.lambda_max, params.alpha, params.golden])
+                      params=[params.lambda_max, params.alpha, params.golden],
+                      v_cap=[args.phase_v_cap, params.v_cap])
     if key == "v3_rtc":
         c_flags = [flag for flag in flags if not flag.startswith("--phase-lambda-max=")]
         c = entry.validate(tyro.cli(entry.Args, args=c_flags + ["--phase-lambda-max=3", "--phase-first-close-cap=2"]))
         found["rtc_caps"] = [params.first_close_cap, c.first_close_cap, c.lambda_max]
+# the hand-typed flag through the same parser: --phase-v-cap 0.40 on the page's rtc command
+argv = data["v3_rtc"]["argv"]
+args = tyro.cli(entry.Args, args=[a.replace("{root}", root) for a in argv[argv.index("lab/chunk_accel/run_collect_phase.py") + 1:]]
+                + ["--phase-v-cap", "0.40"])
+found["v_cap_flag"] = [args.phase_v_cap, entry.validate(args).v_cap]
 print("PAGE_ARGV " + json.dumps(found))
 """
 
@@ -1340,12 +1368,14 @@ def test_the_pages_argv_for_each_phase_form_parses_and_validates(tmp_path):
             got["hz"] == 10 and got["step_by_step"] is False and got["binarize"] is True
         )
         assert got["params"] == [got["lam"], got["alpha"], False], (key, got)
+        assert got["v_cap"] == [None, None], (key, got)  # the page never writes --phase-v-cap
         # the entry sets the client's inference mode itself; the page must not (init=False)
         assert got["inference_mode"] == "plain", (key, got)
     assert found["v3_plain"]["open_loop_horizon"] == 6
     assert found["v3_rtc"]["rtc_execute_horizon"] == 6
     assert found["rtc_caps"] == [None, 2.0, 3.0]
     assert found["v3_vlash"]["overlap"] == 2
+    assert found["v_cap_flag"] == [0.4, 0.4]  # tyro parses --phase-v-cap 0.40 and validate() carries it into the params
 
 
 @needs_openpi

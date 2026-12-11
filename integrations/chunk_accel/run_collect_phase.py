@@ -61,6 +61,7 @@ LAMBDA_RANGE = (
 # 10 rows = 1 s of demonstration: the final approach runs at the unaccelerated pace (2026-11-04: accelerated VLASH on S1
 # missed a 2x2 brick, 1/2/11/4 closes per episode, against one close each without acceleration). A tightening.
 VLASH_CLOSE_APPROACH_ROWS = 10
+V_CAP_MAX = 0.40  # m/s; the engine's own range for PhaseParams.v_cap is (0, 0.40] (phase.py _RANGES)
 OWN_FILES = (
     "phase.py",
     "schedulers.py",
@@ -87,6 +88,12 @@ class Args(collector.Args):
     phase_lambda_max: float = 2.0
     # the controller's setpoint filter: must match `set_clip.py --show` (0.005 or 0.01)
     phase_alpha: float = 0.005
+    # translational speed cap of the rule in m/s, (0, 0.40]. None (the default, and what the page writes) = the table
+    # value of the alpha: 0.30 at 0.005, 0.35 at 0.01. A value above the table value (C1 of speedup_1104_update.md 4.3:
+    # 0.40 at alpha 0.01) is hand-typed only; the page does not offer it. The hard leash (0.08 m / 0.28 rad) and the
+    # step limits do not move with it: at a higher cap the target leads the arm more, and the leash pulls it back.
+    # RELAXED[2026-11-01] E17 was: no override, the table value of the alpha (0.30 m/s at alpha 0.005, 0.35 at 0.01)
+    phase_v_cap: float | None = None
     vlash_overlap_steps: int = 2
     # Optional rows/tick limit until the robot reports its first open-to-closed issued command.
     phase_first_close_cap: float | None = None
@@ -146,6 +153,18 @@ def validate(args) -> "phase.PhaseParams":
         params = dataclasses.replace(params, first_close_cap=args.phase_first_close_cap)
     if mode == "vlash":
         params = dataclasses.replace(params, w_pre_close=VLASH_CLOSE_APPROACH_ROWS)
+    v_cap = args.phase_v_cap
+    if v_cap is not None:
+        if (
+            isinstance(v_cap, bool)
+            or not isinstance(v_cap, (int, float))
+            or not math.isfinite(v_cap)
+            or not 0.0 < v_cap <= V_CAP_MAX
+        ):
+            raise ValueError(
+                f"--phase-v-cap must be in (0, {V_CAP_MAX}] m/s, got {v_cap!r}"
+            )
+        params = dataclasses.replace(params, v_cap=float(v_cap))
     return params
 
 
@@ -755,6 +774,7 @@ def main(args):
     s = run.static
     print(
         f"chunk acceleration v3 (phase clock): mode={s['mode']} lambda_max={s['lambda_max']} alpha={s['alpha']} "
+        f"v_cap={s['derived']['v_cap']}{' (OVERRIDE --phase-v-cap)' if params.v_cap is not None else ''} "
         f"openpi={info['root']} code_drift={s['code_drift']} shas "
         + " ".join(f"{k}={v[:8]}" for k, v in sorted(s["shas"].items()))
     )
