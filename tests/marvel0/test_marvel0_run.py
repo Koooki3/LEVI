@@ -183,7 +183,7 @@ class Machine:
             "HF_TOKEN": "secret-hf-token",
             "ROS_DISTRO": "jazzy",
             "CONDA_PREFIX": "/opt/conda",
-            "LD_LIBRARY_PATH": "/opt/ros/lib",
+            "LD_LIBRARY_PATH": "/example/ros/lib",
             "DISPLAY": ":1",
         }
         self.write_net()
@@ -1252,7 +1252,7 @@ def test_the_child_environment_is_an_allowlist():
             "HF_TOKEN": "h",
             "HUGGING_FACE_HUB_TOKEN": "h",
             "ROS_DISTRO": "jazzy",
-            "AMENT_PREFIX_PATH": "/opt/ros",
+            "AMENT_PREFIX_PATH": "/example/ros",
             "CONDA_PREFIX": "/opt/conda",
             "VIRTUAL_ENV": "/venv",
             "DISPLAY": ":1",

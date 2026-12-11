@@ -589,7 +589,7 @@ def test_load_turns_a_failure_after_the_model_load_into_a_startup_error(
     from levi_stt_worker.common import EXIT_STARTUP
     from levi_stt_worker.errors import StartupError
 
-    secret = "CUDA out of memory /home/marvel/work/x transcript"
+    secret = "CUDA out of memory /home/example/work/x transcript"
     stub_stack(monkeypatch)
     provider = qwen.QwenAsrProvider(Path("model"), "cuda")
 

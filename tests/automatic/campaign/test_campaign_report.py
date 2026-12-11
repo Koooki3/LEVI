@@ -1040,7 +1040,9 @@ MARKS = (
     b"Jane Operator",
     b"aa:bb:cc:dd:ee:ff",
 )
-LEAK = "see /home/marvel/SECRET_MARK/x, mail x@secret.example, cam 332522071841, ip 10.1.2.3"
+# A made-up home folder: the leak is detected through SECRET_MARK, so the path
+# only has to look like one (tests/test_no_machine_paths.py bans real ones).
+LEAK = "see /home/leak-sample/SECRET_MARK/x, mail x@secret.example, cam 332522071841, ip 10.1.2.3"
 
 
 @pytest.mark.parametrize("state", ["REPORTED", "ARM_RUNNING"])
@@ -1066,9 +1068,9 @@ def test_no_free_text_field_leaks_into_any_output_file(tmp_path, state):
             R.ArmInfo(
                 "A",
                 role="reference",
-                checkpoint="/home/marvel/SECRET_MARK/pi05_fr3_all_step49999",
+                checkpoint="/home/leak-sample/SECRET_MARK/pi05_fr3_all_step49999",
                 config=f"pi05_fr3_all_state {LEAK}",
-                manifest_sha256="/home/marvel/SECRET_MARK",
+                manifest_sha256="/home/leak-sample/SECRET_MARK",
                 versions=LEAK,
                 not_verified=(LEAK, "camera 332522071841"),
             ),

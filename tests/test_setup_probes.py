@@ -578,7 +578,7 @@ def test_robot_quiet_guard(proc, tmp_path):
 
 
 def test_the_robot_quiet_guard_sees_a_sim_policy_server(proc, tmp_path):
-    # The sim-only pi05 runs through openpi/lab/sim_pi05_v3/serve_sim*.py, whose
+    # The sim-only pi05 runs through lab/sim_pi05_v3/serve_sim*.py of the openpi checkout, whose
     # command names do not contain serve_policy.
     proc.process(
         503,

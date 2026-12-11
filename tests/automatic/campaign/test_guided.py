@@ -40,7 +40,7 @@ Text before the command.
 
 ```bash
 conda deactivate
-cd ~/work/policy
+cd ~/policy
 uv run --with pyrealsense2==2.55.1.6486 examples/client.py \\
   --remote-host=127.0.0.1 --remote-port=8000 \\
   --view-camera-id 111111111111 --wrist-camera-id 222222222222 \\

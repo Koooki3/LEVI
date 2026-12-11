@@ -25,7 +25,18 @@ from levi.marvel0 import control_site, stack, stack_act
 
 NOW = 1_800_000_000.0
 ZONE = timezone(timedelta(hours=8))
-HUB_GATE = Path("/home/marvel/work/wenkai/LEVI/lab/levi-hub/heavy_gate.py")
+# The maintainer's heavy_gate.py is not in this repository; name it with
+# LEVI_TEST_HEAVY_GATE (the drift checks skip when it is unset or missing).
+HUB_GATE_ENV = "LEVI_TEST_HEAVY_GATE"
+HUB_GATE = Path(os.environ[HUB_GATE_ENV]) if os.environ.get(HUB_GATE_ENV) else None
+
+
+def hub_gate_missing():
+    if HUB_GATE is None:
+        return f"{HUB_GATE_ENV} is not set: name the lab's heavy_gate.py"
+    if not HUB_GATE.is_file():
+        return f"{HUB_GATE_ENV}={HUB_GATE} is not a file"
+    return None
 
 
 def stamp(age_s):
@@ -535,8 +546,8 @@ def test_a_log_that_has_not_changed_is_not_parsed_again(log, monkeypatch):
 
 
 def test_the_terms_match_the_gates_own_when_its_source_is_there():
-    if not HUB_GATE.is_file():
-        pytest.skip("heavy_gate.py is not on this machine")
+    if missing := hub_gate_missing():
+        pytest.skip(missing)
     text = HUB_GATE.read_text()
     terminal = re.search(r"^TERMINAL = \(([^)]*)\)", text, re.MULTILINE).group(1)
     assert tuple(re.findall(r'"(\w+)"', terminal)) == stack_act.HEAVY_TERMINAL
@@ -551,8 +562,8 @@ def test_the_terms_match_the_gates_own_when_its_source_is_there():
 
 
 def test_the_log_is_the_gates_default_name_in_the_hub():
-    if not HUB_GATE.is_file():
-        pytest.skip("heavy_gate.py is not on this machine")
+    if missing := hub_gate_missing():
+        pytest.skip(missing)
     assert f'"{stack_act.HEAVY_LOG_NAME}"' in HUB_GATE.read_text()
 
 

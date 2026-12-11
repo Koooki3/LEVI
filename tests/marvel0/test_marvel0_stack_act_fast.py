@@ -17,6 +17,7 @@ nothing.
 The outputs the fake machine gives are the real commands' (``ros2 node list``
 as ``ros2node/verb/list.py`` prints it, see ``stack_act_machine``)."""
 
+import os
 import threading
 from pathlib import Path
 
@@ -34,7 +35,11 @@ from test_marvel0_stack_act import start_sequence
 
 from levi.marvel0 import control_site, stack, stack_act, stack_api, stack_units
 
-FRANKA = Path("/home/marvel/work/franka_control")
+# The rig's ROS 2 workspace and the ros2 node-list source are not in this
+# repository; name them with these variables (tests skip when they are unset).
+FRANKA_ENV = "LEVI_TEST_FRANKA_CONTROL"
+ROS2NODE_LIST_ENV = "LEVI_TEST_ROS2NODE_LIST_SOURCE"
+FRANKA = Path(os.environ[FRANKA_ENV]) if os.environ.get(FRANKA_ENV) else None
 
 
 @pytest.fixture
@@ -110,13 +115,15 @@ def test_a_name_that_only_looks_like_the_gripper_namespace_is_not_in_it():
 
 
 def test_the_node_names_are_the_ones_the_rig_uses_when_its_sources_are_there():
+    if FRANKA is None:
+        pytest.skip(f"{FRANKA_ENV} is not set: name the rig's franka_control checkout")
     monitor = FRANKA / "scripts" / "fr3_health_monitor.py"
     launch = (
         FRANKA
         / "robotiq_ws/src/franka_gripper_manager/launch/robotiq_collect.launch.py"
     )
     if not (monitor.is_file() and launch.is_file()):
-        pytest.skip("the rig's checkout is not on this machine")
+        pytest.skip(f"{FRANKA_ENV}={FRANKA} lacks the monitor or the launch file")
     assert (
         f'rclpy.create_node("{stack_units.MONITOR_NODE.lstrip("/")}")'
         in monitor.read_text()
@@ -126,8 +133,9 @@ def test_the_node_names_are_the_ones_the_rig_uses_when_its_sources_are_there():
     assert stack_units.GRIPPER_NODE == "/robotiq/controller_manager"
     assert "-c /robotiq/controller_manager" in text  # (the query the launch names)
     assert stack_units.GRIPPER_NAMESPACE == "/robotiq"
-    ros = Path("/opt/ros/jazzy/lib/python3.12/site-packages/ros2node/verb/list.py")
-    if ros.is_file():
+    if os.environ.get(ROS2NODE_LIST_ENV):
+        ros = Path(os.environ[ROS2NODE_LIST_ENV])
+        assert ros.is_file(), f"{ROS2NODE_LIST_ENV}={ros} is not a file"
         assert "print(*sorted_names, sep='\\n')" in ros.read_text()
 
 

@@ -293,9 +293,9 @@ def test_the_decision_is_the_unit_state_read_after_not_the_exit_code(world):
 
 
 def test_the_tail_is_bounded_and_scrubbed(world):
-    world.set_live_stop(say="x" * 2000 + " see /home/marvel/secret/file")
+    world.set_live_stop(say="x" * 2000 + " see /home/example/secret/file")
     got = left.stop_live(world.site.live.unit, {}, world.systemctl)
-    assert len(got["tail"]) <= left.TAIL_CHARS and "/home/marvel" not in got["tail"]
+    assert len(got["tail"]) <= left.TAIL_CHARS and "/home/example" not in got["tail"]
 
 
 def test_a_command_that_hangs_or_is_missing_is_a_stop_failure(world):

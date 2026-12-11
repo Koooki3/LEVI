@@ -12,7 +12,7 @@ policies:
     deployment:
       checkpoint_id: pi05_fr3_all_step49999
       config: pi05_fr3_all_state
-      checkpoint_dir: /home/marvel/work/wenkai/openpi/checkpoints/pi05_fr3_all_step49999
+      checkpoint_dir: /home/example/work/wenkai/openpi/checkpoints/pi05_fr3_all_step49999
 task:
   instruction: "pick the pepper into the white plate"
 termination:
@@ -34,7 +34,7 @@ subtask:
     min_model_len: 16384
     sleep_mode: true
 recording:
-  rollout_root: /home/marvel/work/wenkai/online_rollout_data/models
+  rollout_root: /home/example/work/wenkai/online_rollout_data/models
   group: pi05_fr3_all_step49999
   # Subtask rollouts go to <forward_folder>__subtask and __reverse.
   forward_folder: pick_the_pepper_into_the_white_plate__aeri-20261021-ext-r01

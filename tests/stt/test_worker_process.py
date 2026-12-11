@@ -458,7 +458,7 @@ def test_a_failing_warm_up_is_a_startup_error_with_exit_4_not_a_traceback():
     """Out of memory (or a kernel error) in the first inference after the load:
     the service must see an error event and exit code 4, so the page can say the
     speech worker failed to start instead of 'stopped unexpectedly'."""
-    secret = "CUDA out of memory: transcript-secret /home/marvel/work/x"
+    secret = "CUDA out of memory: transcript-secret /home/example/work/x"
     code, events, err = serve_with(
         "class P(qwen.QwenAsrProvider):\n"
         "    def _load(self): self._real_device = 'cuda'\n"

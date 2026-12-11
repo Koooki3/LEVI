@@ -124,7 +124,7 @@ def test_the_script_depends_on_rtc():
 
 
 def test_a_sim_config_is_served_by_its_lab_wrapper(site):
-    # pi05_fr3_sim_* lives in openpi/lab/sim_pi05_v3/configs.py, which the plain
+    # pi05_fr3_sim_* lives in lab/sim_pi05_v3/configs.py of the openpi checkout, which the plain
     # scripts cannot import (the unit unsets PYTHONPATH): its wrappers run them.
     assert (
         deploy.serve_script(True, None, "pi05_fr3_sim_v3_real")

@@ -10,6 +10,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -139,22 +140,37 @@ def test_the_files_are_the_ones_new_run_writes(world, case):
     assert mine["aeri_head"] == world.head()[:8]
 
 
+def _workspace_main():
+    """The main checkout (found as the site finds it), or None."""
+    try:
+        return marvel0_site.main_checkout()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _find_new_run():
     """The real script of the maintainer's workspace, when this machine has it."""
-    try:
-        main = marvel0_site.main_checkout()
-    except Exception:  # noqa: BLE001
+    main = _workspace_main()
+    if main is None:
         return None
     path = main / "lab" / "aeri-external" / "tools" / "new_run.py"
     return path if path.is_file() else None
 
 
 REAL_NEW_RUN = _find_new_run()
+# The interpreter the real script runs its check with (the main checkout's).
+_MAIN = _workspace_main()
+REAL_PYTHON = None if _MAIN is None else _MAIN / ".venv" / "bin" / "python"
+# The fixtures name a made-up home; the workspace's own files name the real one.
+HOME = r"/home/[A-Za-z0-9_.-]+"
+MADE_UP_HOME = "/home/example"
+# The checkout's git-ignored folder of the maintainer, as the fixtures spell it.
+WORKSPACE_DIR, FIXTURE_DIR = "lab", "site"
 
 
 @pytest.mark.skipif(REAL_NEW_RUN is None, reason="the workspace's new_run.py is absent")
 @pytest.mark.skipif(
-    not Path("/home/marvel/work/wenkai/LEVI/.venv/bin/python").exists(),
+    REAL_PYTHON is None or not REAL_PYTHON.exists(),
     reason="new_run.py runs its check with a fixed interpreter",
 )
 @pytest.mark.parametrize("case", CASES)
@@ -172,7 +188,7 @@ def test_the_port_agrees_with_the_script_it_was_ported_from_today(world, case):
     form = CASES[case]
     name = "aeri-20261021-" + ("ext" if form["mode"] == "external" else "loc") + "-r01"
     argv = [
-        "/home/marvel/work/wenkai/LEVI/.venv/bin/python",
+        str(REAL_PYTHON),
         str(script),
         "--mode",
         form["mode"],
@@ -199,19 +215,21 @@ def test_the_port_agrees_with_the_script_it_was_ported_from_today(world, case):
     assert prepared["name"] == name
 
     def norm(text, root, local):
-        return (
-            text.replace(str(root), "{X}")
-            .replace("/home/marvel/work/wenkai/openpi", "{OPENPI}")
-            .replace(str(world.openpi), "{OPENPI}")
-            .replace(str(world.wt), "{WT}")
-            .replace(
-                "/home/marvel/work/wenkai/LEVI/lab/models/Qwen--Qwen3-VL-4B-Instruct-FP8",
-                "{LOCAL_MODEL}",
-            )
-            .replace(str(world.local_model), "{LOCAL_MODEL}")
-            if local is None
-            else text
+        # (the fixture templates name a made-up home, the script's own constants
+        # the maintainer's: any home matches)
+        if local is not None:
+            return text
+        text = text.replace(str(root), "{X}")
+        text = re.sub(HOME + "/work/wenkai/openpi", "{OPENPI}", text)
+        text = text.replace(str(world.openpi), "{OPENPI}").replace(
+            str(world.wt), "{WT}"
         )
+        text = re.sub(
+            HOME + "/work/wenkai/LEVI/[a-z]+/models/Qwen--Qwen3-VL-4B-Instruct-FP8",
+            "{LOCAL_MODEL}",
+            text,
+        )
+        return text.replace(str(world.local_model), "{LOCAL_MODEL}")
 
     for file in ("job.yaml", "binding.json"):
         a = norm((theirs / file).read_text(), real.joinpath("."), None)
@@ -479,19 +497,34 @@ def test_a_sums_file_of_the_old_location_is_matched_by_name(world):
     state = aeri_prep.templates_state(world.templates)
     assert state["ok"] is True and state["which"] == []
     text = (world.templates / aeri_prep.SOURCES_FILE).read_text()
-    assert "/home/marvel/work/wenkai" in text, "the real file names its old folder"
+    assert f"{MADE_UP_HOME}/work/wenkai" in text, "the file names its old folder"
     assert set(state["digests"]) == set(aeri_prep.TEMPLATE_FILES)
 
 
 def test_the_repository_templates_are_the_real_ones_when_the_workspace_has_them():
-    real = Path("/home/marvel/work/wenkai/LEVI/lab/aeri-external/templates")
-    if not real.is_dir():
-        pytest.skip("no workspace on this machine")
+    """The fixtures are the workspace's two templates with the real home folder
+    swapped for ``/home/example`` and the checkout's git-ignored folder for
+    ``site`` (CI has no workspace, and a fixture must not name one); their lines
+    in ``SOURCES.sha256`` hold the swapped files' sums."""
+    real = (
+        None if _MAIN is None else _MAIN / WORKSPACE_DIR / "aeri-external" / "templates"
+    )
+    if real is None or not real.is_dir():
+        pytest.skip("no workspace on this machine: the main checkout has no lab/")
     fixtures = EXPECTED.parent
-    for name in (*aeri_prep.TEMPLATE_FILES, aeri_prep.SOURCES_FILE):
-        assert (fixtures / name).read_bytes() == (real / name).read_bytes(), (
-            f"{name} was updated in the workspace: copy it to tests/marvel0/fixtures/aeri_templates/"
+    wanted = aeri_prep.sources_table((fixtures / aeri_prep.SOURCES_FILE).read_text())
+    for name in aeri_prep.TEMPLATE_FILES:
+        swapped = re.sub(
+            HOME.encode(), MADE_UP_HOME.encode(), (real / name).read_bytes()
+        ).replace(f"/LEVI/{WORKSPACE_DIR}/".encode(), f"/LEVI/{FIXTURE_DIR}/".encode())
+        hint = (
+            f"{name} was updated in the workspace: copy it to "
+            "tests/marvel0/fixtures/aeri_templates/ with the real home folder "
+            f"replaced by {MADE_UP_HOME} and /LEVI/{WORKSPACE_DIR}/ by /LEVI/{FIXTURE_DIR}/, and update "
+            "its line in SOURCES.sha256"
         )
+        assert (fixtures / name).read_bytes() == swapped, hint
+        assert wanted[name] == hashlib.sha256(swapped).hexdigest(), hint
 
 
 def test_an_unknown_profile_is_refused(world, monkeypatch):

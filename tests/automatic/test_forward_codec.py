@@ -8,6 +8,7 @@ only and executed with a recording client.
 
 import ast
 import hashlib
+import os
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -26,9 +27,25 @@ from levi.automatic.adapters.owned_calls import (
 from levi.automatic.intervention import CompletionEvidence, InterventionUnproven
 from levi.automatic.orchestrator import Orchestrator
 
-CLIENT = Path(
-    "/home/marvel/work/wenkai/openpi/examples/fr3_local/run_robotiq_client.py"
-)
+# The deployed evaluation client (run_robotiq_client.py) is not part of this
+# repository; name it with LEVI_TEST_FR3_CLIENT_SOURCE, as test_fr3_bridge does.
+CLIENT_ENV = "LEVI_TEST_FR3_CLIENT_SOURCE"
+CLIENT = Path(os.environ[CLIENT_ENV]) if os.environ.get(CLIENT_ENV) else None
+
+
+def client_missing():
+    """Why the parity checks skip, naming the variable and the missing path
+    so a merge-tier skip list shows a variable that was not set."""
+    if CLIENT is None:
+        return (
+            f"{CLIENT_ENV} is not set: name the deployed evaluation client "
+            "source (run_robotiq_client.py) to check _query_policy parity"
+        )
+    if not CLIENT.is_file():
+        return f"{CLIENT_ENV}={CLIENT} is missing or not a file"
+    return None
+
+
 H, W, STATE, DIMS, HORIZON = 8, 6, 7, 7, 16
 VERSION = {"config": "pi05_fr3_robotiq_v3", "checkpoint_dir_name": "ckpt-1"}
 RUN = "run-x"
@@ -139,8 +156,8 @@ class PrepareTests(unittest.TestCase):
 
     def test_infer_input_equals_evaluation_client_query_policy(self):
         # Run the client's own _query_policy source (read only) on a recorder.
-        if not CLIENT.exists():
-            self.skipTest("evaluation client source not present")
+        if missing := client_missing():
+            self.skipTest(missing)
         tree = ast.parse(CLIENT.read_text())
         # _query_policy and the helpers it has called since the 10-14 RTC change
         # (_policy_payload, _chunk_of); taking only _query_policy left
@@ -183,8 +200,8 @@ class PrepareTests(unittest.TestCase):
         )
 
     def test_infer_state_matches_evaluation_client_float32_conversion(self):
-        if not CLIENT.exists():
-            self.skipTest("evaluation client source not present")
+        if missing := client_missing():
+            self.skipTest(missing)
         tree = ast.parse(CLIENT.read_text())
         conversion = next(
             node

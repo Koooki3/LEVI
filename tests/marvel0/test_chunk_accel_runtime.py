@@ -86,7 +86,7 @@ def test_the_phase_entry_point_is_the_installed_file_and_takes_the_pages_flags()
     from levi.marvel0 import command
     from levi.marvel0 import inference_mode as page
 
-    # install.py puts the files of integrations/chunk_accel in openpi/lab/chunk_accel/
+    # install.py puts the files of integrations/chunk_accel in lab/chunk_accel/ of the openpi checkout
     name = page.CHUNK_ACCEL_PHASE_CLIENT.removeprefix("lab/chunk_accel/")
     assert name == "run_collect_phase.py" and "/" not in name
     source = (_dir / name).read_text()

@@ -1,8 +1,8 @@
 {
   "schema": "levi.aeri.fr3.binding.v1",
-  "openpi_root": "/home/marvel/work/wenkai/openpi",
+  "openpi_root": "/home/example/work/wenkai/openpi",
   "robot_url": "http://127.0.0.1:5000/",
-  "health_file": "/home/marvel/work/franka_control/run/fr3_health.json",
+  "health_file": "/home/example/work/franka_control/run/fr3_health.json",
   "cameras": {
     "side": "262622274256",
     "wrist": "262622275490"
@@ -50,7 +50,7 @@
       "forward": {
         "unit": "levi-aeri-policy-forward",
         "argv": [
-          "/home/marvel/work/wenkai/openpi/.venv/bin/python",
+          "/home/example/work/wenkai/openpi/.venv/bin/python",
           "scripts/serve_policy.py",
           "--port",
           "8000",
@@ -58,9 +58,9 @@
           "--policy.config",
           "pi05_fr3_all_state",
           "--policy.dir",
-          "/home/marvel/work/wenkai/openpi/checkpoints/pi05_fr3_all_step49999"
+          "/home/example/work/wenkai/openpi/checkpoints/pi05_fr3_all_step49999"
         ],
-        "working_directory": "/home/marvel/work/wenkai/openpi",
+        "working_directory": "/home/example/work/wenkai/openpi",
         "mem_fraction": 0.22
       }
     },
@@ -82,7 +82,7 @@
     "service": {
       "unit": "levi-aeri-vlm-8100",
       "argv": [
-        "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/.venv/bin/vllm",
+        "/home/example/work/wenkai/LEVI/site/tools/vllm/.venv/bin/vllm",
         "serve",
         "RedHatAI/Qwen3.8-27B-INT4",
         "--host",
@@ -104,22 +104,22 @@
         "--enable-sleep-mode"
       ],
       "env": {
-        "HF_HOME": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/hf",
+        "HF_HOME": "/home/example/work/wenkai/LEVI/site/tools/vllm/hf",
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
         "VLLM_SERVER_DEV_MODE": "1",
         "VLLM_NO_USAGE_STATS": "1",
-        "CUDA_HOME": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/cuda-home",
-        "CUDA_PATH": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/cuda-home",
-        "PATH": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/cuda-home/bin:/home/marvel/work/wenkai/LEVI/lab/tools/vllm/.venv/bin:/usr/local/bin:/usr/bin:/bin",
-        "VLLM_CACHE_ROOT": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/.cache/vllm",
-        "FLASHINFER_WORKSPACE_BASE": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/.cache",
-        "TRITON_CACHE_DIR": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/.cache/triton",
-        "TORCHINDUCTOR_CACHE_DIR": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/.cache/torchinductor",
-        "XDG_CACHE_HOME": "/home/marvel/work/wenkai/LEVI/lab/tools/vllm/.cache",
-        "HF_HUB_CACHE": "/home/marvel/.cache/huggingface/hub"
+        "CUDA_HOME": "/home/example/work/wenkai/LEVI/site/tools/vllm/cuda-home",
+        "CUDA_PATH": "/home/example/work/wenkai/LEVI/site/tools/vllm/cuda-home",
+        "PATH": "/home/example/work/wenkai/LEVI/site/tools/vllm/cuda-home/bin:/home/example/work/wenkai/LEVI/site/tools/vllm/.venv/bin:/usr/local/bin:/usr/bin:/bin",
+        "VLLM_CACHE_ROOT": "/home/example/work/wenkai/LEVI/site/tools/vllm/.cache/vllm",
+        "FLASHINFER_WORKSPACE_BASE": "/home/example/work/wenkai/LEVI/site/tools/vllm/.cache",
+        "TRITON_CACHE_DIR": "/home/example/work/wenkai/LEVI/site/tools/vllm/.cache/triton",
+        "TORCHINDUCTOR_CACHE_DIR": "/home/example/work/wenkai/LEVI/site/tools/vllm/.cache/torchinductor",
+        "XDG_CACHE_HOME": "/home/example/work/wenkai/LEVI/site/tools/vllm/.cache",
+        "HF_HUB_CACHE": "/home/example/.cache/huggingface/hub"
       },
-      "gpu_lock": "/home/marvel/work/wenkai/LEVI/lab/levi-hub/.gpu.lock",
+      "gpu_lock": "/home/example/work/wenkai/LEVI/site/levi-hub/.gpu.lock",
       "need_policy_mib": 7600,
       "ready_timeout_s": 1800
     }
