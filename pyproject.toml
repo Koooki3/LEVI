@@ -65,3 +65,7 @@ testpaths = ["tests", "integrations/chunk_accel"]
 # job's limit cancels it with no result. The slowest test takes about 80 s on
 # the workstation; LEVI_TEST_TIME_SCALE=2 doubles that on a shared runner.
 timeout = 300
+
+[tool.ruff]
+# Vendored, unmodified upstream skill (pinned in its ORIGIN.json); lint upstream, not here.
+extend-exclude = [".claude/skills/engineering-workflow"]
