@@ -877,6 +877,11 @@ def test_phase_v_cap_is_optional_and_range_checked(world):
         params = entry.validate(world.args("rtc", phase_alpha=0.01, phase_v_cap=v))
         assert params.v_cap == v and params.derived()["v_cap"] == v
     assert entry.validate(world.args("plain", phase_v_cap=0.05)).v_cap == 0.05  # slower is allowed
+    # above the table value only at alpha 0.01: at 0.005 the table value 0.30 is the most
+    assert entry.validate(world.args("plain", phase_alpha=0.005, phase_v_cap=0.30)).v_cap == 0.30
+    for over in (0.31, 0.35, 0.40):
+        with pytest.raises(ValueError, match="--phase-v-cap"):
+            entry.validate(world.args("plain", phase_alpha=0.005, phase_v_cap=over))
     for bad in (0.0, -0.1, 0.41, float("nan"), float("inf"), True, "0.4"):
         with pytest.raises(ValueError, match="--phase-v-cap"):
             entry.validate(world.args("plain", phase_v_cap=bad))
@@ -1332,9 +1337,14 @@ for key in ("v3_plain", "v3_rtc", "v3_vlash"):
         found["rtc_caps"] = [params.first_close_cap, c.first_close_cap, c.lambda_max]
 # the hand-typed flag through the same parser: --phase-v-cap 0.40 on the page's rtc command
 argv = data["v3_rtc"]["argv"]
-args = tyro.cli(entry.Args, args=[a.replace("{root}", root) for a in argv[argv.index("lab/chunk_accel/run_collect_phase.py") + 1:]]
-                + ["--phase-v-cap", "0.40"])
+page = [a.replace("{root}", root) for a in argv[argv.index("lab/chunk_accel/run_collect_phase.py") + 1:]]
+args = tyro.cli(entry.Args, args=page + ["--phase-alpha", "0.01", "--phase-v-cap", "0.40"])
 found["v_cap_flag"] = [args.phase_v_cap, entry.validate(args).v_cap]
+try:  # the page's own alpha (0.005) caps it at the table value 0.30
+    entry.validate(tyro.cli(entry.Args, args=page + ["--phase-alpha", "0.005", "--phase-v-cap", "0.40"]))
+    found["v_cap_refused_at_0005"] = False
+except ValueError:
+    found["v_cap_refused_at_0005"] = True
 print("PAGE_ARGV " + json.dumps(found))
 """
 
@@ -1375,7 +1385,8 @@ def test_the_pages_argv_for_each_phase_form_parses_and_validates(tmp_path):
     assert found["v3_rtc"]["rtc_execute_horizon"] == 6
     assert found["rtc_caps"] == [None, 2.0, 3.0]
     assert found["v3_vlash"]["overlap"] == 2
-    assert found["v_cap_flag"] == [0.4, 0.4]  # tyro parses --phase-v-cap 0.40 and validate() carries it into the params
+    assert found["v_cap_flag"] == [0.4, 0.4]
+    assert found["v_cap_refused_at_0005"] is True  # tyro parses --phase-v-cap 0.40 and validate() carries it into the params
 
 
 @needs_openpi

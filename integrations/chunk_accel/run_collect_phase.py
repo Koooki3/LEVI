@@ -155,14 +155,17 @@ def validate(args) -> "phase.PhaseParams":
         params = dataclasses.replace(params, w_pre_close=VLASH_CLOSE_APPROACH_ROWS)
     v_cap = args.phase_v_cap
     if v_cap is not None:
+        # Above the table value only at alpha 0.01 (C1: 0.40 there); at alpha 0.005 the table value
+        # (0.30) is the most, slower is allowed (review 2026-12-11 M1).
+        top = V_CAP_MAX if float(alpha) >= 0.01 else float(params.derived()["v_cap"])
         if (
             isinstance(v_cap, bool)
             or not isinstance(v_cap, (int, float))
             or not math.isfinite(v_cap)
-            or not 0.0 < v_cap <= V_CAP_MAX
+            or not 0.0 < v_cap <= top
         ):
             raise ValueError(
-                f"--phase-v-cap must be in (0, {V_CAP_MAX}] m/s, got {v_cap!r}"
+                f"--phase-v-cap must be in (0, {top}] m/s at alpha {alpha}, got {v_cap!r}"
             )
         params = dataclasses.replace(params, v_cap=float(v_cap))
     return params
