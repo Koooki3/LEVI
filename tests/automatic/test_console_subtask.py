@@ -287,3 +287,62 @@ def test_the_summary_names_the_early_check_only_when_on():
     assert "{events}" in T.TEXT["en"]["sum_early_check"]
     for key in ("subtask_early_shown", "sub_early_event", "sub_early_interval"):
         assert key in T.TEXT["zh"] and key in T.TEXT["en"]
+
+
+@pytest.mark.parametrize("lang", ["en", "zh"])
+def test_event_check_cutoff_is_shown_once_across_ticks_and_states(tmp_path, lang):
+    from aeri_harness import RUN
+    from test_subtask_early_check import early, event_limit, release
+
+    from levi.automatic import console_text as T
+
+    b = bound(
+        tmp_path,
+        [("Press y if the list is right", "y"), ("press Enter to release", "\n")],
+        subtask_early_check=early(),
+        termination=event_limit(),
+        events={f"{RUN}.forward.0001": [release(0, fault="bad_json")] * 3},
+    )
+    # Gate prompts stay English for scripted keys; only this notice exercises
+    # both catalogs, through the real console callback after the cutoff.
+    original_text = b.console.t
+
+    def translate(key, **fields):
+        if key == "subtask_event_checks_degraded":
+            return T.Texts(lang)(key, **fields)
+        return original_text(key, **fields)
+
+    b.console.t = translate
+
+    def listener(state, info):
+        b.console.on_state(state, info)
+        b.console.tick()
+        b.console.tick()
+
+    b.r.orch.listener = listener
+    assert b.r.orch.run() == "COMPLETED"
+    assert b.out.getvalue().count(T.TEXT[lang]["subtask_event_checks_degraded"]) == 1
+    assert b.r.orch.note_counts["events_ignored"] == 1
+    assert b.r.robot.step_calls == 4 * 12
+
+
+@pytest.mark.parametrize("on_events", [False, None])
+def test_no_event_check_notice_when_event_checks_are_not_enabled(tmp_path, on_events):
+    from aeri_harness import RUN
+    from test_subtask_early_check import early, event_limit, release
+
+    from levi.automatic import console_text as T
+
+    b = bound(
+        tmp_path,
+        [("Press y if the list is right", "y"), ("press Enter to release", "\n")],
+        subtask_early_check=early(on_events=False, every_steps=40)
+        if on_events is False
+        else None,
+        termination=event_limit(),
+        events={f"{RUN}.forward.0001": [release(0, fault="bad_json")] * 2},
+    )
+    b.r.orch.listener = b.console.on_state
+    assert b.r.orch.run() == "COMPLETED"
+    assert b.r.orch.note_counts["events_ignored"] == 1
+    assert T.TEXT["en"]["subtask_event_checks_degraded"] not in b.out.getvalue()

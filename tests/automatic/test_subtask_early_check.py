@@ -17,6 +17,7 @@ from levi.automatic import metrics
 from levi.automatic import state_machine as sm
 from levi.automatic import subtask_loop as st
 from levi.automatic.orchestrator import ConfigError
+from levi.automatic.termination import TerminationConfig
 
 F1 = f"{RUN}.forward.0001"
 F2 = f"{RUN}.forward.0002"
@@ -446,3 +447,82 @@ def test_new_codes_are_registered():
 def test_the_inventory_fixture_is_unchanged():
     # The rig's whitelist is what these tests' prompts assume.
     assert json.loads(INVENTORY)["objects"][0]["id"] == "pink_plate_1"
+
+
+# Event cutoffs are episode-local: report their scope without changing execution.
+def event_limit():
+    return TerminationConfig(
+        allow_early_stop=False,
+        min_steps=5,
+        settle_steps=3,
+        cooldown_steps=5,
+        violation_limit=2,
+    )
+
+
+def test_event_cutoff_note_once_and_budget_end_checks_still_run(tmp_path):
+    r = rig(
+        tmp_path,
+        checks=st.checks(True, True, True, True),
+        events={F1: [release(0, fault="bad_json")] * 3 + [release(4)]},
+        termination=event_limit(),
+    )
+    assert r.orch.run() == "COMPLETED"
+    (notice,) = notes(r.orch, "events_ignored")
+    assert "no new event triggers for early checks in this episode" in notice
+    assert (
+        "Pending event checks, configured interval checks and budget-end checks"
+        in notice
+    )
+    assert r.orch.note_counts["events_ignored"] == 1
+    assert r.robot.step_calls == 4 * MAX
+    assert notes(r.orch, st.NOTE_EARLY_CHECK) == []
+    assert len(notes(r.orch, st.NOTE_CHECK)) == 4
+    assert sm.check_journal(r.orch.journal.events) == []
+
+
+def test_event_cutoff_does_not_disable_configured_interval_checks(tmp_path):
+    r = rig(
+        tmp_path,
+        checks=st.checks(True, True, True, True),
+        check=early(every_steps=st.MIN_EVERY_STEPS),
+        subtask_max_steps=100,
+        events={F1: [release(0, fault="bad_json")] * 2},
+        termination=event_limit(),
+    )
+    assert r.orch.run() == "COMPLETED"
+    checks = notes(r.orch, st.NOTE_EARLY_CHECK)
+    assert len(checks) == 4
+    assert all(c["trigger"] == "interval" for c in checks)
+    assert r.robot.step_calls == 4 * st.MIN_EVERY_STEPS
+    assert len(notes(r.orch, "events_ignored")) == 1
+
+
+def test_cutoff_preserves_pending_event_and_next_episode_event_checks(tmp_path):
+    r = rig(
+        tmp_path,
+        checks=st.checks(True, True, True, True),
+        events={
+            F1: [release(1)] + [release(2, fault="bad_json")] * 2,
+            F2: [release(4)],
+        },
+        termination=event_limit(),
+    )
+    assert r.orch.run() == "COMPLETED"
+    checks = notes(r.orch, st.NOTE_EARLY_CHECK)
+    assert [(c["episode_id"], c["step"]) for c in checks] == [(F1, 3), (F2, 6)]
+    assert all(c["trigger"] == "event" for c in checks)
+    assert r.robot.step_calls == 3 + 6 + 2 * MAX
+    assert len(notes(r.orch, "events_ignored")) == 1
+
+
+def test_below_event_violation_limit_has_no_degradation_notice(tmp_path):
+    r = rig(
+        tmp_path,
+        checks=st.checks(True, True, True, True),
+        events={F1: [release(0, fault="bad_json"), release(4)]},
+        termination=event_limit(),
+    )
+    assert r.orch.run() == "COMPLETED"
+    assert notes(r.orch, "events_ignored") == []
+    assert notes(r.orch, st.NOTE_EARLY_CHECK)[0]["step"] == 6

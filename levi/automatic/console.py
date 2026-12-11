@@ -794,6 +794,7 @@ class Console:
         self._finished = False
         self._transport = None
         self._progress = (None, None)
+        self._events_ignored_shown = 0
         self._at = None
         self._interrupted = False
         self._signum = lambda: None
@@ -820,6 +821,9 @@ class Console:
     def bind(self, orch, robot, run_dir=None, signum=None):
         """``signum()``: the signal that asked the entry to stop, if any."""
         self.orch, self.robot = orch, robot
+        self._events_ignored_shown = getattr(orch, "note_counts", {}).get(
+            "events_ignored", 0
+        )
         if signum is not None:
             self._signum = signum
         if run_dir is not None:
@@ -1533,10 +1537,24 @@ class Console:
             with contextlib.suppress(Exception):
                 self._close_verdict()
         with contextlib.suppress(Exception):  # a banner never disturbs a run
+            self._event_check_notice()
             self._banner(state, info)
         if state == "FORWARD_ACTIVE" or reverse:
             with contextlib.suppress(Exception):
                 self._open_verdict(info.get("episode_id"), reverse=reverse)
+
+    def _event_check_notice(self) -> None:
+        """Show each new episode cutoff once, including concurrent heartbeat ticks."""
+        orch = self.orch
+        early = getattr(orch.config, "subtask_early_check", None) if orch else None
+        if not self._subtask_mode() or early is None or not early.on_events:
+            return
+        count = orch.note_counts.get("events_ignored", 0)
+        with self._say_lock:
+            if count <= self._events_ignored_shown:
+                return
+            self._events_ignored_shown = count
+        self.say(self.line(self.t("subtask_event_checks_degraded")))
 
     # ------------------------------------------------------------ verdict keys
 
@@ -1747,6 +1765,7 @@ class Console:
         """Progress line while an episode runs (called by the heartbeat);
         never raises: a heartbeat failure would stop the run."""
         with contextlib.suppress(Exception):
+            self._event_check_notice()
             self._tick()
 
     def _tick(self) -> None:

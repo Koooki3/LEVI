@@ -110,6 +110,7 @@ IMPORTANT_NOTES = frozenset(
         "motion_refused",
         "recorder_error",
         "early_stop_disputed",
+        "events_ignored",
         "stop_command_lost",
         "home_measured",
         "home_failed_detail",
@@ -5463,9 +5464,19 @@ class Orchestrator:
                     self._early_event(ctx, raw)
                     if arbiter.events_disabled:
                         # Cut off: the rest of this batch is not even read.
-                        self._note(
-                            "events_ignored", f"{arbiter.event_violations} violations"
-                        )
+                        detail = f"{arbiter.event_violations} violations"
+                        early = cfg.subtask_early_check
+                        if (
+                            self.sub is not None
+                            and early is not None
+                            and early.on_events
+                        ):
+                            detail += (
+                                "; no new event triggers for early checks in this episode. "
+                                "Pending event checks, configured interval checks and "
+                                "budget-end checks are unchanged."
+                            )
+                        self._note("events_ignored", detail)
                         break
             for request_id, ticket in list(tickets.items()):
                 raw = self.verifier.collect(ticket, timeout_ns=0)
