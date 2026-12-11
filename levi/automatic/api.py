@@ -428,6 +428,44 @@ class _Run:
         revealed = self.revealed()
         return [e for e in metrics.ended_forward(self.events) if e not in revealed]
 
+    def revisions(self) -> dict:
+        """Display versions (L2-AERI-RUN-REVISIONS). A label is written
+        beside the journal, so ``seq`` does not move when a person adds or
+        corrects one; these say when the page must read the metrics or the
+        event window again. Only for display: a control (resume) still
+        checks the journal ``seq``. Opaque strings, read from this run's
+        own folder; they carry no path and no verdict."""
+        store = metrics.LabelStore(self.run_dir)
+        labels = "|".join(
+            _file_revision(self.run_dir, (store.folder.name, store.path(kind).name))
+            for kind in metrics.STORED_KINDS
+        )
+        return {
+            "journal_seq": self.seq,
+            "labels": _digest(labels),
+            "manifest": _digest(_file_revision(self.run_dir, (MANIFEST,))),
+            # What the events route hides depends on this set alone.
+            "visibility": _digest("|".join(sorted(self.revealed()))),
+        }
+
+
+def _file_revision(base: Path, parts: tuple[str, ...]) -> str:
+    """The identity of a file below ``base`` (inode, size, mtime): it
+    changes on an append and on a replace. ``-`` when it is not there."""
+    try:
+        fd = _open_below(base, parts)
+    except OSError:
+        return "-"
+    try:
+        found = os.fstat(fd)
+    finally:
+        os.close(fd)
+    return f"{found.st_ino}:{found.st_size}:{found.st_mtime_ns}"
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
 
 def _locate(run_id: str) -> _Run:
     if not isinstance(run_id, str) or not ID.fullmatch(run_id):
@@ -1176,6 +1214,7 @@ def snapshot_of(run: _Run) -> dict:
         "requirements": requirements_of(run.plan),
         "progress": progress_of(run.manifest, run.plan, alive=bool(runner["alive"])),
         "updated_at": _last_activity_ms(run),
+        "revisions": run.revisions(),
     }
 
 

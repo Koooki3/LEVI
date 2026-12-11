@@ -2158,7 +2158,7 @@ are scrubbed from every text that leaves.
 | `POST jobs` | person | the wizard form becomes a **new** job file in `<first job root>/wizard/` (never overwrites: `409 job_exists`; the same form again is the same file). Checkpoints must come from `GET policies`; `human_assisted` takes no reset policy; `422 job_invalid` lists `errors: [{field, message}]`. The selected checkpoint, serving config and discovered directory are frozen in each policy's `deployment` block and included in the plan digest. A scene check by a person (`operator_attested`) needs an Initial State Contract the form cannot name yet |
 | `POST plan` | read | the launch plan (`launchable`, `refusals`, `checks`, `launch_token`, `token_expires_at`) and `requirements` (below); the mode defaults to `dry_run` |
 | `POST runs` | person | launch the plan that was read (`plan_sha256`, `launch_token`, `confirm: "launch"`, `request_id`): `412 plan_changed`/`token_expired`, `409 run_exists`/`robot_busy`, `501 no_robot_adapter`, `503 systemd_unavailable`. The same `request_id` returns the same run, also after a restart |
-| `GET runs`, `GET runs/{id}` | read | summaries; the snapshot: state, `seq`, episodes, counters, the waiting card, the open scene question, a one-time `challenge` (bound to `seq`, 60 s, memory only), the runner, `requirements` and `progress` (below) |
+| `GET runs`, `GET runs/{id}` | read | summaries; the snapshot: state, `seq`, episodes, counters, the waiting card, the open scene question, a one-time `challenge` (bound to `seq`, 60 s, memory only), the runner, `requirements`, `progress` and `revisions` (below) |
 | `GET runs/{id}/events?after=&limit=` | read | journal transitions and notes after a sequence |
 | `GET runs/{id}/metrics` | read | `metrics.report` |
 | `GET runs/{id}/subtasks` | read | a `subtask_loop` run's notes (`subtask_*`, `vlm_*`) with their detail parsed: a detail that names a `subtasks/…-detail.json` sidecar is read whole from it when the sidecar is below the run folder and matches its SHA-256 (else `sidecar_problem`); a detail that does not parse is `null` with `unparsed`. Each frame is `{ref, sha256, stored}` (`stored`: under `evidence/frames/`, so `GET frames/{sha256}` serves it). The plan files the `subtask_plan` notes name are checked against their SHA-256 (`plans[sha256].ok`, else `problem`: `bad_path`, `missing`, `sha256_mismatch`, `bad_shape`). Empty for any other run. Read-only: the page shows a round, the operator releases it at the terminal |
@@ -2199,6 +2199,20 @@ read only from the frozen plan: `task` (`instruction`, `reset_instruction`, `suc
 (`no_open_episode`, `runner_not_alive`, `unreadable`). Nothing is estimated. Both fields are
 optional for clients: the pages leave out what an older server does not send. The AERI run has
 no separate event-intelligence setting; the event mode is `termination.inference_mode`.
+
+**`revisions` (display versions).** An operator label is written beside the journal
+(`labels/operator_label.jsonl`), not into it, so adding or correcting a label leaves `seq`
+where it was. The run snapshot therefore also carries
+`revisions: {journal_seq, labels, manifest, visibility}`. `journal_seq` equals `seq`;
+`labels` and `manifest` are short opaque digests of the identity (inode, size, modification
+time) of the run's stored label files and of `manifest.json`, read from the run's own folder
+without following links; `visibility` is a digest of the set of episodes whose ending the
+events route shows (success or failure labelled). They carry no path and no verdict. The run
+window reads the metrics again when `journal_seq`, `labels` or `manifest` changes; the event
+list appends from its cursor when the journal grows and reads the window on screen again (and
+replaces it) when `visibility` changes. Polling is unchanged. These versions are for display
+only: a control (resume's `expected_seq` and its `challenge`) still uses the journal `seq`.
+An older server sends no `revisions`; the page then follows `seq` alone.
 
 **Settings.** `LEVI_AERI_POLICY_ROOT`: the folder of policy checkpoints that
 `GET policies` lists and `POST jobs` accepts (unset: no checkpoints, a

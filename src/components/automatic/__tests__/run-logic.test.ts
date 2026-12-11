@@ -3,6 +3,7 @@ import {
   STATE_LANES,
   STATE_LABEL,
   currentEpisodeText,
+  displayRevisions,
   eventReason,
   localDuration,
   metricGroups,
@@ -23,7 +24,7 @@ import {
   visibleEnding,
   visibleVerdict,
 } from "../run-logic";
-import { card } from "./fixtures";
+import { card, snapshot } from "./fixtures";
 
 const nodes = (state: string, mode: "human_assisted" | "single_reset_policy") =>
   stateGraph(state, mode).flatMap((lane) => lane.nodes);
@@ -312,5 +313,57 @@ describe("events and the current episode in words (P4)", () => {
     expect(currentEpisodeText({ no: 7, step: 12 })).toBe("7");
     expect(currentEpisodeText(null, "ep-prev")).toBe("ep-prev");
     expect(currentEpisodeText(null)).toBeNull();
+  });
+});
+
+describe("displayRevisions", () => {
+  test("the metrics follow the journal, the labels and the manifest", () => {
+    const got = displayRevisions(
+      snapshot({
+        seq: 41,
+        revisions: {
+          journal_seq: 41,
+          labels: "l1",
+          manifest: "m1",
+          visibility: "v1",
+        },
+      }),
+    );
+    expect(got.journalSeq).toBe(41);
+    expect(got.visibility).toBe("v1");
+    const other = displayRevisions(
+      snapshot({
+        seq: 41,
+        revisions: {
+          journal_seq: 41,
+          labels: "l2",
+          manifest: "m1",
+          visibility: "v1",
+        },
+      }),
+    );
+    expect(other.metricsKey).not.toBe(got.metricsKey);
+    expect(other.journalSeq).toBe(got.journalSeq);
+    const manifest = displayRevisions(
+      snapshot({
+        seq: 41,
+        revisions: {
+          journal_seq: 41,
+          labels: "l1",
+          manifest: "m2",
+          visibility: "v1",
+        },
+      }),
+    );
+    expect(manifest.metricsKey).not.toBe(got.metricsKey);
+  });
+  test("an older server without revisions falls back to the sequence", () => {
+    const got = displayRevisions(snapshot({ seq: 7 }));
+    expect(got.journalSeq).toBe(7);
+    expect(got.metricsKey).toBe("7");
+    expect(got.visibility).toBeUndefined();
+    const none = displayRevisions(null);
+    expect(none.journalSeq).toBeUndefined();
+    expect(none.metricsKey).toBeUndefined();
   });
 });

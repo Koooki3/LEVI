@@ -725,7 +725,7 @@ T-CL-07..09，设计 X2 §3–§5。命令行和以后的 HTTP API 共用一个�
 | `POST jobs` | 人 | 把向导表单写成 `<第一个作业根>/wizard/` 下的**新**作业文件（绝不覆盖：`409 job_exists`；同一表单再提交得到同一文件）。检查点必须来自 `GET policies`；`human_assisted` 不带复位策略；`422 job_invalid` 带逐字段的 `errors: [{field, message}]`。所选检查点、服务配置与发现目录写入各策略的 `deployment` 块，并纳入计划摘要。由人核对场景（`operator_attested`）需要初始状态契约，表单目前还不能指定 |
 | `POST plan` | 读 | 启动计划（`launchable`、`refusals`、`checks`、`launch_token`、`token_expires_at`）和 `requirements`（见下）；模式缺省为 `dry_run` |
 | `POST runs` | 人 | 启动看过的计划（`plan_sha256`、`launch_token`、`confirm: "launch"`、`request_id`）：`412 plan_changed`/`token_expired`、`409 run_exists`/`robot_busy`、`501 no_robot_adapter`、`503 systemd_unavailable`。同一 `request_id` 返回同一运行，重启后也一样 |
-| `GET runs`、`GET runs/{id}` | 读 | 摘要；快照：状态、`seq`、片段、计数、等待卡、打开的场景问题、一次性 `challenge`（绑定 `seq`，60 秒，只在内存里）、运行器，以及 `requirements` 和 `progress`（见下） |
+| `GET runs`、`GET runs/{id}` | 读 | 摘要；快照：状态、`seq`、片段、计数、等待卡、打开的场景问题、一次性 `challenge`（绑定 `seq`，60 秒，只在内存里）、运行器，以及 `requirements`、`progress` 和 `revisions`（见下） |
 | `GET runs/{id}/events?after=&limit=` | 读 | 某序号之后的日志转移和备注 |
 | `GET runs/{id}/metrics` | 读 | `metrics.report` |
 | `GET runs/{id}/subtasks` | 读 | `subtask_loop` 运行的笔记（`subtask_*`、`vlm_*`），detail 已解析：detail 指向 `subtasks/…-detail.json` 附属文件时，若该文件在运行目录之下且 SHA-256 一致，就读出完整 detail（否则标 `sidecar_problem`）；解析不了的 detail 返回 `null` 并标 `unparsed`。每个画面为 `{ref, sha256, stored}`（`stored`：在 `evidence/frames/` 下，可由 `GET frames/{sha256}` 取到）。`subtask_plan` 笔记指向的子任务计划文件逐个按 SHA-256 核对（`plans[sha256].ok`，否则 `problem` 为 `bad_path`、`missing`、`sha256_mismatch`、`bad_shape`）。其他运行返回空。只读：页面只显示一轮，放行在终端里由操作员做 |
@@ -743,6 +743,8 @@ T-CL-07..09，设计 X2 §3–§5。命令行和以后的 HTTP API 共用一个�
 **盲标。** 操作员给一个片段打成功或失败标签之前，任何地方都不显示自动系统怎么判、片段怎么结束：卡片的 `automatic_verdict` 是 `null`（`hidden_until_labelled`），事件里的 `goal_verified`、`horizon_exhausted`、`operator_stop` 换成 `hidden_until_labelled`，只要还有已结束片段没打标签，指标就扣下 `autonomous`、`early_termination` 和 `agreement.by_ended_by`（`null`，列在 `withheld` 里）。`discarded` 和 `unclear` 不揭示任何东西。
 
 **`requirements` 与 `progress`。** 计划应答和运行快照带 `requirements`，只从冻结的计划里读：`task`（`instruction`、`reset_instruction`、`success_condition`）、`episodes`、`max_steps`（`forward`、`reset`）、`allow_early_stop`、`reset_mode`、`policies`（`forward` / `reset`：`checkpoint_id`、`config`，不回显目录）和 `inference`（`mode`：`legacy_async` 或 `event_pause_judge`；`physical_hold`）。旧计划缺的键为 `null`；没有计划的运行 `requirements` 为 `null`。运行快照还带 `progress`：正在跑的前向片段的步数，由它的 `aeri_steps.csv` 里已提交的行数得出。这个文件是分块写入的，所以 `step` 是**下限**（`lower_bound: true`）；读不到时 `step` 为 `null`，`reason` 写明原因（`no_open_episode`、`runner_not_alive`、`unreadable`），不做估算。这两个字段对客户端都是可选的：旧服务不发，页面就不显示。AERI 运行没有单独的事件智能设置，事件模式就是 `termination.inference_mode`。
+
+**`revisions`（展示版本）。** 操作员标签写在 journal 旁边（`labels/operator_label.jsonl`），不写进 journal，所以补标签或更正标签时 `seq` 不变。因此运行快照还带 `revisions: {journal_seq, labels, manifest, visibility}`。`journal_seq` 等于 `seq`；`labels` 和 `manifest` 是本运行已存标签文件和 `manifest.json` 的文件身份（inode、大小、修改时间）的短摘要，只从本运行目录读取，不跟随链接；`visibility` 是事件接口显示结束原因的片段集合（已标 success 或 failure）的摘要。它们不含路径，也不含判定结果。运行窗口在 `journal_seq`、`labels` 或 `manifest` 变化时重新读取指标；事件列表在 journal 增长时从 cursor 增量追加，在 `visibility` 变化时重新读取当前显示的窗口并整体替换。轮询节奏不变。这些版本只用于展示：控制操作（resume 的 `expected_seq` 及其 `challenge`）仍用 journal 的 `seq`。旧服务不发 `revisions`，页面就只按 `seq` 刷新。
 
 **设置。** `LEVI_AERI_POLICY_ROOT`：策略检查点目录，`GET policies` 列出它，`POST jobs` 只接受其中的检查点（未设置：没有检查点，由人复位场景）。测试：`tests/automatic/test_api_*.py`。
 

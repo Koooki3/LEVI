@@ -10,6 +10,7 @@ import type {
   ResetMode,
   RunEvent,
   RunProgress,
+  RunSnapshot,
 } from "./types";
 
 // ── State graph ───────────────────────────────────────────────────────────
@@ -292,6 +293,38 @@ export function nextPollDelay(opts: {
       ? IDLE_MS
       : ACTIVE_MS;
   return Math.min(MAX_BACKOFF_MS, base * 2 ** Math.min(opts.failures ?? 0, 5));
+}
+
+/** What the run window refreshes on. The metrics follow the journal, the
+ * labels and the manifest; the event list appends when the journal grows
+ * and reads its window again when `visibility` changes. A snapshot of an
+ * older server (no `revisions`) falls back to the journal `seq` alone.
+ * Controls never use these: resume sends the journal sequence. */
+export function displayRevisions(snapshot: RunSnapshot | null | undefined): {
+  journalSeq: number | undefined;
+  metricsKey: string | undefined;
+  visibility: string | undefined;
+} {
+  if (!snapshot) {
+    return {
+      journalSeq: undefined,
+      metricsKey: undefined,
+      visibility: undefined,
+    };
+  }
+  const found = snapshot.revisions;
+  if (!found) {
+    return {
+      journalSeq: snapshot.seq,
+      metricsKey: String(snapshot.seq),
+      visibility: undefined,
+    };
+  }
+  return {
+    journalSeq: found.journal_seq,
+    metricsKey: `${found.journal_seq}:${found.labels}:${found.manifest}`,
+    visibility: found.visibility,
+  };
 }
 
 // ── Durations ─────────────────────────────────────────────────────────────

@@ -274,6 +274,20 @@ export interface RunSnapshot {
   requirements?: Requirements | null;
   progress?: RunProgress | null;
   updated_at?: number;
+  /** Display versions (absent from an older server). Only for refreshing
+   * what the page shows; a control (resume) uses the journal `seq`. */
+  revisions?: RunRevisions;
+}
+
+/** A label is written beside the journal, so `seq` does not move when a
+ * person adds or corrects one: these opaque versions say when to read the
+ * metrics (journal, labels, manifest) or the event window (visibility)
+ * again. */
+export interface RunRevisions {
+  journal_seq: number;
+  labels: string;
+  manifest: string;
+  visibility: string;
 }
 
 export interface RunEvent {

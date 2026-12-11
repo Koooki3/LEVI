@@ -119,18 +119,33 @@ export function useRunSnapshot(runId: string): Polled<RunSnapshot> {
 
 const MAX_EVENTS = 400;
 
-/** The event tail, fetched again (from the last `seq`) when the run's `seq`
- * moves. `loaded` turns true after the first fetch worked (before it, an empty
- * list means nothing); `error` is the last failure, kept until a fetch works,
- * and `retry` fetches again from the last cursor. */
-export function useRunEvents(runId: string, seq: number | undefined) {
+/**
+ * The event tail. When the journal grows (`seq` moves) the events after the
+ * cursor are appended. When `visibility` changes (a person's label showed an
+ * ending that was hidden; the journal need not move) the window on screen is
+ * read again from its first event and replaced, not appended to. An older
+ * server sends no `visibility`: then only `seq` drives it. `loaded` turns true
+ * after the first fetch worked (before it, an empty list means nothing);
+ * `error` is the last failure, kept until a fetch works, and `retry` fetches
+ * again from the last cursor.
+ */
+export function useRunEvents(
+  runId: string,
+  seq: number | undefined,
+  visibility?: string,
+) {
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const cursor = useRef(0);
+  const shown = useRef<RunEvent[]>([]);
+  // The visibility the list on screen was read under.
+  const readUnder = useRef<string | undefined>(undefined);
   useEffect(() => {
     cursor.current = 0;
+    shown.current = [];
+    readUnder.current = undefined;
     setEvents([]);
     setLoaded(false);
     setError("");
@@ -139,26 +154,47 @@ export function useRunEvents(runId: string, seq: number | undefined) {
     if (seq === undefined) return;
     let stopped = false;
     const controller = new AbortController();
+    const show = (list: RunEvent[]) => {
+      shown.current = list;
+      setEvents(list);
+    };
+    const again = cursor.current > 0 && visibility !== readUnder.current;
     (async () => {
       try {
+        let after = again
+          ? Math.max((shown.current[0]?.seq ?? 1) - 1, 0)
+          : cursor.current;
+        const fresh: RunEvent[] = [];
         for (let page = 0; page < 20 && !stopped; page++) {
           const got = await automaticApi.events(
             runId,
-            cursor.current,
+            after,
             controller.signal,
           );
           if (stopped) return;
-          if (got.events.length)
-            setEvents((old) => [...old, ...got.events].slice(-MAX_EVENTS));
-          cursor.current = Math.max(cursor.current, got.next);
+          after = Math.max(after, got.next);
+          if (again) {
+            fresh.push(...got.events);
+          } else {
+            // Appended page by page: the cursor moves with what is shown.
+            if (got.events.length)
+              show([...shown.current, ...got.events].slice(-MAX_EVENTS));
+            cursor.current = Math.max(cursor.current, after);
+          }
           if (got.events.length < 200) break;
         }
         if (stopped) return;
+        if (again) {
+          show(fresh.slice(-MAX_EVENTS));
+          cursor.current = Math.max(cursor.current, after);
+        }
+        readUnder.current = visibility;
         setLoaded(true);
         setError("");
       } catch (caught) {
         if (stopped || (caught as Error)?.name === "AbortError") return;
-        // The next change of `seq`, or the retry button, tries again.
+        // The next change of `seq` or `visibility`, or the retry button,
+        // tries again.
         setError(caught instanceof Error ? caught.message : String(caught));
       }
     })();
@@ -166,7 +202,7 @@ export function useRunEvents(runId: string, seq: number | undefined) {
       stopped = true;
       controller.abort();
     };
-  }, [runId, seq, revision]);
+  }, [runId, seq, visibility, revision]);
   const retry = useCallback(() => setRevision((n) => n + 1), []);
   return { events, loaded, error, retry };
 }
@@ -303,12 +339,16 @@ export function useRunRollouts(
   return { data, error, loading };
 }
 
-/** The metrics report, fetched again when the run's `seq` moves. */
-export function useRunMetrics(runId: string, seq: number | undefined) {
+/**
+ * The metrics report, fetched again when `revision` changes: the journal,
+ * the labels or the manifest moved (see `displayRevisions`). A label alone
+ * does not move the journal `seq`, so `seq` is not enough here.
+ */
+export function useRunMetrics(runId: string, revision: string | undefined) {
   const [report, setReport] = useState<MetricsReport | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (seq === undefined) return;
+    if (revision === undefined) return;
     let stopped = false;
     const controller = new AbortController();
     automaticApi
@@ -326,6 +366,6 @@ export function useRunMetrics(runId: string, seq: number | undefined) {
       stopped = true;
       controller.abort();
     };
-  }, [runId, seq]);
+  }, [runId, revision]);
   return { report, error };
 }

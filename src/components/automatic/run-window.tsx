@@ -19,6 +19,7 @@ import { RequirementsCard } from "./requirements-card";
 import { RolloutSetsSection } from "./rollout-sets";
 import {
   currentEpisodeText,
+  displayRevisions,
   isBlind,
   stepProgressText,
   mergeCard,
@@ -44,8 +45,11 @@ export function RunWindow({ runId }: { runId: string }) {
   const { t } = useLocale();
   const poll = useRunSnapshot(runId);
   const snapshot = poll.data;
-  const eventLog = useRunEvents(runId, snapshot?.seq);
-  const metrics = useRunMetrics(runId, snapshot?.seq);
+  // A label does not move the journal seq: the metrics and the event list
+  // follow the snapshot's display versions. Controls keep the journal seq.
+  const shown = displayRevisions(snapshot);
+  const eventLog = useRunEvents(runId, shown.journalSeq, shown.visibility);
+  const metrics = useRunMetrics(runId, shown.metricsKey);
   const subtaskLoop = isSubtaskLoop(snapshot?.reset_mode);
   const subtasks = useRunSubtasks(runId, snapshot?.seq, subtaskLoop);
   const { confirm, dialog } = useConfirm();

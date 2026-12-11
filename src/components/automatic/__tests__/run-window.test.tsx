@@ -440,3 +440,63 @@ describe("the scene question", () => {
     expect(button(host, "Send answers")!.disabled).toBe(true);
   });
 });
+
+describe("display revisions (a label does not move the journal)", () => {
+  test("labelling at the same sequence asks for the metrics again, reads the event window again and still resumes on the journal sequence", async () => {
+    let snap = snapshot({
+      pending_card: card(),
+      revisions: {
+        journal_seq: 41,
+        labels: "l1",
+        manifest: "m1",
+        visibility: "v1",
+      },
+    });
+    const m = open(snap, {
+      "GET runs/run-1": () => snap,
+      "POST runs/run-1/labels": () => {
+        // The label is written beside the journal: same seq, new versions.
+        snap = {
+          ...snap,
+          revisions: {
+            journal_seq: 41,
+            labels: "l2",
+            manifest: "m1",
+            visibility: "v2",
+          },
+        };
+        return { label: "failure", revealed: true, card: card() };
+      },
+      "POST runs/run-1/resume": () => ({ result: "applied" }),
+    });
+    const metricsCalls = () =>
+      m.calls.filter((c) => c.path === "runs/run-1/metrics").length;
+    const windowCalls = () =>
+      m.calls.filter((c) => c.path === "runs/run-1/events?after=0&limit=200")
+        .length;
+    const { host } = await render(<RunWindow runId="run-1" />);
+    await waitFor(() => button(host, "Failure"));
+    await waitFor(() => metricsCalls() === 1 && windowCalls() === 1);
+    await waitFor(() => host.querySelectorAll(".ar-timeline li").length === 2);
+    await click(button(host, "Failure")!);
+    await waitFor(() => metricsCalls() === 2, { label: "metrics again" });
+    await waitFor(() => windowCalls() === 2, { label: "the window again" });
+    await flush(20);
+    // The window was replaced, not appended to.
+    expect(host.querySelectorAll(".ar-timeline li").length).toBe(2);
+    // A control still carries the journal sequence, not a display version.
+    await click(button(host, "Resume the run…")!);
+    const dialog = (await waitFor(() =>
+      document.querySelector("[role=dialog]"),
+    )) as HTMLElement;
+    for (const box of Array.from(
+      dialog.querySelectorAll("input[type=checkbox]"),
+    ))
+      await click(box);
+    await click(button(dialog, "Confirm and resume")!);
+    await flush();
+    const sent = m.calls.find((c) => c.path === "runs/run-1/resume")!;
+    expect(sent.body).toMatchObject({ expected_seq: 41, challenge: "chal-1" });
+    expect(JSON.stringify(sent.body)).not.toContain("l2");
+  });
+});

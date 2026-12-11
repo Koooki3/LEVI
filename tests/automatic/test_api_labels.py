@@ -4,6 +4,8 @@ shows how the automatic system judged an episode before the operator gave
 a success or failure label."""
 
 import json
+import os
+from pathlib import Path
 
 import pytest
 from test_api_common import (
@@ -150,3 +152,84 @@ def test_nothing_reveals_the_verdict_before_the_label(client, run):
     assert report["agreement"]["total"]["operator_decided"] == 0
     snapshot = client.get(f"{BASE}/runs/{run_id}").json()
     assert snapshot["pending_card"] is None
+
+
+# --- display revisions (L2-AERI-RUN-REVISIONS) -------------------------------------
+# A label is written beside the journal, not into it: the journal sequence
+# stays where it was, so the page cannot use it to know that the metrics or
+# the hidden endings changed. The snapshot carries its own versions for that.
+
+
+def revisions(client, run_id):
+    snap = client.get(f"{BASE}/runs/{run_id}").json()
+    assert snap["revisions"]["journal_seq"] == snap["seq"]
+    return snap["seq"], snap["revisions"]
+
+
+def run_dir_of(run_id):
+    return launch.read_record(launch.index_path(run_id))["run_dir"]
+
+
+def test_a_label_moves_the_labels_revision_and_keeps_the_sequence(client, run):
+    run_id, (first, _) = run
+    seq, before = revisions(client, run_id)
+    assert set(before) == {"journal_seq", "labels", "manifest", "visibility"}
+    # "discarded" is a label but reveals nothing.
+    assert label(client, run_id, first, "discarded").status_code == 200
+    seq2, after = revisions(client, run_id)
+    assert seq2 == seq
+    assert after["labels"] != before["labels"]
+    assert after["visibility"] == before["visibility"]
+    assert after["manifest"] == before["manifest"]
+    # Reading again without a change gives the same versions.
+    assert revisions(client, run_id) == (seq, after)
+
+
+def test_a_revealing_label_moves_the_visibility_revision(client, run):
+    run_id, (first, _) = run
+    seq, before = revisions(client, run_id)
+    assert label(client, run_id, first, "success").json()["revealed"] is True
+    seq2, after = revisions(client, run_id)
+    assert seq2 == seq
+    assert after["visibility"] != before["visibility"]
+    assert after["labels"] != before["labels"]
+    # The events route shows what the new visibility version stands for.
+    events = client.get(f"{BASE}/runs/{run_id}/events", params={"limit": 500}).json()
+    assert sum(e["reason"] == api.HIDDEN for e in events["events"]) > 0
+
+
+def test_a_correction_moves_the_labels_revision_only(client, run):
+    run_id, (first, _) = run
+    assert label(client, run_id, first, "success").status_code == 200
+    seq, before = revisions(client, run_id)
+    again = label(client, run_id, first, "failure")
+    assert again.status_code == 200 and again.json()["revealed"] is True
+    seq2, after = revisions(client, run_id)
+    assert seq2 == seq
+    assert after["labels"] != before["labels"]
+    # Still revealed: the endings shown do not change.
+    assert after["visibility"] == before["visibility"]
+
+
+def test_a_rewritten_manifest_moves_the_manifest_revision(client, run):
+    run_id, _ = run
+    seq, before = revisions(client, run_id)
+    folder = Path(run_dir_of(run_id))
+    path = folder / "manifest.json"
+    kept = json.loads(path.read_text()) if path.exists() else {}
+    fresh = folder / "manifest.json.next"
+    fresh.write_text(json.dumps({**kept, "note": "rewritten"}))
+    os.replace(fresh, path)
+    seq2, after = revisions(client, run_id)
+    assert seq2 == seq
+    assert after["manifest"] != before["manifest"]
+    assert after["labels"] == before["labels"]
+
+
+def test_revisions_carry_no_path_and_no_verdict(client, run, tmp_path):
+    run_id, _ = run
+    _, found = revisions(client, run_id)
+    text = json.dumps(found)
+    assert str(tmp_path) not in text
+    for word in ("goal_verified", "horizon_exhausted", "success", "failure"):
+        assert word not in text, word

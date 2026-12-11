@@ -24,7 +24,7 @@ RUN_KEYS = {
     "run_id", "state", "seq", "reset_mode", "scene_check", "execution_mode",
     "episodes", "counters", "pending_card", "scene_question", "challenge",
     "runner", "updated_at", "requirements", "progress", "resume_terminal_only",
-    "scene_answer_terminal_only",
+    "scene_answer_terminal_only", "revisions",
 }  # fmt: skip
 
 
@@ -190,6 +190,14 @@ def test_snapshot_events_metrics_of_a_finished_run(client, tmp_path, roots):
     }
     assert snap["episodes"]["done"] == 2 and snap["episodes"]["total"] == 2
     assert snap["challenge"] and snap["seq"] > 5
+    # Display versions (L2-AERI-RUN-REVISIONS): the journal's own sequence
+    # and opaque versions of the labels, the manifest and the visibility.
+    assert snap["revisions"]["journal_seq"] == snap["seq"]
+    assert set(snap["revisions"]) == {"journal_seq", "labels", "manifest", "visibility"}
+    assert all(
+        isinstance(snap["revisions"][k], str)
+        for k in ("labels", "manifest", "visibility")
+    )
 
     events = client.get(f"{BASE}/runs/{name}/events", params={"limit": 3}).json()
     assert len(events["events"]) == 3
