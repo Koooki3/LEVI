@@ -132,6 +132,47 @@ def test_a_live_owner_whose_executable_was_deleted_keeps_its_groups(tmp_path):
         worker.wait()
 
 
+REGISTRY_STATES = {
+    "missing": None,
+    "valid": b"[]",
+    "empty": b"",
+    "truncated": b'[{"pid": 1, "kind": "sam3"',
+    "not-utf8": b"\xff\xfe[]",
+}
+REGISTRY_OPS = ("track", "untrack", "stop_owned", "reclaim")
+
+
+@pytest.mark.parametrize("op", REGISTRY_OPS)
+@pytest.mark.parametrize("content", REGISTRY_STATES)
+def test_a_damaged_registry_is_kept_aside_by_every_writer(tmp_path, content, op):
+    """INV-12, every registry state x every operation that rewrites it: a file
+    that exists and does not parse is the only record of the groups it lists,
+    so its bytes survive in a ``.corrupt-<ns>`` sibling, and the rewritten
+    registry parses (before 2026-12-12 it was silently replaced by ``[]``)."""
+    before = REGISTRY_STATES[content]
+    registry = tmp_path / "processes.json"
+    if before is not None:
+        registry.write_bytes(before)
+    process = group("sleep 60") if op == "track" else None
+    try:
+        if op == "track":
+            assert children.track(process, "sam3", "x", state=tmp_path)
+        elif op == "untrack":
+            children.untrack(2**22 + 1, state=tmp_path)
+        else:
+            getattr(children, op)(grace=0.5, state=tmp_path)
+    finally:
+        if process is not None:
+            os.killpg(process.pid, 9)
+            process.wait()
+    kept = sorted(tmp_path.glob("processes.json.corrupt-*"))
+    damaged = content not in ("missing", "valid")
+    assert [p.read_bytes() for p in kept] == ([before] if damaged else [])
+    rows = json.loads(registry.read_text())
+    assert isinstance(rows, list)
+    assert len(rows) == (1 if op == "track" else 0)
+
+
 def test_a_reused_pid_is_never_signalled():
     process = group("sleep 60")
     try:
