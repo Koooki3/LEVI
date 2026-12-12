@@ -54,7 +54,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = ROOT  # whose commits are measured and attested (the tests point it at a scratch repository)
 EWK = ROOT / ".claude" / "skills" / "engineering-workflow" / "scripts" / "ewk.py"
 KEY_NAME, KEY_BYTES = "ri-operator.key", 32
 AGGREGATE = {
@@ -152,21 +151,21 @@ def _git(cwd: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def _show(commit: str, path: str) -> bytes:
+def _show(repo: Path, commit: str, path: str) -> bytes:
     return subprocess.run(
-        ["git", "-C", str(REPO), "show", f"{commit}:{path}"],
+        ["git", "-C", str(repo), "show", f"{commit}:{path}"],
         check=True,
         capture_output=True,
     ).stdout
 
 
-def _export(full: str, tree: str, target: Path) -> None:
+def _export(repo: Path, full: str, tree: str, target: Path) -> None:
     """The commit's files in ``target``, a repository of their own with one commit, so that EI's
     state check describes the measured tree and not the checkout around ``LEVI_RI_HOME``. Its tree
     hash must equal the commit's: the measured files are exactly that commit."""
     target.mkdir(parents=True)
     archive = subprocess.run(
-        ["git", "-C", str(REPO), "archive", "--format=tar", full],
+        ["git", "-C", str(repo), "archive", "--format=tar", full],
         check=True,
         capture_output=True,
     ).stdout
@@ -437,10 +436,10 @@ def claim(a: argparse.Namespace) -> dict:
     hypothesis = ledger.hypothesis(question, a.prediction, a.falsifier, a.alternative)
     aggregation = AGGREGATE[a.aggregate]
     canonical = r.contracts.canonical
-    shas = {arm: _git(REPO, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    shas = {arm: _git(a.repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
             for arm, ref in (("base", a.base), ("candidate", a.candidate))}  # fmt: skip
     trees = {
-        arm: _git(REPO, "rev-parse", f"{full}^{{tree}}") for arm, full in shas.items()
+        arm: _git(a.repo, "rev-parse", f"{full}^{{tree}}") for arm, full in shas.items()
     }
     method = _method_files(a.command, a.method_file)
     spec = {
@@ -503,7 +502,7 @@ def claim(a: argparse.Namespace) -> dict:
     try:
         exports = {"base": work / "base", "candidate": work / "candidate"}
         for arm, target in exports.items():
-            _export(shas[arm], trees[arm], target)
+            _export(a.repo, shas[arm], trees[arm], target)
         python = _environment(work / "env")
         _check_imports(python, exports)
         values = measure(a.command, exports, a.pairs, evidence, python=python,
@@ -609,9 +608,9 @@ def attest(a: argparse.Namespace) -> dict:
     ledger = r.ledger.Ledger(ledger_path)
     discovery = r.discovery.Discovery(ledger)
     ref, _, path = a.artifact.partition(":")
-    full = _git(REPO, "rev-parse", "--verify", f"{ref}^{{commit}}")
-    parts = [f"commit {full} tree {_git(REPO, 'rev-parse', f'{full}^{{tree}}')}"]
-    parts += [f"covers {p} {_sha256(_show(full, p))}" for p in a.covers]
+    full = _git(a.repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    parts = [f"commit {full} tree {_git(a.repo, 'rev-parse', f'{full}^{{tree}}')}"]
+    parts += [f"covers {p} {_sha256(_show(a.repo, full, p))}" for p in a.covers]
     parts += [f"log {Path(f).name} {_sha256(Path(f).read_bytes())}" for f in a.log]
     question = ledger.question(a.question)
     if a.supersedes:
@@ -626,7 +625,7 @@ def attest(a: argparse.Namespace) -> dict:
         )
     record = r.contracts.VerificationAttestation(
         a.subject,
-        _sha256(_show(full, path)),
+        _sha256(_show(a.repo, full, path)),
         a.kind,
         tuple(a.verifier),
         tuple(a.assumption),
@@ -657,6 +656,11 @@ def status() -> dict:
     out["plans"] = {q["id"]: plans(discovery, q["id"]) for q in out["questions"]}
     out["unfinished_work"] = sorted(p.name for p in (where / "work").glob("*"))
     return out
+
+
+REPO_HELP = (
+    "git repository whose commits are measured or attested (default: this checkout)"
+)
 
 
 def _stopped(signum: int, _frame: object) -> None:
@@ -710,6 +714,7 @@ def main(argv: list[str] | None = None) -> int:
         help="why the same metric is measured on the same two trees again for this question",
     )
     c.add_argument("--task")
+    c.add_argument("--repo", type=Path, default=ROOT, help=REPO_HELP)
     c.add_argument("--discriminator")
     c.add_argument("command", nargs=argparse.REMAINDER)
     t = sub.add_parser(
@@ -735,6 +740,7 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--novelty", default="N0_UNREVIEWED")
     t.add_argument("--semantic-bridge-complete", action="store_true")
     t.add_argument("--note", default="")
+    t.add_argument("--repo", type=Path, default=ROOT, help=REPO_HELP)
     a = ap.parse_args(argv)
     if a.op == "init":
         ledger, key = init(home())

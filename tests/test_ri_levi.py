@@ -54,7 +54,7 @@ def home(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
+def repo(tmp_path):
     path = tmp_path / "repo"
     (path / "levi").mkdir(parents=True)
     (path / "levi" / "__init__.py").write_text("")
@@ -73,14 +73,13 @@ def repo(tmp_path, monkeypatch):
         git("add", "-A")
         git("commit", "-q", "-m", value)
         shas.append(git("rev-parse", "HEAD"))
-    monkeypatch.setattr(ri_levi, "REPO", path)
     return SimpleNamespace(path=path, git=git, two=shas[0], one=shas[1])
 
 
 def argv_of(
     repo, *, base=None, candidate=None, support=1.0, oppose=-1.0, extra=(), command=None
 ):
-    return ["claim", "--question", "q", "--prediction", "p", "--falsifier", "f", "--alternative", "a",
+    return ["claim", "--repo", str(repo.path), "--question", "q", "--prediction", "p", "--falsifier", "f", "--alternative", "a",
             "--metric", "v", "--unit", "u", "--direction", "min", "--support", str(support), "--oppose",
             str(oppose), "--pairs", "2", "--warmup", "0", "--value-regex", r"value (\d+)", "--base",
             base or repo.two, "--candidate", candidate or repo.one, *extra, "--",
@@ -172,20 +171,21 @@ def test_pairs_on_both_sides_of_zero_are_inconclusive_under_min(
 
 
 def test_the_plan_and_the_digest_of_what_is_measured_come_before_any_run(
-    home, repo, capsys, monkeypatch
+    home, repo, capsys, tmp_path
 ):
-    real, seen = ri_levi.measure, []
-
-    def measure(*args, **kwargs):
-        seen.append([r["discriminator"] for r in records(home) if r["kind"] == "plan"])
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(ri_levi, "measure", measure)
-    out = claim(capsys, repo)
+    seen = tmp_path / "seen"
+    # The measured command itself reads the ledger, so the order is observed where it matters.
+    look = (f"import re, sqlite3; db = sqlite3.connect('file:{home / 'ledger.sqlite3'}?mode=ro', uri=True); "
+            "cells = [str(v) for (n,) in db.execute(\"SELECT name FROM sqlite_master WHERE type='table'\") "
+            "for row in db.execute(f'SELECT * FROM \"{n}\"') for v in row if isinstance(v, (str, bytes))]; "
+            "found = sorted({m for c in cells for m in re.findall(r'\\[levi-spec [0-9a-f]{64}; trees [0-9a-f.]+\\]', c)}); "
+            f"open({str(seen)!r}, 'a').write(repr(found) + chr(10)); print('value', open('value.txt').read())")  # fmt: skip
+    out = claim(capsys, repo, command=["{python}", "-c", look])
     trees = [repo.git("rev-parse", f"{sha}^{{tree}}") for sha in (repo.two, repo.one)]
-    assert seen == [
-        [f"paired v [levi-spec {out['spec_sha256']}; trees {trees[0]}..{trees[1]}]"]
-    ]
+    expected = [f"[levi-spec {out['spec_sha256']}; trees {trees[0]}..{trees[1]}]"]
+    assert (
+        seen.read_text().splitlines() == [repr(expected)] * 4
+    )  # 2 pairs x 2 arms, no warmup
     with sqlite3.connect(
         home / "ledger.sqlite3"
     ) as db:  # the sealed dataset holds the specification
@@ -202,7 +202,10 @@ def test_the_plan_and_the_digest_of_what_is_measured_come_before_any_run(
         dataset["spec"]["commits"] == out["commits"]
         and list(dataset["spec"]["trees"].values()) == trees
     )
-    assert dataset["spec"]["command"] == READ_VALUE and dataset["spec"]["pairs"] == 2
+    assert (
+        dataset["spec"]["command"] == ["{python}", "-c", look]
+        and dataset["spec"]["pairs"] == 2
+    )
 
 
 def test_the_same_metric_on_the_same_trees_needs_a_reason_and_is_listed(
@@ -383,7 +386,7 @@ def test_a_stopped_claim_leaves_no_process_and_no_work_directory(home, repo, tmp
         f"import os, time; open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(120)",
     ]
     driver = (f"import importlib.util, sys; from pathlib import Path; s = importlib.util.spec_from_file_location('r', {str(SCRIPT)!r}); "
-              f"m = importlib.util.module_from_spec(s); s.loader.exec_module(m); m.REPO = Path({str(repo.path)!r}); sys.exit(m.main(sys.argv[1:]))")  # fmt: skip
+              f"m = importlib.util.module_from_spec(s); s.loader.exec_module(m); sys.exit(m.main(sys.argv[1:]))")  # fmt: skip
     err = (
         tmp_path / "err"
     )  # a file: the measured command inherits it, a pipe would wait for it
@@ -433,7 +436,7 @@ def test_an_attestation_binds_commit_tree_artifact_covered_files_and_log(
 ):
     log = tmp_path / "run.log"
     log.write_text("2 passed\n")
-    argv = ["attest", "--question", "invariants", "--subject", "INV-x: example", "--artifact",
+    argv = ["attest", "--repo", str(repo.path), "--question", "invariants", "--subject", "INV-x: example", "--artifact",
             f"{repo.one[:8]}:value.txt", "--kind", "EXACT_ARITHMETIC", "--verifier", "tests/test_x.py::test_y",
             "--engineering", "E1_LOGGED", "--validity", "M2_EXACT_CERTIFIED", "--assumption",
             "inputs of at most four digits", "--covers", "levi/__init__.py", "--log", str(log)]  # fmt: skip
@@ -451,9 +454,9 @@ def test_an_attestation_binds_commit_tree_artifact_covered_files_and_log(
         r for r in records(home, "invariants") if r["id"] == out["attestation"]
     ]
     assert record["note"] == out["note"] and "N0_UNREVIEWED" in json.dumps(record)
-    assert argv[8] == "EXACT_ARITHMETIC" and argv[14] == "M2_EXACT_CERTIFIED"
     fixed = [*argv, "--supersedes", out["attestation"]]
-    fixed[8], fixed[14] = "EMPIRICAL_PROTOCOL", "M0_HEURISTIC"
+    fixed[fixed.index("EXACT_ARITHMETIC")] = "EMPIRICAL_PROTOCOL"
+    fixed[fixed.index("M2_EXACT_CERTIFIED")] = "M0_HEURISTIC"
     assert ri_levi.main(fixed) == 0
     assert json.loads(capsys.readouterr().out)["note"].endswith(
         f"supersedes {out['attestation']}"
@@ -461,6 +464,6 @@ def test_an_attestation_binds_commit_tree_artifact_covered_files_and_log(
     with pytest.raises(SystemExit, match="is not an attestation of this question"):
         ri_levi.main([*argv, "--supersedes", "0" * 64])
     # RI's anti-conflation rule (I7) holds through the adapter: a test run alone is not exact proof
-    bad = [*argv[:8], "EMPIRICAL_PROTOCOL", *argv[9:]]
+    bad = [("EMPIRICAL_PROTOCOL" if v == "EXACT_ARITHMETIC" else v) for v in argv]
     with pytest.raises(RIError):
         ri_levi.main(bad)

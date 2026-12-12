@@ -36,7 +36,8 @@ The ledger (`ledger.sqlite3`), RI's receipts and the EI evidence of every claim 
 `LEVI_RI_HOME`; the default is `lab/ri` of the main checkout, which git ignores. `init` also makes the
 operator key `ri-operator.key` (32 random bytes, mode 0600, written whole or not at all, kept if it
 exists; a key of another size is refused, never replaced). It authenticates RI's receipts; nothing
-prints it, and `scripts/agent_guard.py` refuses commands that name it.
+prints it, and `scripts/agent_guard.py` refuses commands that name it. `claim` and `attest` work on the
+commits of this checkout; `--repo PATH` names another git repository.
 
 ## A claim
 

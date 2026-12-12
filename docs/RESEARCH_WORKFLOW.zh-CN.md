@@ -32,7 +32,8 @@ scripts/dev-env.sh                      # uv sync --group dev --group research�
 台账（`ledger.sqlite3`）、RI 的回执和每条结论的 EI 证据都放在 `LEVI_RI_HOME`，默认是主检出的
 `lab/ri`（git 忽略）。`init` 还会生成操作员密钥 `ri-operator.key`（32 个随机字节，权限 0600，要么完整写入、
 要么不写，已存在就保留；长度不对的密钥会被拒绝，不会被替换）。它用来认证 RI 的回执；任何命令都不打印它，
-`scripts/agent_guard.py` 拒绝提到它的命令。
+`scripts/agent_guard.py` 拒绝提到它的命令。`claim` 和 `attest` 默认处理本检出的提交；`--repo PATH`
+指定另一个 git 仓库。
 
 ## 一条结论（claim）
 
