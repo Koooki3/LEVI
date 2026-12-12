@@ -225,6 +225,7 @@ def spellings(rel_from_hub: str) -> list[tuple[str, str]]:
         rel = "/".join(rest)
         for p in (rel, "./" + rel, "x/../" + rel, rel.replace("/", "//", 1)):
             out += [(cwd, f"cat {p}"), (cwd, f"head -c 10 {p}"), (cwd, f"python3 -c \"open('{p}').read()\"")]
+            out += [(cwd, f"wc -l < {p}"), (cwd, f"python3 - < {p}")]  # a redirection names it too (M1)
         for j in range(1, len(rest)):
             out.append((cwd, f"cd {'/'.join(rest[:j])} && cat {'/'.join(rest[j:])}"))
     return out
@@ -241,6 +242,42 @@ def test_every_spelling_of_a_blind_file_is_refused(path):
     assert not missed, missed[:5]
     cwd, cmd = cases[-1]
     assert guard.check_bash(cmd, {"PWD": cwd, "LEVI_BLIND_ACCESS": "1"}) is None
+
+
+# A `cd` the shell may not keep, before a command (review 2026-12-12, B1: following only the last `cd`
+# let each of these through in front of a command the old guard refused).
+NOT_KEPT = [
+    "(cd /tmp); ",
+    "cd /tmp | true; ",
+    "pushd /tmp && popd && ",
+    "cd /tmp && cd - && ",
+    "D=$(cd /tmp && pwd); ",
+    "cd /nonexistent-dir; ",
+    "for d in /tmp; do cd $d; done; ",
+]
+REFUSED = [
+    (W, "rm -rf LEVI/.state/x"),
+    (W, "cp x data_robot/y"),
+    (W, "sed -i s/a/b/ LEVI/.state/config.toml"),
+    (W, "find LEVI/.state -delete"),
+    (W, "echo x > LEVI/.state/y"),
+    ("/".join([W, *HUB]), "grep -rn foo gold/"),
+    ("/".join([W, *HUB, "gold"]), "grep -rn x ."),
+    ("/".join([W, *HUB, "gold", "work"]), "ls -R ."),
+    ("/".join([W, *HUB]), "cat gold/work/screws-frozen/a.json"),
+    ("/".join([W, *HUB, "gold", "work"]), "cat screws-frozen/a.json"),
+    ("/".join([W, *HUB]), "wc -l < gold/work/generic-heldout/a.json"),
+]
+
+
+@pytest.mark.parametrize("prefix", NOT_KEPT)
+def test_a_refused_command_stays_refused_behind_a_cd_that_may_not_hold(prefix):
+    """Monotonic: a `cd` adds a place the rest may run in and never removes the one it started in."""
+    for cwd, cmd in REFUSED:
+        alone = guard.check_bash(cmd, {"PWD": cwd})
+        assert alone is not None, (cwd, cmd)
+        behind = guard.check_bash(prefix + cmd, {"PWD": cwd})
+        assert behind is not None and behind[0] == alone[0], (cwd, prefix + cmd, behind)
 
 
 def test_the_same_spellings_of_a_development_set_are_allowed():

@@ -258,24 +258,48 @@ def check_bash(cmd: str, env: dict[str, str]) -> tuple[str, str] | None:
     hit = _check_text(text, env)
     if hit:
         return hit
-    for m in re.finditer(r">{1,2}\s*([^\s;&|)]+)", text):
-        if _protected(m.group(1), env):
-            return _refuse("read-only", "source data, the product .state and user-level agent config are read-only")
     segs: list[list[str]] = []
     for line in re.split(r"(?<!\\)\n", text):  # shlex reads a newline as a space: one line at a time
         try:
             segs += _segments(line)
         except ValueError:  # unbalanced quotes (a heredoc body, say): read the raw words instead
             segs += [s.split() for s in re.split(r"&&|\|\||[;&|]", line)]
-    here = dict(env)  # follows `cd` / `pushd`: a path relative to a directory changed into is still that path
+    places = [{**env, "PWD": d} for d in _directories(segs, env)]
+    for m in re.finditer(r"(<|>{1,2})\s*([^\s;&|()<>]+)", text):  # redirection targets are paths too (M1)
+        for here in places:
+            if m.group(1) != "<" and _protected(m.group(2), here):
+                return _refuse("read-only", "source data, the product .state and user-level agent config are read-only")
+            hit = _check_blind_words([m.group(2)], here)
+            if hit:
+                return hit
     for seg in segs:
-        hit = _check_segment(seg, text, here) or _check_blind_words(seg, here)
-        if hit:
-            return hit
-        words = _strip_wrappers(seg)
-        if words and words[0] in ("cd", "pushd") and len(words) > 1 and words[1] not in ("-", "--"):
-            here["PWD"] = _abs(words[1], here)
+        for here in places:
+            hit = _check_segment(seg, text, here) or _check_blind_words(seg, here)
+            if hit:
+                return hit
     return None
+
+
+def _directories(segs: list[list[str]], env: dict[str, str]) -> list[str]:
+    """Every directory a part of the command may run in: where it starts, and every directory a `cd` or
+    `pushd` names, read from any of those. A `cd` the shell does not keep (a subshell, `$(...)`, a pipe, a
+    failed `cd` before `;`, `popd`, `cd -`) leaves the command where it was, and a loop runs earlier words
+    after a later `cd`: so every place is checked, the start included (review 2026-12-12: following only
+    the last `cd` let `(cd /tmp); rm -rf LEVI/.state/x` through)."""
+    found = [env.get("PWD", os.getcwd())]
+    targets = []
+    for seg in segs:
+        words = _strip_wrappers(seg)
+        if words and words[0] in ("cd", "pushd"):
+            named = [w for w in words[1:] if not w.startswith("-")]
+            targets.append(named[0] if named else str(HOME))
+    for _ in range(4):  # `cd a && cd b`: b is read from a
+        added = [d for d in dict.fromkeys(_abs(t, {**env, "PWD": f}) for t in targets for f in found)
+                 if d not in found]
+        if not added or len(found) > 64:
+            break
+        found += added
+    return found
 
 
 def _check_blind_words(seg: list[str], env: dict[str, str]) -> tuple[str, str] | None:
