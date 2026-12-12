@@ -111,6 +111,7 @@ CASES = [
         "f: new docstring",
     ),
     ("tests/test_a.py", "import sys\nsys.modules['x'] = sys\n", "stub 0 -> 1"),
+    ("tests/test_a.py", "from os import path\npath.sep = '/'\n", "stub 0 -> 1"),
     ("doc.zh-CN.md", "这是缓存问题，不是网络问题。\n", "zh_contrast"),
     ("doc.zh-CN.md", "原因不是网络而是缓存。\n", "zh_contrast"),
     ("doc.zh-CN.md", "规则写成检查，而不是散文。\n", "zh_contrast"),

@@ -7,6 +7,7 @@ import contextlib
 import fcntl
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -361,3 +362,25 @@ def test_the_norms_leg_runs_the_base_copy_of_the_check_when_the_base_has_one(tmp
     bare = run_norms(repo, bin_dir, "bare")
     assert bare.returncode == 0, bare.stderr
     assert bare.stdout.strip() == "BRANCH COPY"
+
+
+def test_the_norms_leg_fails_when_the_base_copy_cannot_be_read(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text('#!/bin/sh\nshift 2\nexec "$@"\n')
+    uv.chmod(0o755)
+    real_git = shutil.which("git")
+    # A git whose `show` fails leaves an empty copy that would exit 0 without -e.
+    shim = bin_dir / "git"
+    shim.write_text(f'#!/bin/sh\n[ "$1" = show ] && exit 128\nexec {real_git} "$@"\n')
+    shim.chmod(0o755)
+    ident = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for args in (["init", "-q", "-b", "main"], ["add", "scripts"], ["commit", "-qm", "base check"]):
+        if args[0] == "add":
+            (repo / "scripts" / "check_norms.py").write_text("raise SystemExit(1)\n")
+        subprocess.run([real_git, "-C", str(repo), *ident, *args], check=True, capture_output=True)
+    done = run_norms(repo, bin_dir, "main")
+    assert done.returncode != 0, done.stdout + done.stderr

@@ -218,7 +218,7 @@ def _def(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> Def:
 def _mocks(tree: ast.Module) -> int:
     imports = sum(
         any(a.name in MOCK_MODULES for a in n.names)
-        if isinstance(n, ast.Import)
+        if isinstance(n, (ast.Import, ast.ImportFrom))
         else n.module in MOCK_MODULES
         or any(f"{n.module}.{a.name}" in MOCK_MODULES for a in n.names)
         for n in ast.walk(tree)
@@ -269,7 +269,7 @@ def _stubs(tree: ast.Module) -> int:
     modules = {
         (a.asname or a.name.partition(".")[0])
         for n in ast.walk(tree)
-        if isinstance(n, ast.Import)
+        if isinstance(n, (ast.Import, ast.ImportFrom))
         for a in n.names
     }
     targets = [
