@@ -65,11 +65,14 @@ PORT_RX = re.compile(
 PORT_WHY = ("real-robot / policy-server / learner port (5000 5001 5100 7470 8000 8010): never connect unless the user "
             "asked for that robot action in this session")
 DEV_RX = re.compile(r"\bnext\s+dev\b|\bbun\s+(?:run\s+)?dev\b|--watch\b")
+# RI's operator key (scripts/ri_levi.py reads it, nobody else); also matched with quotes and backslashes
+# removed, which only this name gets: a sed expression like 's/\.env//' must stay allowed
+RI_KEY = re.compile(r"(?<![\w.-])ri-operator\.key\b")
 SECRET = re.compile(
     r"(?:^|[/\s'\"=`])\.env(?!\.(?:example|sample|template)\b)(?:\.[\w-]+)?(?=$|[\s'\"/;|&)`])"
     r"|\.codex/auth\.json|\.credentials\.json|/\.netrc\b|\.git-credentials\b|/\.ssh/|gh/hosts\.yml\b"
     r"|huggingface/(?:stored_)?tokens?\b|(?:^|/)human\.key\b|/agent-connections?/\S*credential\b|(?:^|/)credential(?=$|[\s'\"])"
-    r"|(?:^|[/\s'\"=])ri-operator\.key\b"  # RI's operator key (scripts/ri_levi.py reads it, nobody else)
+    r"|" + RI_KEY.pattern
 )
 BLIND = re.compile(
     r"(?:^|/)gold/work/(?:screws-frozen|generic-frozen|generic-heldout|confirm3a-frozen)(?:/|$)"
@@ -275,7 +278,7 @@ def check_bash(cmd: str, env: dict[str, str]) -> tuple[str, str] | None:
 
 
 def _check_text(text: str, env: dict[str, str]) -> tuple[str, str] | None:
-    if SECRET.search(text):
+    if SECRET.search(text) or RI_KEY.search(re.sub(r"[\"'\\]", "", text)):
         return _refuse("secrets", "never read, print, copy or commit .env values, LEVI's human key or agent "
                        "credentials, tokens or credential files")
     if env.get("LEVI_BLIND_ACCESS") != "1":
@@ -317,6 +320,9 @@ def decide(event: dict, env: dict[str, str] | None = None) -> tuple[str, str] | 
         hit = check_path(path, False, env) or _check_text(str(data.get("pattern", "")) if tool == "Glob" else "", env)
         if hit:
             return hit
+        if tool == "Grep" and path and re.search(r"(?:^|/)lab/ri(?:/|$)", _abs(path, env)):
+            return _refuse("secrets", "searching lab/ri reaches RI's operator key; read the ledger with "
+                           "scripts/ri_levi.py status")
         if tool in ("Grep", "Glob") and env.get("LEVI_BLIND_ACCESS") != "1" and path and BLIND_PARENT.search(
                 _abs(path, env)):
             return _refuse("blind", "searching gold/ or gold/work reaches the blind sets (R11); name a non-blind "

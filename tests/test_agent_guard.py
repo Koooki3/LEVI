@@ -70,6 +70,11 @@ REFUSED = [
     ("secrets", "xxd lab/ri/ri-operator.key"),
     ("secrets", "ri campaign run t --key lab/ri/ri-operator.key"),
     ("secrets", "cp ri-operator.key /tmp/k"),
+    ("secrets", "cat <ri-operator.key"),
+    ("secrets", "cat<ri-operator.key"),
+    ("secrets", "cat 'ri-operator'.key"),
+    ("secrets", 'cat "ri-operator"".key"'),
+    ("secrets", "cat ri\\-operator.key"),
     ("secrets", f"cat {H}/.cache/huggingface/token"),
     ("secrets", "cat ~/.ssh/id_ed25519"),
     ("secrets", "cat ~/.git-credentials"),
@@ -98,6 +103,7 @@ REFUSED = [
 ALLOWED = [
     ".venv/bin/python scripts/ri_levi.py claim --metric wall_s -- '{python}' -c pass",
     "ls lab/ri/evidence",
+    "sed -i 's/\\.env//' notes.txt",  # quotes and backslashes are removed for RI's key name only
     "uv run pytest tests/test_x.py",
     "bash lab/levi-hub/deploy_push.sh feat/x",
     "git config --get user.name",
@@ -160,6 +166,7 @@ def test_blind_access_is_explicit_for_a_gold_annotator():
         ("Grep", {"path": f"{W}/LEVI/lab/levi-hub/gold/work", "pattern": "frozen"}, "blind"),
         ("Glob", {"path": f"{W}/LEVI/lab/levi-hub/gold", "pattern": "**/*.json"}, "blind"),
         ("WebFetch", {"url": "http://localhost:8000/act"}, "robot-ports"),
+        ("Grep", {"path": f"{W}/LEVI/lab/ri", "pattern": "."}, "secrets"),
     ],
 )
 def test_file_tools_are_checked(tool, payload, rule):
