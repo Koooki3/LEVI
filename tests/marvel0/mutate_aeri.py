@@ -34,7 +34,6 @@ COPIED = (
     "scripts/check_aeri_prompts.py",
     "scripts/aeri_page_stop.py",
     "docs/MARVEL0_AERI_RUN.md",
-    "src/components/marvel0/__tests__/marvel0-aeri-run.samples.json",
     "src/components/marvel0/__tests__/marvel0-aeri-run.answers.json",
     "pyproject.toml",
 )

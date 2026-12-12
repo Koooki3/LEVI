@@ -1,5 +1,4 @@
-"""``src/components/marvel0/__tests__/marvel0-aeri.samples.json`` and
-``tests/marvel0/fixtures/aeri_ready.sample.json``: the committed documents and
+"""``tests/marvel0/fixtures/aeri_ready.sample.json``: the committed documents and
 answers of the AERI preparation card that the frontend tests parse with the
 page's own readers. They are what the backend builds
 (``regen_aeri_ready_sample.py``), so a field the backend renames, drops or adds
@@ -12,7 +11,6 @@ import time
 
 import pytest
 from regen_aeri_ready_sample import (
-    FIXTURE,
     REGENERATE,
     ROOT,
     SAMPLE,
@@ -46,8 +44,8 @@ def sample(built):
     return json.loads(built)
 
 
-@pytest.mark.parametrize("path", [SAMPLE, FIXTURE], ids=["frontend", "fixture"])
-def test_the_committed_file_is_what_the_backend_builds(path, built):
+def test_the_committed_file_is_what_the_backend_builds(built):
+    path = SAMPLE
     name = path.relative_to(ROOT)
     assert path.is_file(), f"{name} is missing; create it with: {REGENERATE}"
     assert path.read_text() == built, (

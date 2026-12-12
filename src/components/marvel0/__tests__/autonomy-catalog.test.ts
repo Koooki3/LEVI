@@ -138,7 +138,13 @@ describe("what the backend names by code is worded", () => {
 
   test("the refusals of the preparation card, of the live service and of the leftovers", () => {
     const sample = JSON.parse(
-      readFileSync(join(import.meta.dir, "marvel0-aeri.samples.json"), "utf8"),
+      readFileSync(
+        join(
+          import.meta.dir,
+          "../../../../tests/marvel0/fixtures/aeri_ready.sample.json",
+        ),
+        "utf8",
+      ),
     );
     const codes = [
       ...sample.codes.errors,

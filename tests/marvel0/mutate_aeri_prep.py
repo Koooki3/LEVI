@@ -30,7 +30,6 @@ PKG = ROOT / "levi" / "marvel0"
 COPIED = (
     "levi",
     "tests",
-    "src/components/marvel0/__tests__/marvel0-aeri.samples.json",
     "src/components/marvel0/autonomy-logic.ts",
     "docs/SUPERVISION.md",
     "pyproject.toml",
