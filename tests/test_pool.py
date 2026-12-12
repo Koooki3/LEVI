@@ -775,6 +775,43 @@ def test_an_earlier_export_of_the_same_name_is_not_a_source(pool, monkeypatch):
         settings.check_export_target(old / "nested", [str(old)])
 
 
+@pytest.mark.parametrize("made", ["empty", "with a file"])
+def test_a_directory_made_at_the_target_while_publishing_is_never_written_over(
+    pool, monkeypatch, made
+):
+    """INV-19: an export appears at its target whole or not at all, and never over
+    data. A directory someone makes there after the existence check is replaced
+    only when empty (rename(2)); with anything in it the publish fails and it is
+    left as it was. Pins the rename: shutil.move would nest the export inside it."""
+    rec = Recipe(
+        name="race",
+        categories=["human", "rollout"],
+        tasks=["stack the plates", "pour water into cup"],
+        per_task_cap=1,
+        seed=0,
+    )
+    target = pool["out"] / "exports" / "race-v1"
+    real = Path.rename
+
+    def rename(self, dest):
+        if Path(dest) == target:
+            target.mkdir()
+            if made == "with a file":
+                (target / "keep.txt").write_text("theirs")
+        return real(self, dest)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    if made == "empty":
+        _, _, record = _export(pool, rec, format="lerobot_v21", name="race-v1")
+        assert record["episodes"] and not (target / "keep.txt").exists()
+        assert not (target.parent / ".race-v1.partial").exists()
+    else:
+        with pytest.raises(OSError):
+            _export(pool, rec, format="lerobot_v21", name="race-v1")
+        assert sorted(p.name for p in target.iterdir()) == ["keep.txt"]
+        assert (target / "keep.txt").read_text() == "theirs"
+
+
 def test_path_guards(pool, monkeypatch):
     monkeypatch.setenv("LEVI_EXPORT_ROOTS", f"{pool['out']},{pool['root']}")
     sources = [str(pool["root"] / "collect/data")]
