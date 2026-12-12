@@ -243,9 +243,12 @@ def test_two_legal_slow_replies_preserve_ready_across_own_heartbeat(setup):
         assert provider.reachable()
 
 
-@pytest.mark.parametrize("mode", ["human_assisted", "single_reset_policy"])
+@pytest.mark.parametrize(
+    ("mode", "late_s"),
+    [("human_assisted", 0), ("single_reset_policy", 0), ("single_reset_policy", 0.15)],
+)
 def test_actual_execute_file_worker_clock_and_legitimate_modes(
-    setup, tmp_path, monkeypatch, mode
+    setup, tmp_path, monkeypatch, mode, late_s
 ):
     import threading
     from dataclasses import replace
@@ -258,8 +261,17 @@ def test_actual_execute_file_worker_clock_and_legitimate_modes(
     (tmp_path / "run").mkdir()
     r = rig(tmp_path / "run", monkeypatch, mode)
     cfg = r.job["config"]
+    # The wait for the worker's dispatch below runs inside the drive loop, so it
+    # must end well inside the reset motion token's life, (reset_max_steps + 10)
+    # periods x 4 (orchestrator._start). At the rig's 1 ms period that was 64 ms,
+    # and a poll that late under load expired the token: FAULT_LOCKED,
+    # "motion_refused: step 2: expired" (L2-AERI-RESET-JUDGEMENT-FLAKY).
+    wait_s, period_ns = 1, 40_000_000
+    assert 2 * wait_s * 10**9 <= (cfg.reset_max_steps + 10) * period_ns * 4
     r.job["config"] = replace(
-        cfg, termination=replace(cfg.termination, allow_early_stop=False)
+        cfg,
+        control_period_ns=period_ns,
+        termination=replace(cfg.termination, allow_early_stop=False),
     )
     c = r.job["contract"]
     value = setup[0].value
@@ -294,6 +306,7 @@ def test_actual_execute_file_worker_clock_and_legitimate_modes(
     calls = []
     phases = []
     reset_started = threading.Event()
+    reset_submitted = []  # when the reset judgement was handed to the worker
 
     def ask(spec, item, folder, names, cancel):
         calls.append(item["kind"])
@@ -324,13 +337,16 @@ def test_actual_execute_file_worker_clock_and_legitimate_modes(
 
     class StartedFileProvider(original_provider):
         def submit(self, request):
+            active = self.kind == "reset_judgement" and not request[
+                "request_id"
+            ].endswith(":final")
+            if active:
+                reset_submitted.append(time.monotonic())
             ticket = super().submit(request)
-            if self.kind == "reset_judgement" and not request["request_id"].endswith(
-                ":final"
-            ):
-                # Six synthetic 1 ms steps can finish before worker dispatch.
+            if active:
+                # Six synthetic steps can finish before worker dispatch.
                 # Synchronize this assertion's precondition, not its outcome.
-                assert reset_started.wait(1), "reset_active callback did not start"
+                assert reset_started.wait(wait_s), "reset_active callback did not start"
             return ticket
 
     done = threading.Event()
@@ -400,6 +416,10 @@ def test_actual_execute_file_worker_clock_and_legitimate_modes(
 
     def poll():
         while not done.wait(0.002):
+            # late_s: the worker's poll comes that late after the reset
+            # judgement was handed over, as under load (L2-AERI-RESET-JUDGEMENT-FLAKY).
+            if reset_submitted and time.monotonic() < reset_submitted[0] + late_s:
+                continue
             worker.poll()
 
     thread = threading.Thread(target=poll)
