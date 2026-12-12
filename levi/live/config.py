@@ -679,6 +679,8 @@ class Config:
             problems.append("pipeline.max_attempts must be >= 1")
         if r.report_keep < 1:
             problems.append("resources.report_keep must be >= 1")
+        if r.log_max_mb < 0:
+            problems.append("resources.log_max_mb must be >= 0")
         # No roots is valid here (``status``, ``doctor``, ``init`` need none);
         # a command that watches refuses it in ``preflight``.
         if not all(isinstance(x, str) and x for x in w.roots):

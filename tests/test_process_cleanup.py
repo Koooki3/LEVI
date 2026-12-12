@@ -2,6 +2,7 @@
 service stops or reclaimed after it was killed, a paused run stops its model
 request, and a hung SAM3 worker is stopped."""
 
+import errno
 import http.server
 import json
 import os
@@ -171,6 +172,28 @@ def test_a_damaged_registry_is_kept_aside_by_every_writer(tmp_path, content, op)
     rows = json.loads(registry.read_text())
     assert isinstance(rows, list)
     assert len(rows) == (1 if op == "track" else 0)
+
+
+def test_one_failed_read_of_the_registry_keeps_its_rows(tmp_path, monkeypatch):
+    """INV-12 under a one-off read error: before 2026-12-12 the registry was
+    read again to decide whether to keep it, that second read succeeded, and
+    the rows were rewritten as ``[]`` (review m1). One read decides now."""
+    registry = tmp_path / "processes.json"
+    before = json.dumps([{"pid": 2**22 + 3, "kind": "sam3", "label": "x"}])
+    registry.write_text(before)
+    real, seen = Path.read_text, []
+
+    def read_text(self, *args, **kwargs):
+        if self == registry and not seen:
+            seen.append(1)
+            raise OSError(errno.EIO, "Input/output error")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    children.untrack(2**22 + 1, state=tmp_path)
+    kept = [registry, *tmp_path.glob("processes.json.corrupt-*")]
+    survivors = [p.read_bytes().decode() for p in kept if p.exists()]
+    assert before in survivors, survivors
 
 
 def test_a_reused_pid_is_never_signalled():

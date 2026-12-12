@@ -51,20 +51,25 @@ def locked(path):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def keep_unreadable(path: Path) -> None:
-    """A file that exists but does not parse is moved aside, not overwritten:
-    its rows are the only copy (INV-06)."""
+def read_or_keep(path, default=None):
+    """Read ``path`` once, under the lock of the write that follows. Missing:
+    ``default``. Present but unreadable or not JSON: moved aside as
+    ``<name>.corrupt-<ns>``, then ``default`` (its rows are the only copy,
+    INV-06). The decision rests on that one read, so a file that read fine is
+    never replaced by the default; if it cannot be moved aside the error is
+    raised and nothing is written over it."""
+    path = Path(path)
     try:
-        json.loads(path.read_text())
+        return json.loads(path.read_text())
     except FileNotFoundError:
-        return
+        return default
     except (OSError, ValueError):
         kept = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
-        with contextlib.suppress(OSError):
-            os.replace(path, kept)
-            logging.getLogger(__name__).warning(
-                "%s did not parse; kept as %s, starting from the default", path, kept
-            )
+        os.replace(path, kept)
+        logging.getLogger(__name__).warning(
+            "%s could not be read; kept as %s, starting from the default", path, kept
+        )
+        return default
 
 
 def update(path, change, default=None):
@@ -74,8 +79,7 @@ def update(path, change, default=None):
     and the change starts from ``default``."""
     path = Path(path)
     with locked(path):
-        keep_unreadable(path)
-        value = read(path, default() if callable(default) else default)
+        value = read_or_keep(path, default() if callable(default) else default)
         result = change(value)
         value = value if result is None else result
         write(path, value, indent=1)
@@ -104,7 +108,9 @@ def append_line(path, record, *, max_bytes=None, keep=3):
                     continue  # rotated away while we waited
                 if (now.st_dev, now.st_ino) != (held.st_dev, held.st_ino):
                     continue
-                if max_bytes and held.st_size > max_bytes:
+                # A size of 0 or less means no rotation: below 0 every file,
+                # even an empty one, is "too big" and this loop never ended.
+                if max_bytes is not None and 0 < max_bytes < held.st_size:
                     for n in range(keep - 1, 0, -1):
                         older = path.with_name(f"{path.name}.{n}")
                         if older.exists():
