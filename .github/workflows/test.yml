@@ -144,7 +144,8 @@ jobs:
       - run: mkdir -p .state/tmp/build
       - run: scripts/ci_install_ffmpeg.sh
         timeout-minutes: 3
-      - run: uv sync --locked --group dev --extra agent
+      # research: RI, pinned in uv.lock, for tests/test_ri_levi.py (docs/RESEARCH_WORKFLOW.md)
+      - run: uv sync --locked --group dev --group research --extra agent
       - id: pytest
         run: >-
           uv run --no-sync pytest -n 4 --dist loadfile

@@ -43,6 +43,12 @@ dev = [
     "playwright>=1.50,<2",
     "ruff>=0.16.6",
 ]
+# Research Infrastructure (RI): the research ledger of the EI+RI workflow
+# (docs/RESEARCH_WORKFLOW.md, scripts/ri_levi.py). Pinned to a reviewed commit;
+# the product never imports it. `uv sync --group dev --group research`.
+research = [
+    "research-infrastructure @ git+https://github.com/Koooki3/Research-Infrastructure@0d510359908e64e4774bd29ee398c04598daee9f",
+]
 
 [project.scripts]
 levi = "levi.cli:main"

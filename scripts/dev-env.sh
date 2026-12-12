@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Give this checkout or worktree its own Python and Bun dependencies, quickly.
 #
-#   scripts/dev-env.sh          # uv sync --group dev, bun install (frozen)
+#   scripts/dev-env.sh          # uv sync --group dev --group research, bun install (frozen)
 #   scripts/dev-env.sh --agent  # also the `agent` extra (CI's full pytest run)
 #
 # Both installers link from their global caches (uv: hardlinks, bun:
@@ -45,8 +45,9 @@ for d in node_modules .venv; do
   [[ -L "$d" ]] && rm "$d"
 done
 
-"$uv_bin" sync --frozen --group dev "${extras[@]}" --offline 2>/dev/null \
-  || "$uv_bin" sync --frozen --group dev "${extras[@]}"
+# research: RI (docs/RESEARCH_WORKFLOW.md); an exact sync without it would remove it again.
+"$uv_bin" sync --frozen --group dev --group research "${extras[@]}" --offline 2>/dev/null \
+  || "$uv_bin" sync --frozen --group dev --group research "${extras[@]}"
 "$bun_bin" install --frozen-lockfile --backend=hardlink
 mkdir -p .state/tmp/build .state/tmp/pt
 

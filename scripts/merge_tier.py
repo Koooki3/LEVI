@@ -121,9 +121,9 @@ def legs(base: str, bun: str, run_dir: Path, allow: tuple[str, ...] = ()) -> lis
                 ("uv run --no-sync pytest $files --basetemp=.state/tmp/build/pytest "
                  "--junitxml=.state/tmp/build/junit.xml -rfE")),
             base_env=True, timeout=1800, no_extras_tests=True),
-        # python: CI's full job with the agent extra
-        Leg("venv", ("uv", "sync", "--locked", "--group", "dev", "--extra", "agent"),
-            ci=("uv sync --locked --group dev --extra agent",), timeout=1200),
+        # python: CI's full job with the agent extra and the research group (RI)
+        Leg("venv", ("uv", "sync", "--locked", "--group", "dev", "--group", "research", "--extra", "agent"),
+            ci=("uv sync --locked --group dev --group research --extra agent",), timeout=1200),
         Leg("pytest",
             (*UV, "pytest", "-n", "4", "--dist", "loadfile", "-p", "no:cacheprovider",
              "--basetemp=.state/tmp/merge/pt", f"--junitxml={run_dir / 'junit.xml'}",
