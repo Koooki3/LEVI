@@ -119,6 +119,24 @@ def test_vendored_skill_matches_its_origin():
         assert hashlib.sha256((SKILL / rel).read_bytes()).hexdigest() == digest, rel
 
 
+def test_origin_names_only_commands_that_exist():
+    """Every `scripts/<name>.py [sub]` that ORIGIN.json tells a maintainer to run exists, and so does its
+    subcommand when the script has subcommands (2026-12-12: it named `ei_vendor.py check`, which never existed)."""
+    import re
+
+    origin = json.loads((SKILL / "ORIGIN.json").read_text(encoding="utf-8"))
+    text = json.dumps({k: origin.get(k) for k in ("update", "validation")})
+    named = re.findall(r"(scripts/[\w-]+\.py)(?: ([a-z][\w-]*))?", text)
+    assert named, "ORIGIN.json names no script to run"
+    for script, sub in named:
+        assert (ROOT / script).is_file(), f"ORIGIN.json names {script}, which does not exist"
+        helptext = subprocess.run([sys.executable, str(ROOT / script), "--help"], capture_output=True,
+                                  text=True, cwd=ROOT, check=False).stdout
+        choices = re.search(r"\{([\w,-]+)\}", helptext)
+        if choices and sub:
+            assert sub in choices.group(1).split(","), f"ORIGIN.json names `{script} {sub}`; it has {choices.group(0)}"
+
+
 def test_ei_vendor_update_reproduces_a_checkout(tmp_path):
     up = tmp_path / "up"
     kit = up / ei_vendor.UPSTREAM_DIR

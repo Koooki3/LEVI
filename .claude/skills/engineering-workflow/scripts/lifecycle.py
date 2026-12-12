@@ -109,13 +109,19 @@ def status(cwd, ignored=False):
 
 
 def worktrees(cwd):
-    blocks = git(cwd, 'worktree', 'list', '--porcelain', '-z').split(b'\0\0')
+    return parse_worktrees(git(cwd, 'worktree', 'list', '--porcelain', '-z'))
+
+
+def parse_worktrees(data):
+    blocks = data.split(b'\0\0')
     return [dict(field.decode('utf-8', errors='surrogateescape').partition(' ')[::2]
                  for field in block.split(b'\0') if field) for block in blocks if block]
 
 
-def submodule_status(cwd):
-    if not any(entry.startswith(b'160000 ') for entry in git(cwd, 'ls-files', '--stage', '-z').split(b'\0')):
+def submodule_status(cwd, index=None):
+    if index is None:
+        index = git(cwd, 'ls-files', '--stage', '-z')
+    if not (index.startswith(b'160000 ') or b'\x00160000 ' in index):
         return []
     return string(git(cwd, 'submodule', 'status', '--recursive')).splitlines()
 
@@ -165,24 +171,46 @@ def _git_batch(cwd, commands, timeout=60):
         raise
 
 
+def parse_status(data):
+    # A v2 rename/copy has a second raw pathname. Never interpret it as a header.
+    headers, dirty_entries = {}, 0
+    records = iter(data.split(b'\0'))
+    for row in records:
+        if row.startswith(b'# '):
+            key, _, value = row[2:].partition(b' ')
+            headers[key] = string(value)
+        elif row:
+            dirty_entries += 1
+            if row.startswith(b'2 ') and not next(records, None):
+                raise ValueError('Incomplete rename record')
+    head = headers.get(b'branch.oid')
+    branch = headers.get(b'branch.head')
+    if not head or not branch:
+        raise ValueError('Missing Git status headers')
+    head = None if head == '(initial)' else head
+    stash_count = int(headers.get(b'stash', '0'))
+    return head, branch, stash_count, dirty_entries
+
+
 def topology(cwd, state, event):
     batch = _git_batch(cwd, (
-        ('rev-parse', '--verify', 'HEAD^{commit}'),
-        ('symbolic-ref', '--quiet', '--short', 'HEAD'),
+        ('status', '--porcelain=v2', '-z', '--branch', '--no-ahead-behind', '--show-stash', '--untracked-files=all'),
         ('for-each-ref', '--format=%(objectname)%09%(refname)%09%(upstream)%09%(symref)', 'refs/heads', 'refs/remotes'),
         ('remote',),
-        ('status', '--porcelain=v1', '-z', '--untracked-files=all'),
-        ('stash', 'list', '--format=%H'),
         ('ls-files', '--stage', '-z'),
         ('worktree', 'list', '--porcelain', '-z'),
     ))
-    head = string(batch[0][1]) if batch[0][0] == 0 else None
-    branch = string(batch[1][1]) if batch[1][0] == 0 else None
-    for idx, action in ((2, 'for-each-ref'), (3, 'remote'), (4, 'status'), (5, 'stash'), (6, 'ls-files'), (7, 'worktree')):
-        if batch[idx][0] != 0:
-            raise ValueError(f'git exited {batch[idx][0]}: {action}')
+    for (code, _), action in zip(batch, ('status', 'for-each-ref', 'remote', 'ls-files', 'worktree')):
+        if code:
+            raise ValueError(f'git exited {code}: {action}')
+    head, branch, stash_count, dirty_entries = parse_status(batch[0][1])
+    if branch == '(detached)':
+        # The sentinel is also a legal branch name.
+        branch = optional(cwd, 'symbolic-ref', '--quiet', 'HEAD')
+        if branch:
+            branch = branch.removeprefix('refs/heads/')
     refs, ref_oids, upstreams, symrefs = [], {}, {}, {}
-    for row in string(batch[2][1]).splitlines():
+    for row in string(batch[1][1]).splitlines():
         parts = row.split('\t')
         oid, refname = parts[0], parts[1]
         upstream = parts[2] if len(parts) > 2 else ''
@@ -195,6 +223,8 @@ def topology(cwd, state, event):
             symrefs[refname] = symref
     tracking = None
     if branch:
+        if ref_oids.get(f'refs/heads/{branch}') != head:
+            raise ValueError('Branch changed during inspection')
         candidate = upstreams.get(f'refs/heads/{branch}')
         if candidate and candidate in ref_oids:
             tracking = candidate
@@ -206,23 +236,19 @@ def topology(cwd, state, event):
         if head is not None and ref_oids.get(tracking) == head:
             counts, merge_base = (0, 0), head
         else:
+            tip = ref_oids.get(tracking, tracking)
             ab_res, mb_res = _git_batch(cwd, (
-                ('rev-list', '--left-right', '--count', 'HEAD...' + tracking),
-                ('merge-base', 'HEAD', tracking),
+                ('rev-list', '--left-right', '--count', head + '...' + tip),
+                ('merge-base', head, tip),
             ))
             if ab_res[0] != 0:
                 raise ValueError(f'git exited {ab_res[0]}: rev-list')
             counts = tuple(map(int, ab_res[1].split()))
             merge_base = string(mb_res[1]) if mb_res[0] == 0 else None
-    remotes = string(batch[3][1]).splitlines()
+    remotes = string(batch[2][1]).splitlines()
     snapshots = mapping(state / 'fetch.json', {})
-    dirty_entries = len(batch[4][1].split(b'\0')[:-1])
-    stash_count = len(batch[5][1].splitlines())
-    submodules = (string(git(cwd, 'submodule', 'status', '--recursive')).splitlines()
-                  if any(entry.startswith(b'160000 ') for entry in batch[6][1].split(b'\0')) else [])
-    wt_blocks = batch[7][1].split(b'\0\0')
-    wt_list = [dict(field.decode('utf-8', errors='surrogateescape').partition(' ')[::2]
-                    for field in block.split(b'\0') if field) for block in wt_blocks if block]
+    submodules = submodule_status(cwd, batch[3][1])
+    wt_list = parse_worktrees(batch[4][1])
     return {'event': event, 'head': head, 'branch': branch, 'tracking': tracking,
             'ahead_behind': counts, 'merge_base': merge_base,
             'remotes': {name: {'default': symrefs.get(f'refs/remotes/{name}/HEAD'),
@@ -251,12 +277,18 @@ def fetch(cwd, state, remote, age):
     path = state / 'fetch.json'
     records = mapping(path, {})
     last = records.get(remote)
-    if last and 0 <= time.time() - last['utc_epoch'] < age:
+    # The same remote name may be repointed. Never persist the URL or credentials.
+    def endpoint():
+        return hashlib.sha256(git(cwd, 'remote', 'get-url', remote)).hexdigest()
+    identity = endpoint()
+    if last and last.get('endpoint') == identity and 0 <= time.time() - last['utc_epoch'] < age:
         return {**last, 'cached': True}
     git(cwd, 'check-ref-format', f'refs/remotes/{remote}/HEAD')
     git(cwd, 'fetch', '--no-prune', '--no-tags', '--no-recurse-submodules', remote,
         f'+refs/heads/*:refs/remotes/{remote}/*', timeout=90)
-    result = {'remote': remote, 'utc_epoch': time.time()}
+    if endpoint() != identity:
+        raise ValueError('Remote URL changed during fetch')
+    result = {'remote': remote, 'utc_epoch': time.time(), 'endpoint': identity}
     records[remote] = result
     save(path, records)
     return {**result, 'cached': False}
@@ -985,7 +1017,7 @@ def parser():
         if name == 'knowledge':
             cmd.add_argument('--archive', action='store_true')
             cmd.add_argument('--evidence', type=Path)
-            cmd.add_argument('--require')
+            cmd.add_argument('--require', action='append', default=[])
     subs.add_parser('runtime')
     promote = subs.add_parser('promotion-plan')
     promote.add_argument('task')
@@ -1041,7 +1073,8 @@ def main(argv=None):
                 elif args.op == 'checkpoint':
                     result = checkpoint(cwd, state, name, args.from_json)
                 elif args.op == 'knowledge':
-                    result = knowledge(cwd, state, name, args.from_json, args.archive, args.evidence, args.require)
+                    result = knowledge(cwd, state, name, args.from_json, args.archive, args.evidence,
+                                       ','.join(args.require))
                 elif args.op == 'contract':
                     task = mapping(record) if name else None
                     if not task or not args.from_json:
