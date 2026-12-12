@@ -16,12 +16,12 @@ showed, against a threshold written down before the measurement.
 
 ``claim`` writes the plan into the ledger first: metric, direction, thresholds, and the sha256 of a
 specification naming both commits and trees, the command, the counts, the method files, EI's
-``ewk.py`` and the dependency set. A hypothesis already tested on the same two trees needs
-``--again`` with a reason, and every claim lists the earlier attempts of its hypothesis. Then both
+``ewk.py`` and the dependency set. A metric already measured on the same two trees for the same
+question needs ``--again`` with a reason, and every claim lists the earlier attempts. Then both
 commits are exported with ``git archive`` and the command runs in each, alternating which goes first,
 every run through EI's ``ewk.py run``, under an interpreter that has this checkout's dependencies but
-not the LEVI project, so ``levi``, ``scripts`` and ``tests`` can only come from the export (checked
-before the first run). RI freezes the numbers, the specification and the evidence's sha256 as a
+not the LEVI project and a PATH without other virtual environments, so ``levi``, ``scripts`` and
+``tests`` can only come from the export (checked before the first run). RI freezes the numbers, the specification and the evidence's sha256 as a
 campaign, scores them with a look-up evaluator in a resource-limited child interpreter, and the
 verdict follows from the plan: SUPPORTS when the aggregated paired effect reaches ``--support``,
 OPPOSES at or below ``--oppose``, else INCONCLUSIVE.
@@ -74,7 +74,8 @@ for name in sys.argv[1:]:
     out[name] = [] if spec is None else [spec.origin or "", *(spec.submodule_search_locations or [])]
 print(json.dumps(out))
 """
-SPEC_RX = re.compile(r"\[levi-spec ([0-9a-f]{64}); trees ([0-9a-f]+)\.\.([0-9a-f]+)\]")
+# The adapter writes this marker last in a plan's discriminator (a --discriminator may not contain it).
+SPEC_RX = re.compile(r"\[levi-spec ([0-9a-f]{64}); trees ([0-9a-f]+)\.\.([0-9a-f]+)\]$")
 
 
 def home() -> Path:
@@ -117,6 +118,11 @@ def _make_key(key: Path) -> None:
             os.fsync(stream.fileno())
         with contextlib.suppress(FileExistsError):
             os.link(tmp, key)
+        directory = os.open(key.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)  # the link itself survives a crash
+        finally:
+            os.close(directory)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -204,10 +210,32 @@ def _environment(where: Path) -> Path:
     return python
 
 
+def _in_venv(directory: str | Path) -> bool:
+    """A virtual environment's bin directory (not resolved: its python is a link out of it)."""
+    return (Path(directory).absolute().parent / "pyvenv.cfg").exists()
+
+
 def _arm_env(tree: Path, python: Path) -> dict[str, str]:
-    env = dict(os.environ, PYTHONPATH=str(tree), VIRTUAL_ENV=str(python.parent.parent))
-    env["PATH"] = f"{python.parent}{os.pathsep}{env.get('PATH', '')}"
-    return env
+    """PATH starts with the measuring venv and keeps no other venv's bin directory: a console script
+    there (pytest, levi) runs that venv's code, the checkout's editable install included."""
+    keep = [
+        d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not _in_venv(d)
+    ]
+    return dict(os.environ, PYTHONPATH=str(tree), VIRTUAL_ENV=str(python.parent.parent),
+                PATH=os.pathsep.join([str(python.parent), *keep]))  # fmt: skip
+
+
+def _check_program(command: list[str]) -> None:
+    """The program must not live in a venv's bin directory (it would run that venv's Python)."""
+    program = command[0]
+    if "{" in program:
+        return
+    found = program if os.sep in program else shutil.which(program)
+    if found and _in_venv(Path(found).parent):
+        raise SystemExit(
+            f"{program} runs from a virtual environment ({found}); measure it as "
+            "'{python}' -m <module> or '{python}' <script>"
+        )
 
 
 def _check_imports(python: Path, trees: dict[str, Path]) -> None:
@@ -221,7 +249,7 @@ def _check_imports(python: Path, trees: dict[str, Path]) -> None:
             for p in tree.iterdir()
             if p.is_dir()
             and p.name.isidentifier()
-            and ((p / "__init__.py").exists() or any(p.glob("*.py")))
+            and (next(p.glob("*.py"), None) or next(p.glob("*/*.py"), None))
         }
     )
     for arm, tree in trees.items():
@@ -373,8 +401,8 @@ def plans(discovery, question: str) -> list[dict]:
     for p in discovery.plan_states(question):
         spec = SPEC_RX.search(p["discriminator"])
         out.append({"plan": p["id"], "hypothesis": p["hypothesis"], "task": p["task"],
-                    "state": p["state"], "verdict": verdicts.get(p["id"]),
-                    "trees": [spec[2], spec[3]] if spec else None})  # fmt: skip
+                    "metric": (p.get("validation") or {}).get("metric"), "state": p["state"],
+                    "verdict": verdicts.get(p["id"]), "trees": [spec[2], spec[3]] if spec else None})  # fmt: skip
     return out
 
 
@@ -431,11 +459,12 @@ def claim(a: argparse.Namespace) -> dict:
     }
     spec_sha = _sha256(canonical(spec).encode())
     pair = [trees["base"], trees["candidate"]]
-    earlier = [p for p in plans(discovery, question) if p["hypothesis"] == hypothesis]
+    # Repeats are found by question, metric and trees: rewording the hypothesis is not a new test.
+    earlier = [p for p in plans(discovery, question) if p["metric"] == a.metric]
     same = [p["plan"] for p in earlier if p["trees"] == pair]
     if same and not a.again:
         raise SystemExit(
-            f"this hypothesis was already tested on these two trees (plans {same}); "
+            f"{a.metric} was already measured on these two trees for this question (plans {same}); "
             "a new attempt needs --again '<reason>' and is listed with the earlier ones"
         )
     stamp = time.strftime("%Y%m%dT%H%M%S") + f"-{secrets.token_hex(3)}"
@@ -493,9 +522,9 @@ def claim(a: argparse.Namespace) -> dict:
         }
     ).encode()
     seeds = tuple(range(a.pairs))
-    # One family per hypothesis and pair of trees: RI refuses an overlapping split in a family, so a
-    # repetition without --again is refused by RI as well as above.
-    family = f"levi-claim-{hypothesis[:16]}-{pair[0][:12]}-{pair[1][:12]}"
+    # One family per question, metric and pair of trees: RI refuses an overlapping split in a family,
+    # so a repetition without --again is refused by RI as well as above.
+    family = f"levi-claim-{question[:12]}-{_sha256(a.metric.encode())[:8]}-{pair[0][:12]}-{pair[1][:12]}"
     split = campaigns.register_split(
         key,
         family=family + (f"-again-{stamp}" if a.again else ""),
@@ -548,7 +577,7 @@ def claim(a: argparse.Namespace) -> dict:
         plan,
         decided,
         f"{a.aggregate} paired signed effect = {effects.get(a.aggregate)}; attempt "
-        f"{len(earlier) + 1} of this hypothesis"
+        f"{len(earlier) + 1} of {a.metric} in this question"
         + (f" (earlier: {history})" if history else "")
         + (f"; again: {a.again}" if a.again else ""),
         [observation],
@@ -677,7 +706,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--method-file", action="append", default=[],
                    help="absolute path of a file the method reads besides the command (repeatable)")  # fmt: skip
     c.add_argument(
-        "--again", help="why the same hypothesis is tested on the same two trees again"
+        "--again",
+        help="why the same metric is measured on the same two trees again for this question",
     )
     c.add_argument("--task")
     c.add_argument("--discriminator")
@@ -720,9 +750,19 @@ def main(argv: list[str] | None = None) -> int:
             or a.timeout < 1
             or (2 * a.pairs + 2 * a.warmup) * a.timeout > 86_400
             or not a.support > 0 > a.oppose
+            or "[levi-spec" in (a.discriminator or "")
         ):
             ap.error("claim needs a command after --, 2 <= --pairs <= 64, --warmup >= 0, "
-                     "(2 pairs + 2 warmup) x --timeout <= 86400 s, --support > 0 > --oppose")  # fmt: skip
+                     "(2 pairs + 2 warmup) x --timeout <= 86400 s, --support > 0 > --oppose, no '[levi-spec' "
+                     "in --discriminator")  # fmt: skip
+        try:
+            if a.value_regex and re.compile(a.value_regex).groups < 1:
+                ap.error(
+                    "--value-regex needs a capturing group: the value is its first group"
+                )
+        except re.error as error:
+            ap.error(f"--value-regex does not compile: {error}")
+        _check_program(a.command)
         previous = signal.signal(signal.SIGTERM, _stopped)
         try:
             out = claim(a)

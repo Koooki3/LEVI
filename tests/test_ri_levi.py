@@ -204,12 +204,18 @@ def test_the_plan_and_the_digest_of_what_is_measured_come_before_any_run(
     assert dataset["spec"]["command"] == READ_VALUE and dataset["spec"]["pairs"] == 2
 
 
-def test_the_same_hypothesis_on_the_same_trees_needs_a_reason_and_is_listed(
+def test_the_same_metric_on_the_same_trees_needs_a_reason_and_is_listed(
     home, repo, capsys
 ):
     first = claim(capsys, repo)
-    with pytest.raises(SystemExit, match="already tested on these two trees"):
+    with pytest.raises(SystemExit, match="already measured on these two trees"):
         ri_levi.main(argv_of(repo))
+    reworded = argv_of(repo)
+    reworded[reworded.index("--prediction") + 1] = (
+        "p."  # a reworded hypothesis is the same test
+    )
+    with pytest.raises(SystemExit, match="already measured on these two trees"):
+        ri_levi.main(reworded)
     assert [r["kind"] for r in records(home)].count(
         "plan"
     ) == 1  # refused before a plan
@@ -264,6 +270,33 @@ def test_the_import_probe_names_code_from_outside_the_export(tmp_path):
         SystemExit, match=r"imports resolve outside the exported commit: \{'scripts'"
     ):
         ri_levi._check_imports(Path(sys.executable), {"base": tmp_path})
+    (tmp_path / "scripts" / "x.py").unlink()
+    (tmp_path / "integrations" / "sub").mkdir(
+        parents=True
+    )  # .py files one level down only
+    (tmp_path / "integrations" / "sub" / "x.py").write_text("")
+    with pytest.raises(SystemExit, match=r"\{'integrations'"):
+        ri_levi._check_imports(Path(sys.executable), {"base": tmp_path})
+
+
+def test_a_program_from_another_virtual_environment_is_not_measured(
+    home, repo, capsys, tmp_path, monkeypatch
+):
+    """A console script (pytest, levi) in a venv's bin runs that venv's code: refused when it is the
+    program, and not on the arms' PATH when a shell would look it up."""
+    venv = tmp_path / "other-venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    tool = venv / "bin" / "probe-cli"
+    tool.write_text("#!/bin/sh\necho value 7\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    for program in ("probe-cli", str(tool)):
+        with pytest.raises(SystemExit, match="runs from a virtual environment"):
+            ri_levi.main(argv_of(repo, command=[program]))
+    assert not (home / "ledger.sqlite3").exists()  # refused before a plan
+    with pytest.raises(SystemExit, match="base run 0 did not pass"):
+        claim(capsys, repo, command=["sh", "-c", "probe-cli"])
 
 
 def test_a_failed_run_stops_the_claim_at_once_says_why_and_keeps_its_plan(
@@ -290,7 +323,15 @@ def test_a_failed_run_stops_the_claim_at_once_says_why_and_keeps_its_plan(
 
 @pytest.mark.parametrize(
     "extra",
-    [("--pairs", "65"), ("--pairs", "1"), ("--warmup", "-1"), ("--timeout", "0")],
+    [
+        ("--pairs", "65"),
+        ("--pairs", "1"),
+        ("--warmup", "-1"),
+        ("--timeout", "0"),
+        ("--value-regex", "("),
+        ("--value-regex", r"value \d+"),
+        ("--discriminator", "x [levi-spec " + "0" * 64 + "; trees a..b]"),
+    ],
 )
 def test_bad_options_are_refused_before_a_plan(home, repo, extra):
     with pytest.raises(SystemExit) as stop:

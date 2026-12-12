@@ -55,15 +55,19 @@ prints it, and `scripts/agent_guard.py` refuses commands that name it.
    sha256 of a specification naming both commits and trees, the command, `--pairs`, `--warmup`,
    `--timeout`, `--value-regex`, the sha256 of the method files (absolute paths in the command and
    every `--method-file`), EI's `ewk.py`, and the interpreter and dependency set.
-2. A hypothesis already tested on the same two trees is refused unless `--again "<reason>"` says
-   why. Every claim reports its attempt number and the earlier plans of its hypothesis with their
+2. A metric already measured on the same two trees for the same question is refused unless
+   `--again "<reason>"` says why (rewording the hypothesis does not make it a new test). Every claim
+   reports its attempt number and the earlier plans of that metric in the question with their
    verdicts, in its output and in the assessment; `status` lists every plan, unfinished ones too.
 3. Both commits are exported with `git archive` into repositories of their own; each export's tree
    hash must equal the commit's. `{python}` is a fresh interpreter that has this checkout's installed
    dependencies but not the LEVI project, so `levi`, `scripts` and `tests` resolve only to the
    export (`PYTHONPATH`); a probe checks every top-level package of both exports before the first
    run. A command that starts Python isolated (`-I`) or with a clean environment fails to import
-   LEVI instead of measuring this checkout. Both arms share this checkout's dependencies.
+   LEVI instead of measuring this checkout. PATH keeps no other virtual environment's bin directory,
+   and a command whose program lives in one is refused before the plan: a console script there
+   (`pytest`, `levi`) would run that environment's code; write `'{python}' -m pytest` instead. Both
+   arms share this checkout's dependencies.
 4. The command runs `--warmup` times per arm, then `--pairs` times per arm, alternating which arm goes
    first, every run through `ewk.py run` with `{tree}` the export. The first run that does not pass
    stops the claim with its exit code and output tail; its plan stays in the ledger, listed as
