@@ -51,7 +51,7 @@ def locked(path):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def _keep_unreadable(path: Path) -> None:
+def keep_unreadable(path: Path) -> None:
     """A file that exists but does not parse is moved aside, not overwritten:
     its rows are the only copy (INV-06)."""
     try:
@@ -74,7 +74,7 @@ def update(path, change, default=None):
     and the change starts from ``default``."""
     path = Path(path)
     with locked(path):
-        _keep_unreadable(path)
+        keep_unreadable(path)
         value = read(path, default() if callable(default) else default)
         result = change(value)
         value = value if result is None else result

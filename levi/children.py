@@ -23,6 +23,8 @@ import signal
 import time
 from pathlib import Path
 
+from .live import jsonio
+
 GRACE_SECONDS = 5.0
 
 
@@ -76,7 +78,12 @@ def _locked(state: Path | None = None):
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:
             rows = json.loads(path.read_text())
+        except FileNotFoundError:
+            rows = []
         except (OSError, ValueError):
+            # A damaged registry is the only record of the groups it lists:
+            # moved aside, never rewritten as empty (INV-12).
+            jsonio.keep_unreadable(path)
             rows = []
         yield rows
         temporary = path.with_suffix(".pending")
