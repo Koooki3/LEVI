@@ -18,9 +18,13 @@ takeover before a reset policy): the normal path
     ... -> COMPLETED
 
 plus, from every state that is not ``COMPLETED`` or ``FAULT_LOCKED``, a move
-to ``FAULT_LOCKED`` (orchestrator, safety guard or recovery). ``WAIT_HUMAN``
-and ``FAULT_LOCKED`` are left only by an operator's command (``command_id``
-set) to ``PREFLIGHT``, never straight back to where the run was.
+to ``FAULT_LOCKED`` (orchestrator, safety guard or recovery). ``FAULT_LOCKED``
+is left only by an operator's command (``command_id`` set) to ``PREFLIGHT``
+(a recovery may write it again); ``WAIT_HUMAN`` by an operator's command to
+``PREFLIGHT`` or ``COMPLETED``, or into ``FAULT_LOCKED``. Neither goes
+straight back to where the run was, nor into motion
+(``tests/automatic/test_aeri_state_machine_exhaustive.py`` checks these over
+the whole table).
 
 Every transition names one action. ``policy_steps`` (entering an active
 state: the episode's steps are authorised once) and ``home`` are physical
