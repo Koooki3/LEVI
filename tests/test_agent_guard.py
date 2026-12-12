@@ -67,6 +67,9 @@ REFUSED = [
     ("secrets", "cat .env.local"),
     ("secrets", "cat LEVI/.env.production"),
     ("secrets", "cat .state/agent/human.key"),
+    ("secrets", "xxd lab/ri/ri-operator.key"),
+    ("secrets", "ri campaign run t --key lab/ri/ri-operator.key"),
+    ("secrets", "cp ri-operator.key /tmp/k"),
     ("secrets", f"cat {H}/.cache/huggingface/token"),
     ("secrets", "cat ~/.ssh/id_ed25519"),
     ("secrets", "cat ~/.git-credentials"),
@@ -93,6 +96,8 @@ REFUSED = [
     ("blind", "grep -r done lab/levi-hub/gold"),
 ]
 ALLOWED = [
+    ".venv/bin/python scripts/ri_levi.py claim --metric wall_s -- '{python}' -c pass",
+    "ls lab/ri/evidence",
     "uv run pytest tests/test_x.py",
     "bash lab/levi-hub/deploy_push.sh feat/x",
     "git config --get user.name",

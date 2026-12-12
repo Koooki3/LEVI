@@ -10,7 +10,7 @@ the reason on stderr to refuse, 0 to allow. Each refusal names the rule it repla
 * dev-server   - no ``next dev`` / ``bun dev`` / watchers (the shared account's inotify budget)
 * bun-only     - no npm / yarn / pnpm
 * push         - ``git push`` only through ``lab/levi-hub/deploy_push.sh``; never ``--force``; no ``git config`` writes
-* secrets      - no ``.env*`` file, LEVI's ``human.key`` or agent ``credential``, token, SSH key or other credential file
+* secrets      - no ``.env*`` file, LEVI's ``human.key``, RI's ``ri-operator.key`` or agent ``credential``, token, SSH key or other credential file
 * blind        - frozen and held-out gold sets (R11); a gold annotator sets ``LEVI_BLIND_ACCESS=1`` in its own session
 * others       - nothing in another person's folder beside the workspace, ``/root`` or another home
 * read-only    - no write into source data, the product ``LEVI/.state`` or user-level agent config
@@ -69,6 +69,7 @@ SECRET = re.compile(
     r"(?:^|[/\s'\"=`])\.env(?!\.(?:example|sample|template)\b)(?:\.[\w-]+)?(?=$|[\s'\"/;|&)`])"
     r"|\.codex/auth\.json|\.credentials\.json|/\.netrc\b|\.git-credentials\b|/\.ssh/|gh/hosts\.yml\b"
     r"|huggingface/(?:stored_)?tokens?\b|(?:^|/)human\.key\b|/agent-connections?/\S*credential\b|(?:^|/)credential(?=$|[\s'\"])"
+    r"|(?:^|[/\s'\"=])ri-operator\.key\b"  # RI's operator key (scripts/ri_levi.py reads it, nobody else)
 )
 BLIND = re.compile(
     r"(?:^|/)gold/work/(?:screws-frozen|generic-frozen|generic-heldout|confirm3a-frozen)(?:/|$)"
