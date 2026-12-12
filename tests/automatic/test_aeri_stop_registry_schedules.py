@@ -27,6 +27,7 @@ the run sooner) runs as the single schedule. ``test_aeri_stop_registry.py`` keep
 
 import itertools
 import threading
+import time
 
 import pytest
 from aeri_harness import build, committed, config
@@ -166,3 +167,60 @@ def test_every_pair_of_stop_schedules_keeps_the_registry_invariants(tmp_path, fi
     """Split by the first stop's hook so the 595 pairs spread over workers."""
     for second in range(first, POINTS):
         check(*scheduled(tmp_path / f"two-{second}", [first, second]))
+
+
+def test_a_stop_that_reads_its_mark_after_completed_is_published_is_refused(
+    tmp_path, monkeypatch
+):
+    """Rereview2 m6: stop() passed its state check before the COMPLETED commit was
+    applied and read its mark after the commit was published, so it was registered
+    with the commit's own sequence number; the commit's consume (waiting on the
+    registry lock) left it, and stop_requested() stayed true for ever. The delay is
+    injected in _stop_mark only, where the stop thread can really be descheduled.
+    Now the mark is read first and a terminal mark refuses the stop."""
+    monkeypatch.setattr(O, "STOP_LOCK_WAIT_S", 0.002)
+    r = waiting(tmp_path)
+    orch = r.orch
+    real_mark, entered, box = orch._stop_mark, threading.Event(), {}
+
+    def published():
+        return any(
+            e.record == "committed" and e.to_state == "COMPLETED"
+            for e in orch.journal.events
+        )
+
+    def slow_mark():
+        if threading.current_thread().name == "stop-thread":
+            entered.set()  # inside stop(), holding the registry lock
+            deadline = time.monotonic() + scaled(5)
+            while not published() and time.monotonic() < deadline:
+                time.sleep(0.001)
+        return real_mark()
+
+    orch._stop_mark = slow_mark
+    prepare = orch.journal.prepare
+
+    def prepare_then_stop(to, *args, **kwargs):
+        event = prepare(to, *args, **kwargs)
+        if to == "COMPLETED" and "thread" not in box:
+            box["thread"] = threading.Thread(
+                target=lambda: box.setdefault("result", orch.stop("s-race")),
+                name="stop-thread",
+            )
+            box["thread"].start()
+            assert entered.wait(scaled(5))
+        return event
+
+    orch.journal.prepare = prepare_then_stop
+    assert orch.resume(
+        "c-1",
+        expected_seq=orch.journal.next_seq,
+        environment_handled=True,
+        health_rechecked=True,
+    ).ok
+    orch.run()
+    box["thread"].join(scaled(5))
+    assert not box["thread"].is_alive()
+    assert committed(orch)[-1][1] == "COMPLETED"
+    assert box["result"].code == "not_running" and not box["result"].ok
+    assert orch._stops == {} and not orch.stop_requested()
