@@ -497,7 +497,9 @@ placeholders to start from. A file that breaks the schema answers `412` with
 `code: site_invalid` and `errors`, a list of `{field, code}` that never repeats a
 value. The schema is closed: an unknown key is an error, and so is a missing one
 (only `server.port` has a default, 8000). Codes: `missing`, `unknown_key`,
-`type`, `range`, `not_absolute`, `not_normalized`, `unsafe_chars` (a path or name
+`type`, `range`, `too_precise` (a `[safety]` number with more than ten significant
+digits: the client gets it as text with ten), `not_absolute`, `not_normalized`,
+`unsafe_chars` (a path or name
 with `$`, `%`, whitespace or a control character) and `inconsistent` (see the
 rules after the table); for the file itself (`field: "file"`) `not_regular`,
 `not_owner`, `writable`, `too_large`, `unreadable` and `not_toml`. Nothing on the
