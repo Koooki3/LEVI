@@ -5,7 +5,7 @@
   "local_configuration": ".ewk.json at the repository root; no file in this directory is edited locally",
   "update": "python3 scripts/ei_vendor.py update --from <clean checkout at the new commit>",
   "validation": {
-    "static": "python3 scripts/check_skills.py (every file has its recorded sha256, no other file); tests/test_agent_instructions.py (scripts/ei_vendor.py update reproduces the directory)",
+    "static": "python3 scripts/check_skills.py (every file has its recorded sha256, no other file); tests/test_agent_instructions.py (scripts/ei_vendor.py update rebuilds the directory and ORIGIN.json from a checkout; tested on a synthetic checkout, not against this copy)",
     "behavioural": "upstream suites at the pinned commit, 2026-12-12: engineering-workflow-kit/tests 110 (1 skipped), adaptive-skills-kit/tests 26, tools 54, all passed; run them with TMPDIR outside any git repository (inside one, three not-a-repo cases fail)",
     "repository": "ewk.py guard runs in CI (python-base job) against .ewk.json; scripts/merge_tier.py records every merge-tier leg as ewk evidence"
   },

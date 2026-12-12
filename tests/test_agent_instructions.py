@@ -130,8 +130,10 @@ def test_origin_names_only_commands_that_exist():
     assert named, "ORIGIN.json names no script to run"
     for script, sub in named:
         assert (ROOT / script).is_file(), f"ORIGIN.json names {script}, which does not exist"
-        helptext = subprocess.run([sys.executable, str(ROOT / script), "--help"], capture_output=True,
-                                  text=True, cwd=ROOT, check=False).stdout
+        shown = subprocess.run([sys.executable, str(ROOT / script), "--help"], capture_output=True,
+                               text=True, cwd=ROOT, check=False)
+        assert shown.returncode == 0, f"`{script} --help` failed: {shown.stderr[-300:]}"
+        helptext = shown.stdout
         choices = re.search(r"\{([\w,-]+)\}", helptext)
         if choices and sub:
             assert sub in choices.group(1).split(","), f"ORIGIN.json names `{script} {sub}`; it has {choices.group(0)}"

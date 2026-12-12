@@ -61,6 +61,7 @@ backend/__pycache__/
 
 # LEVI: private runtime, credentials, generated artifacts
 .venv/
+.venv-base/
 .runtime/
 .state/
 __pycache__/
