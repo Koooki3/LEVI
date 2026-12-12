@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import scaled
 
 pytest.importorskip(
     "ri"
@@ -390,14 +391,14 @@ def test_a_stopped_claim_leaves_no_process_and_no_work_directory(home, repo, tmp
         proc = subprocess.Popen([sys.executable, "-c", driver, *argv_of(repo, command=command)],
                                 env=dict(os.environ, LEVI_RI_HOME=str(home)), stdout=subprocess.DEVNULL,
                                 stderr=stream)  # fmt: skip
-    deadline = time.monotonic() + 120
+    deadline = time.monotonic() + scaled(120)
     while not (pidfile.exists() and pidfile.read_text()):
         assert proc.poll() is None and time.monotonic() < deadline, err.read_text()
         time.sleep(0.1)
     pid = int(pidfile.read_text())
     proc.send_signal(signal.SIGTERM)
     assert proc.wait(timeout=60) == 1 and "stopped by signal" in err.read_text()
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + scaled(10)
     while alive(pid) and time.monotonic() < deadline:
         time.sleep(0.1)
     if alive(pid):
