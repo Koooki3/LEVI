@@ -3,18 +3,25 @@ predicts a green CI run (2026-12-11/12: the tier lived in a scratch script and C
 after it), and it can run again on the same tree (review 2026-12-12: a fixed evidence file refused
 every leg the second time)."""
 
+import contextlib
+import fcntl
+import os
 import re
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
+from conftest import scaled
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import merge_tier as mt
 
+SCRIPT = ROOT / "scripts" / "merge_tier.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
 # CI steps that prepare the runner or report on it rather than check the code (exact command starts).
 SETUP = (
@@ -143,7 +150,7 @@ def repo(tmp_path, monkeypatch):
         ["config", "user.name", "t"],
     ):
         subprocess.run(["git", *args], cwd=top, check=True)
-    (top / ".gitignore").write_text(".state/\n")
+    (top / ".gitignore").write_text(".state/\nlab/\n")
     (top / "a.txt").write_text("a\n")
     subprocess.run(["git", "add", "."], cwd=top, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "a"], cwd=top, check=True)
@@ -180,6 +187,126 @@ def test_the_main_checkout_of_linked_worktrees_is_refused(repo, capsys):
     assert "linked worktree" in capsys.readouterr().err
 
 
-def test_a_failing_preflight_stops_the_leg(repo, monkeypatch):
+def test_a_failing_preflight_stops_the_tier_with_its_own_code(
+    repo, monkeypatch, capsys
+):
     monkeypatch.setenv("LEVI_MERGE_PREFLIGHT", "exit 3")
-    assert mt.main([]) == 1
+    assert mt.main([]) == 3
+    assert "preflight refused" in capsys.readouterr().err
+
+
+def test_the_maintainers_main_checkout_is_refused_without_worktrees(repo, capsys):
+    """Re-review B: with its last worktree removed the product checkout was run in, and its
+    .venv and .next are live."""
+    (repo / "lab" / "levi-hub").mkdir(parents=True)
+    (repo / "lab" / "levi-hub" / "deploy_push.sh").write_text("exit 0\n")
+    assert mt.main([]) == 2
+    assert "maintainer's main checkout" in capsys.readouterr().err
+    assert not (repo / ".state").exists(), "refused before writing anything"
+
+
+def test_a_tree_git_cannot_read_is_refused(repo, capsys):
+    """Re-review E: a failing `git status` read as a clean tree."""
+    (repo / ".git" / "index").write_bytes(b"not an index")
+    assert mt.main([]) == 2
+    assert "git status failed" in capsys.readouterr().err
+
+
+def test_a_persons_allowances_reach_the_push_guard(repo, monkeypatch):
+    """Re-review A: a branch that touches .github/ passes the guard only with a person's
+    allowance, which the tier could not pass on."""
+    seen = []
+    monkeypatch.setattr(
+        mt,
+        "legs",
+        lambda *a: seen.append(a[3]) or [mt.Leg("ok", (sys.executable, "-c", ""))],
+    )
+    args = ["--allow-path", "p", "--for", "s1", "--allow-github-dir", "s2"]
+    assert mt.main(args) == 0
+    assert seen == [("--allow-github-dir", "s2", "--allow-path", "p", "--for", "s1")]
+    with pytest.raises(SystemExit):
+        mt.main(["--allow-path", "p"])
+
+
+def test_the_push_guard_leg_carries_the_allowances(monkeypatch, tmp_path):
+    monkeypatch.setattr(mt, "hub", lambda: tmp_path)
+    allow = ("--allow-github-dir", "abc")
+    guard = mt.legs("origin/main", "bun", tmp_path, allow)[0]
+    assert guard.id == "push-guard" and guard.argv[-2:] == allow
+
+
+@pytest.mark.parametrize("arm", [0, 1])
+@pytest.mark.parametrize("activity", [0, 1, 2, 3])
+def test_the_default_preflight_reads_the_probes_as_r12(
+    monkeypatch, tmp_path, arm, activity
+):
+    """Every pair of probe answers: a check runs when the arm guard says 0 and robot_activity
+    says idle (0) or recent activity (3); in use (1) and unknown (2) stop it."""
+    (tmp_path / "arm_guard.py").write_text(f"raise SystemExit({arm})\n")
+    (tmp_path / "robot_activity.py").write_text(f"raise SystemExit({activity})\n")
+    monkeypatch.setattr(mt, "hub", lambda: tmp_path)
+    monkeypatch.delenv("LEVI_MERGE_PREFLIGHT", raising=False)
+    rc = subprocess.run(mt.preflight(), shell=True, check=False).returncode
+    assert (rc == 0) == (arm == 0 and activity in (0, 3))
+
+
+def test_a_missing_program_is_blocked_not_failed(tmp_path):
+    """Re-review D: a leg whose program does not exist is 127 (BLOCKED), with a line in its log."""
+    log = tmp_path / "leg.log"
+    done = subprocess.run([sys.executable, str(SCRIPT), "--tee", str(log), "--", str(tmp_path / "no-such-bun")],
+                          capture_output=True, check=False)  # fmt: skip
+    assert done.returncode == 127
+    assert "cannot run" in log.read_text()
+
+
+HOLD_LOCK = (
+    "import fcntl, os, sys, time\n"
+    "f = open(sys.argv[1], 'w')\n"
+    "fcntl.flock(f, fcntl.LOCK_EX)\n"
+    "open(sys.argv[2], 'w').write(str(os.getpid()))\n"
+    "time.sleep(120)\n"
+)
+START_IN_NEW_SESSION = (
+    "import subprocess, sys, time\n"
+    "subprocess.Popen(sys.argv[1:], start_new_session=True)\n"
+    "time.sleep(120)\n"
+)
+
+
+def test_an_interrupted_tier_leaves_no_leg_running(tmp_path):
+    """Re-review C: ewk starts a leg in a new session and stops it only on its own timeout, so a
+    stopped tier left pytest running. Here a stand-in for ewk starts a leg the same way and is
+    killed; the leg holds a lock while it lives, and must let go of it."""
+    lock, ready = tmp_path / "leg.lock", tmp_path / "ready"
+    leg = [sys.executable, "-c", HOLD_LOCK, str(lock), str(ready)]
+    tee = [sys.executable, str(SCRIPT), "--tee", str(tmp_path / "leg.log"), "--", *leg]
+    ewk = subprocess.Popen([sys.executable, "-c", START_IN_NEW_SESSION, *tee])
+    pid = None
+    try:
+        deadline = time.monotonic() + scaled(20)
+        while (
+            not (ready.exists() and ready.read_text()) and time.monotonic() < deadline
+        ):
+            time.sleep(0.05)
+        pid = int(ready.read_text())
+        ewk.kill()
+        ewk.wait()
+        freed = False
+        deadline = time.monotonic() + scaled(10)
+        with lock.open("a") as handle:
+            while not freed and time.monotonic() < deadline:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    freed = True
+                except BlockingIOError:
+                    time.sleep(0.1)
+        assert freed, (
+            "the leg went on running after the process that started it was gone"
+        )
+    finally:
+        if ewk.poll() is None:
+            ewk.kill()
+            ewk.wait()
+        if pid:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
