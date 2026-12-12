@@ -105,8 +105,7 @@ def _sha256(data: bytes) -> str:
 
 
 def _make_key(key: Path) -> None:
-    """Whole or not at all: a private temporary file, synced, then linked into place (if a key
-    appeared meanwhile, the link fails and that key is kept)."""
+    # If another process made the key meanwhile, the link fails and that key is kept.
     tmp = key.with_name(f".{KEY_NAME}.{os.getpid()}.tmp")
     try:
         with os.fdopen(
@@ -127,7 +126,6 @@ def _make_key(key: Path) -> None:
 
 
 def init(where: Path) -> tuple[Path, Path]:
-    """The ledger and the key, made once (an existing key is kept, never rewritten)."""
     r = _ri()
     where.mkdir(parents=True, exist_ok=True)
     key = where / KEY_NAME
@@ -160,9 +158,8 @@ def _show(repo: Path, commit: str, path: str) -> bytes:
 
 
 def _export(repo: Path, full: str, tree: str, target: Path) -> None:
-    """The commit's files in ``target``, a repository of their own with one commit, so that EI's
-    state check describes the measured tree and not the checkout around ``LEVI_RI_HOME``. Its tree
-    hash must equal the commit's: the measured files are exactly that commit."""
+    # A repository of its own, so that EI's state check describes the measured tree and not the
+    # checkout around LEVI_RI_HOME.
     target.mkdir(parents=True)
     archive = subprocess.run(
         ["git", "-C", str(repo), "archive", "--format=tar", full],
@@ -182,11 +179,8 @@ def _export(repo: Path, full: str, tree: str, target: Path) -> None:
 
 
 def _environment(where: Path) -> Path:
-    """An interpreter with this checkout's installed dependencies but not the LEVI project. Its one
-    .pth line adds the dependency directories as plain paths; .pth files found there, the editable
-    install's among them, are not processed, so ``levi``, ``scripts`` and ``tests`` come only from
-    ``PYTHONPATH`` (the export), and an isolated (-I) or clean-environment child fails to import
-    them instead of importing the checkout's."""
+    # The .pth line adds the dependency directories as plain paths: .pth files there, the editable
+    # install's among them, are not processed, so levi, scripts and tests come only from PYTHONPATH.
     subprocess.run(
         [sys.executable, "-m", "venv", "--without-pip", str(where)],
         check=True,
@@ -210,13 +204,13 @@ def _environment(where: Path) -> Path:
 
 
 def _in_venv(directory: str | Path) -> bool:
-    """A virtual environment's bin directory (not resolved: its python is a link out of it)."""
+    # Not resolved: a venv's python is a link out of it.
     return (Path(directory).absolute().parent / "pyvenv.cfg").exists()
 
 
 def _arm_env(tree: Path, python: Path) -> dict[str, str]:
-    """PATH starts with the measuring venv and keeps no other venv's bin directory: a console script
-    there (pytest, levi) runs that venv's code, the checkout's editable install included."""
+    # A console script in another venv (pytest, levi) would run that venv's code, the checkout's
+    # editable install included.
     keep = [
         d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not _in_venv(d)
     ]
@@ -225,7 +219,7 @@ def _arm_env(tree: Path, python: Path) -> dict[str, str]:
 
 
 def _check_program(command: list[str]) -> None:
-    """The program must not live in a venv's bin directory (it would run that venv's Python)."""
+    # A program in a venv's bin directory runs that venv's Python, not the export.
     program = command[0]
     if "{" in program:
         return
@@ -238,9 +232,7 @@ def _check_program(command: list[str]) -> None:
 
 
 def _check_imports(python: Path, trees: dict[str, Path]) -> None:
-    """Every top-level package or namespace of either export must resolve inside the arm's own
-    export (or nowhere): a name that resolves elsewhere would measure other code under this commit's
-    name."""
+    # A name that resolves outside the arm's export would measure other code under this commit's name.
     names = sorted(
         {
             p.name
@@ -280,8 +272,7 @@ def _check_imports(python: Path, trees: dict[str, Path]) -> None:
 
 
 def _stop(proc: subprocess.Popen) -> None:
-    """ewk runs the command in a session of its own and leaves it running when ewk itself is
-    stopped: stop the sessions of ewk's children (read from /proc of our own child), then ewk's."""
+    # ewk starts the command in a session of its own and leaves it running when ewk itself is stopped.
     try:
         children = (
             Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()
@@ -326,8 +317,6 @@ def measure(
     timeout: int,
     warmup: int,
 ) -> dict[str, dict[str, float]]:
-    """Run ``argv`` in each tree through ``ewk.py run``, alternating which arm goes first, and stop
-    at the first run that does not pass; returns {pair: {arm: value}} read back from the evidence."""
     pattern = re.compile(regex) if regex else None
     order = [(f"warmup{n}", arm) for n in range(warmup) for arm in trees]
     for n in range(pairs):
@@ -364,8 +353,7 @@ def measure(
 
 
 def _method_files(command: list[str], extra: list[str]) -> dict[str, str]:
-    """sha256 of the method's files outside the measured commits: absolute paths in the command and
-    every ``--method-file``. A relative path runs inside the export, where the tree hash binds it."""
+    # A relative path runs inside the export, where the tree hash already binds it.
     files = {}
     for part in [*command, *extra]:
         path = Path(part)
@@ -390,7 +378,6 @@ def _dependencies() -> str:
 
 
 def plans(discovery, question: str) -> list[dict]:
-    """Every plan of a question with its state, its verdict and, for claims, the two trees."""
     verdicts = {
         r["plan"]: r["verdict"]
         for r in discovery.records(question)
@@ -406,8 +393,7 @@ def plans(discovery, question: str) -> list[dict]:
 
 
 def verdict(observation: dict, aggregate: str, support: float, oppose: float) -> str:
-    """RI's verdict, computed independently (``assess`` refuses any other): with ``min`` every pair
-    must reach ``support`` to support and every pair must sit at or below ``oppose`` to oppose."""
+    # Computed here too: assess refuses a verdict that differs from RI's.
     effects = observation["signed_effect"]
     if observation["disposition"] not in SCORED or not effects:
         return "INVALID"
@@ -600,9 +586,6 @@ def claim(a: argparse.Namespace) -> dict:
 
 
 def attest(a: argparse.Namespace) -> dict:
-    """Bind the record to the commit and its tree, the artifact's bytes there, every ``--covers``
-    file's bytes there and every ``--log`` file's bytes; ``--supersedes`` names the record it
-    corrects (the ledger only appends)."""
     r = _ri()
     ledger_path, _ = init(home())
     ledger = r.ledger.Ledger(ledger_path)
@@ -667,7 +650,7 @@ def _stopped(signum: int, _frame: object) -> None:
     raise SystemExit(f"stopped by signal {signum}")
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -741,6 +724,11 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--semantic-bridge-complete", action="store_true")
     t.add_argument("--note", default="")
     t.add_argument("--repo", type=Path, default=ROOT, help=REPO_HELP)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = _parser()
     a = ap.parse_args(argv)
     if a.op == "init":
         ledger, key = init(home())

@@ -153,8 +153,7 @@ def test_the_adapter_verdict_is_ris_for_every_disposition_and_effect(aggregate):
 def test_pairs_on_both_sides_of_zero_are_inconclusive_under_min(
     home, repo, capsys, tmp_path
 ):
-    """Effects +1 and -2 with thresholds 1 and -1: RI says INCONCLUSIVE (not every pair is at or
-    below -1); an adapter that opposed on the minimum alone had its assessment refused."""
+    # Regression: an adapter that opposed on the minimum alone had its assessment refused by RI.
     counter = tmp_path / "n"
     code = (f"import pathlib; c = pathlib.Path({str(counter)!r}); n = int(c.read_text()) if c.exists() else 0; "
             "c.write_text(str(n + 1)); v = open('value.txt').read(); print('value', v if v == '2' else (1 if n < 2 else 4))")  # fmt: skip
@@ -286,8 +285,6 @@ def test_the_import_probe_names_code_from_outside_the_export(tmp_path):
 def test_a_program_from_another_virtual_environment_is_not_measured(
     home, repo, capsys, tmp_path, monkeypatch
 ):
-    """A console script (pytest, levi) in a venv's bin runs that venv's code: refused when it is the
-    program, and not on the arms' PATH when a shell would look it up."""
     venv = tmp_path / "other-venv"
     (venv / "bin").mkdir(parents=True)
     (venv / "pyvenv.cfg").write_text("home = /usr/bin\n")
@@ -371,7 +368,7 @@ def test_a_method_file_is_bound_and_a_change_during_the_measurement_is_refused(
 
 
 def alive(pid: int) -> bool:
-    """Our own descendant still runs (a zombie waiting for its reaper does not count)."""
+    # A zombie waiting for its reaper counts as gone.
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
     except (OSError, IndexError):
