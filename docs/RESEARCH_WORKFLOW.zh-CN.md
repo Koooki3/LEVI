@@ -100,7 +100,7 @@ LEVI 的证明层级与 RI 有效性等级的对应：有限域上的穷举（L1
 
 改 `pyproject.toml`（`[dependency-groups] research`）里的提交号，运行 `uv lock`（只允许 RI 的几行变化），
 在新提交上跑 RI 自带的测试和 `tests/test_ri_levi.py`。RI 的 `ri engineering` 命令钉住的 EI `ewk.py`
-（sha256 `eea81538…`）和 LEVI 引入的（`67edb847…`）不同，会拒绝 LEVI 的版本；请用调用 LEVI 自己 EI 的
+（sha256 `eea81538…`）和 LEVI 引入的（sha256 见 `.claude/skills/engineering-workflow/ORIGIN.json`）不同，会拒绝 LEVI 的版本；请用调用 LEVI 自己 EI 的
 `scripts/ri_levi.py`。
 
 ## 限制

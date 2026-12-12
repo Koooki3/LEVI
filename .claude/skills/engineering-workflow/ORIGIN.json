@@ -6,13 +6,13 @@
   "update": "python3 scripts/ei_vendor.py update --from <clean checkout at the new commit>",
   "validation": {
     "static": "python3 scripts/check_skills.py (every file has its recorded sha256, no other file); tests/test_agent_instructions.py (scripts/ei_vendor.py update rebuilds the directory and ORIGIN.json from a checkout; tested on a synthetic checkout, not against this copy)",
-    "behavioural": "upstream suites at the pinned commit, 2026-12-12: engineering-workflow-kit/tests 110 (1 skipped), adaptive-skills-kit/tests 26, tools 54, all passed; run them with TMPDIR outside any git repository (inside one, three not-a-repo cases fail)",
+    "behavioural": "upstream suites at the pinned commit, 2026-12-12: engineering-workflow-kit/tests 111 (1 skipped), adaptive-skills-kit/tests 26, tools 56, all passed (python -I -B -W error::ResourceWarning -m unittest discover, as upstream CI); run them with TMPDIR outside any git repository (inside one, three not-a-repo cases fail)",
     "repository": "ewk.py guard runs in CI (python-base job) against .ewk.json; scripts/merge_tier.py records every merge-tier leg as ewk evidence"
   },
   "upstream": {
     "repository": "https://github.com/Koooki3/Engineering-Infrastructure",
     "path": "engineering-workflow-kit/engineering-workflow",
-    "commit": "f7bd8ff7fc041db920ea6227d017b15bbfbafe3c",
+    "commit": "2501200b10ef2e7bcbd6ccc10f92ec87c0ac14a2",
     "license": "Apache-2.0 (LICENSE copied from the repository root)"
   },
   "files": {
@@ -24,7 +24,7 @@
     "references/specialized-methods.md": "2692dcb22f7699e64c71f2ca43f16fe7cba572f5ced61748d7fc84cd87dd0add",
     "references/verification.md": "6153c2904104c61c082860c407c3a8eb6563ba9daccb489f513a580ff284e295",
     "references/workflow.md": "90f58978cb0b3fbf7b816c6f442c2a3a0b7567b7e1a4a6576d6560e126a86760",
-    "scripts/ewk.py": "67edb8472367e0ead522f8657037a8fdef0cf6ce03cc5adc2bb8c0826e410821",
+    "scripts/ewk.py": "a585b6a24e20720c33fd9763bec3abc2c466b0fd5f97abbfa8d81f1daf6349dd",
     "scripts/lifecycle.py": "28ca1c63902417a12079d1b2f1ca8b38180acf5db3f2d7e806f67c259390ec93",
     "templates/delivery.md": "45be8901c102cb0b3d6bd94e85e9e3f6bafa6604415a264f03c3a78869a12f34",
     "templates/task-card.md": "9cdf26de20a0dd8708b37fa44da85f2a2bf4ea65fc63f4c315155ea7b0bac08c"

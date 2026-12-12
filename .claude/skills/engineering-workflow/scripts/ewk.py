@@ -459,8 +459,10 @@ SECRET_RES = [
     ("generic sk- key", re.compile(r"\bsk-[A-Za-z0-9]{32,}")),
 ]
 TEXT_EXTS = {".md", ".txt", ".py", ".ps1", ".sh", ".cs", ".xaml", ".json", ".toml",
-             ".yml", ".yaml", ".js", ".ts", ".tsx", ".css", ".html", ".csv", ".rs", ".go"}
-NO_BOM_EXTS = {".py", ".sh", ".json", ".toml", ".yml", ".yaml", ".cs", ".xaml", ".js", ".ts", ".jsx", ".tsx"}
+             ".yml", ".yaml", ".js", ".jsx", ".ts", ".tsx", ".css", ".html", ".csv", ".rs", ".go",
+             ".tex", ".bib", ".lean"}
+NO_BOM_EXTS = {".py", ".sh", ".json", ".toml", ".yml", ".yaml", ".cs", ".xaml", ".js", ".ts", ".jsx", ".tsx",
+               ".lean", ".tex", ".bib"}
 DEFAULT_BASES = ["upstream/dev", "origin/dev", "upstream/main", "origin/main", "main", "master"]
 DEFAULT_INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
 INSTRUCTION_FILENAMES = {
@@ -537,7 +539,7 @@ def cmd_guard(a):
         try:
             with open(cpath, "r", encoding="utf-8") as f:
                 conf = json.load(f)
-        except (OSError, json.JSONDecodeError) as e:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
             print(f"ewk guard: bad .ewk.json: {e}")
             return 2
     if not isinstance(conf, dict):
@@ -558,12 +560,11 @@ def cmd_guard(a):
         print("ewk guard: instruction_files must be a list of clean relative paths")
         return 2
     instruction_files = [path.replace("\\", "/") for path in instruction_files]
-    strict_inventory = a.strict_instruction_inventory
-    if not strict_inventory and "strict_instruction_inventory" in conf:
-        if type(conf["strict_instruction_inventory"]) is not bool:
-            print("ewk guard: strict_instruction_inventory must be a boolean")
-            return 2
-        strict_inventory = conf["strict_instruction_inventory"]
+    strict_inventory = conf.get("strict_instruction_inventory", False)
+    if type(strict_inventory) is not bool:
+        print("ewk guard: strict_instruction_inventory must be a boolean")
+        return 2
+    strict_inventory |= a.strict_instruction_inventory
 
     def ok_ref(ref):
         r = git(root, "rev-parse", "--verify", "-q", ref + "^{commit}")
@@ -605,7 +606,7 @@ def cmd_guard(a):
             tracked_all = [x.decode("utf-8", "replace") for x in
                            collect("ls-files", "--cached", "-z").split(b"\0") if x]
             repo_files = {p.replace("\\", "/") for p in (*tracked_all, *untracked)
-                          if os.path.isfile(os.path.join(root, p))}
+                          if is_agent_instruction_path(p) and os.path.isfile(os.path.join(root, p))}
     except RuntimeError as e:
         print(f"ewk guard: could not read changes ({e}); not a pass")
         return 2
@@ -676,9 +677,18 @@ def guard_findings(files, added, protected, local_re, read_blob,
                 "revert these files or get explicit user authorization")
     for rel in sorted(files):
         blob = read_blob(rel)
-        if blob is None or b"\0" in blob:
+        if blob is None:
             continue
         ext = os.path.splitext(rel)[1].lower()
+        if ext in TEXT_EXTS and blob.startswith((b"\xff\xfe", b"\xfe\xff", b"\0\0\xfe\xff")):
+            bad(f"{rel} has a UTF-16/32 BOM", "save as UTF-8 with an explicit output encoding")
+            continue
+        if b"\0" in blob:
+            if ext in TEXT_EXTS:
+                bad(f"{rel} contains NUL bytes", "save text as UTF-8 without embedded NULs")
+            continue
+        if ext == ".sh" and b"\r" in blob:
+            bad(f"{rel} contains CRLF or bare CR", "use LF line endings for POSIX shells")
         try:
             text = blob.decode("utf-8")
         except UnicodeDecodeError:
@@ -743,7 +753,7 @@ def guard_findings(files, added, protected, local_re, read_blob,
             discovered = {path.replace("\\", "/") for path in repo_files if is_agent_instruction_path(path)}
             unreviewed = sorted(discovered - reviewed)
             if unreviewed:
-                bad(f"unreviewed agent instruction files outside instruction_files: {', '.join(unreviewed)}",
+                bad(f"strict_instruction_inventory: unreviewed agent instruction files outside instruction_files: {', '.join(unreviewed)}",
                     "remove/archive redundant instruction files or explicitly add reviewed entries to instruction_files in .ewk.json")
     return fails
 

@@ -120,7 +120,7 @@ M2 or higher from an empirical verifier alone.
 Change the commit in `pyproject.toml` (`[dependency-groups] research`), run `uv lock` (only RI's
 lines may change), run RI's own tests at that commit and `tests/test_ri_levi.py`. RI's
 `ri engineering` commands pin a different EI `ewk.py` (sha256 `eea81538…`) than LEVI vendors
-(`67edb847…`) and refuse LEVI's; use `scripts/ri_levi.py`, which calls LEVI's EI.
+(whose sha256 is in `.claude/skills/engineering-workflow/ORIGIN.json`) and refuse LEVI's; use `scripts/ri_levi.py`, which calls LEVI's EI.
 
 ## Limits
 
