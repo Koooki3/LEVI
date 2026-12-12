@@ -10,13 +10,14 @@ the commits from the merge base to REV only. What is compared:
                  moved to another changed file keeps its base), parameter defaults (none on a new
                  function; route handlers and main are user-facing), a new docstring (route handlers,
                  Model/Contract schema classes and a module whose __doc__ is its CLI help are exempt)
-  per file       mock (unittest.mock, mock, pytest_mock imports, patch/Mock calls, mocker), stub in tests
-                 (monkeypatch or MonkeyPatch setattr/setitem/delattr/delitem, bare setattr/delattr,
-                 sys.modules assignment)
+  per file       mock (unittest.mock, mock, pytest_mock imports, patch/Mock calls, mocker), lambda_default
+                 (a default on a lambda), stub in tests (any .setattr/.setitem/.delattr/.delitem call, bare
+                 setattr/delattr, assignment to an attribute of an imported module, to sys.modules[...],
+                 to X.__dict__[...] or to vars(X)[...])
   added lines    of Markdown with Chinese text: zh_contrast, zh_hedge (not right after `code`)
-When this branch changes scripts/check_norms.py, the base's version runs, so a branch cannot loosen the
-rules it is checked by; --current-rules runs this file instead. Exit 0: nothing got worse; 1: each line
-names the place, the counter, base -> now and the fix; 2: the check could not run (not a pass).
+CI runs the merge base's copy of this file when the base has one, so a branch cannot loosen the rules it
+is checked by. Exit 0: nothing got worse; 1: each line names the place, the counter, base -> now and the
+fix; 2: the check could not run, for any reason (not a pass).
 """
 
 from __future__ import annotations
@@ -46,8 +47,7 @@ SKIPPED_PY = (
     "integrations/recap_value/levi_recap_worker/rlinf/",
     "integrations/recap_value/vendor/",
 )
-SKIPPED_MD = ("levi/agent/skills/", "levi/knowledge/")
-SELF = "scripts/check_norms.py"
+SKIPPED_MD = ("levi/agent/skills/", "levi/knowledge/", *SKIPPED_PY)
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 ROUTES = frozenset(
     {"get", "post", "put", "patch", "delete", "websocket", "api_route", "route"}
@@ -71,6 +71,7 @@ FIX = {
     "PLR0915": LINEAR,
     "PLR1702": LINEAR,
     "default": "pass the value explicitly; defaults belong on user-facing interfaces (CLI, HTTP, main)",
+    "lambda_default": "pass the value explicitly; defaults belong on user-facing interfaces",
     "docstring": "let names explain the code; a reason the code cannot show goes in a short # comment",
     "mock": "drive the real code: a scratch repository, a temporary directory, a local helper service",
     "stub": "make the state a parameter of the code under test instead of replacing it",
@@ -166,7 +167,12 @@ def _dotted(node: ast.AST) -> str:
 
 def _route(node: ast.AST) -> bool:
     decorators = [_dotted(d) for d in getattr(node, "decorator_list", [])]
-    return any("." in d and d.rpartition(".")[2] in ROUTES for d in decorators)
+    return any(
+        d.rpartition(".")[1] == "."
+        and d.rpartition(".")[2] in ROUTES
+        and not any(w in d.rpartition(".")[0] for w in ("mock", "patch"))
+        for d in decorators
+    )
 
 
 def _schema(node: ast.AST) -> bool:
@@ -233,28 +239,43 @@ def _mocks(tree: ast.Module) -> int:
     return imports + mocked + patched + params
 
 
-def _stubs(tree: ast.Module) -> int:
-    names = {"monkeypatch"}
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Assign) and _dotted(n.value).endswith("MonkeyPatch"):
-            names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
-        if isinstance(n, ast.withitem) and _dotted(n.context_expr).endswith(".context"):
-            names |= (
-                {n.optional_vars.id} if isinstance(n.optional_vars, ast.Name) else set()
-            )
-    calls = [_dotted(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)]
-    replaced = sum(
-        c.rpartition(".")[0] in names and c.rpartition(".")[2] in STUBS for c in calls
+def _lambda_defaults(tree: ast.Module) -> int:
+    return sum(
+        len(n.args.defaults) + sum(d is not None for d in n.args.kw_defaults)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Lambda)
     )
-    bare = sum(c in ("setattr", "delattr") for c in calls)
+
+
+def _replaces(target: ast.expr, modules: set[str]) -> bool:
+    if isinstance(target, ast.Attribute):
+        return _dotted(target).partition(".")[0] in modules
+    if not isinstance(target, ast.Subscript):
+        return False
+    held = target.value
+    return (
+        _dotted(held) == "sys.modules"
+        or (isinstance(held, ast.Attribute) and held.attr == "__dict__")
+        or (isinstance(held, ast.Call) and _dotted(held.func) == "vars")
+    )
+
+
+def _stubs(tree: ast.Module) -> int:
+    funcs = [n.func for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    methods = sum(isinstance(f, ast.Attribute) and f.attr in STUBS for f in funcs)
+    bare = sum(
+        isinstance(f, ast.Name) and f.id in ("setattr", "delattr") for f in funcs
+    )
+    modules = {
+        (a.asname or a.name.partition(".")[0])
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Import)
+        for a in n.names
+    }
     targets = [
         t for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets
     ]
-    modules = sum(
-        isinstance(t, ast.Subscript) and _dotted(t.value) == "sys.modules"
-        for t in targets
-    )
-    return replaced + bare + modules
+    return methods + bare + sum(_replaces(t, modules) for t in targets)
 
 
 def _test_file(path: str) -> bool:
@@ -273,9 +294,12 @@ def _facts(path: str, text: str) -> Facts:
         1, len(text.splitlines()), 0, 0 if "__doc__" in text else _docline(tree)
     )
     defs = {"<module>": module, **{qual: _def(node) for qual, node in _named(tree, "")}}
-    return Facts(
-        defs, Counter(mock=_mocks(tree), stub=_stubs(tree) if _test_file(path) else 0)
+    counts = Counter(
+        mock=_mocks(tree),
+        lambda_default=_lambda_defaults(tree),
+        stub=_stubs(tree) if _test_file(path) else 0,
     )
+    return Facts(defs, counts)
 
 
 def _innermost(defs: dict[str, Def], row: int) -> str:
@@ -315,9 +339,13 @@ def _side(root: Path, files: dict[str, bytes]) -> dict[str, Facts]:
     ]
     for item in json.loads(_run(command, root)):
         rel = Path(item["filename"]).resolve().relative_to(root.resolve()).as_posix()
-        found = VALUE.search(item["message"])
-        if item["code"] not in RUFF_RULES or not found:
+        if item["code"] not in RUFF_RULES:
             continue
+        found = VALUE.search(item["message"])
+        if not found:
+            raise Unavailable(
+                f"ruff {item['code']} message has no '(N > M)' value: {item['message']!r}"
+            )
         d = facts[rel].defs[_innermost(facts[rel].defs, item["location"]["row"])]
         d.values[item["code"]] = max(d.values.get(item["code"], 0), int(found.group(1)))
     return facts
@@ -411,6 +439,20 @@ def _read(repo: Path, rev: str | None, path: str) -> bytes:
     return _run(["git", "-C", str(repo), "show", f"{rev}:{path}"], repo)
 
 
+def _moved(
+    py: dict[str, str | None], now: dict[str, Facts], then: dict[str, Facts]
+) -> dict[str, Def]:
+    left = [
+        (q, d)
+        for p, b in py.items()
+        if b
+        for q, d in then[b].defs.items()
+        if q != "<module>" and q not in now[p].defs
+    ]
+    seen = Counter(q for q, _ in left)
+    return {q: d for q, d in left if seen[q] == 1}
+
+
 def check(
     repo: Path, merge_base: str, head: str | None
 ) -> tuple[int, list[str], list[str]]:
@@ -434,8 +476,7 @@ def check(
             Path(tmp) / "base",
             {b: _read(repo, merge_base, b) for b in py.values() if b},
         )
-    seen = Counter(q for f in then.values() for q in f.defs if q != "<module>")
-    moved = {q: d for f in then.values() for q, d in f.defs.items() if seen[q] == 1}
+    moved = _moved(py, now, then)
     problems = [
         x
         for p, b in sorted(py.items())
@@ -447,28 +488,6 @@ def check(
         problems += found
         notes += noted
     return len(py) + len(md), problems, notes
-
-
-def _base_rules(repo: Path, merge_base: str) -> bytes | None:
-    try:
-        blob = _run(["git", "-C", str(repo), "show", f"{merge_base}:{SELF}"], repo)
-    except Unavailable:
-        return None
-    return None if blob == Path(__file__).read_bytes() else blob
-
-
-def _run_base_rules(repo: Path, blob: bytes, argv: list[str]) -> int:
-    scratch = repo / ".state" / "tmp"
-    scratch.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=scratch, prefix="check-norms-rules-") as tmp:
-        script = Path(tmp) / "check_norms.py"
-        script.write_bytes(blob)
-        print(
-            f"check_norms: {SELF} differs from the base; running the base's rules (--current-rules: these)"
-        )
-        return subprocess.run(
-            [sys.executable, str(script), *argv, "--current-rules"], check=False
-        ).returncode
 
 
 def main(argv: list[str]) -> int:
@@ -489,21 +508,16 @@ def main(argv: list[str]) -> int:
         default=Path.cwd(),
         help="repository to check (default: the current one)",
     )
-    ap.add_argument(
-        "--current-rules",
-        action="store_true",
-        help="run this file's rules even if the base differs",
-    )
     a = ap.parse_args(argv)
     try:
         repo = Path(_git(a.repo, ["rev-parse", "--show-toplevel"]).strip())
         ref, merge_base = _base(repo, a.base, a.head or "HEAD")
-        blob = None if a.current_rules or a.head else _base_rules(repo, merge_base)
-        if blob is not None:
-            return _run_base_rules(repo, blob, argv)
         checked, problems, notes = check(repo, merge_base, a.head)
     except Unavailable as e:
         print(f"check_norms: cannot run ({e}); not a pass")
+        return 2
+    except Exception as e:  # noqa: BLE001 - an unexpected error is not a pass either
+        print(f"check_norms: cannot run ({type(e).__name__}: {e}); not a pass")
         return 2
     for p in problems:
         print(p)

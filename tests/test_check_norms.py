@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -83,6 +84,32 @@ CASES = [
         "stub 0 -> 1",
     ),
     ("tests/test_a.py", "import os\nsetattr(os, 'sep', '/')\n", "stub 0 -> 1"),
+    (
+        "tests/test_a.py",
+        "def test_a(monkeypatch):\n    mp = monkeypatch\n    mp.setattr('os.sep', '/')\n",
+        "stub 0 -> 1",
+    ),
+    (
+        "tests/test_a.py",
+        "def _patch(m):\n    m.setattr('os.sep', '/')\n",
+        "stub 0 -> 1",
+    ),
+    ("tests/test_a.py", "import json\njson.X = 3\n", "stub 0 -> 1"),
+    ("tests/test_a.py", "import json as j\nj.X = 3\n", "stub 0 -> 1"),
+    ("tests/test_a.py", "import json\njson.__dict__['X'] = 4\n", "stub 0 -> 1"),
+    ("tests/test_a.py", "import json\nvars(json)['X'] = 5\n", "stub 0 -> 1"),
+    ("a.py", "f = lambda x, y=3: x + y\n", "lambda_default 0 -> 1"),
+    ("a.py", "f = lambda *, y=3: y\n", "lambda_default 0 -> 1"),
+    (
+        "tests/test_a.py",
+        "from unittest import mock\n\n\n@mock.patch('os.sep')\ndef f(x=1):\n    return x\n",
+        "f: default 0 -> 1",
+    ),
+    (
+        "tests/test_a.py",
+        "from unittest import mock\n\n\n@mock.patch('os.sep')\ndef f():\n    '''Doc.'''\n",
+        "f: new docstring",
+    ),
     ("tests/test_a.py", "import sys\nsys.modules['x'] = sys\n", "stub 0 -> 1"),
     ("doc.zh-CN.md", "这是缓存问题，不是网络问题。\n", "zh_contrast"),
     ("doc.zh-CN.md", "原因不是网络而是缓存。\n", "zh_contrast"),
@@ -132,7 +159,14 @@ ALLOWED = [
         'def f(x=1):\n    """Vendored."""\n',
     ),
     ("integrations/recap_value/vendor/x.py", 'def f(x=1):\n    """Vendored."""\n'),
+    ("tests/test_a.py", "class A:\n    pass\n\n\na = A()\na.x = 1\n"),
     ("levi/knowledge/x.md", "这不代表失败。\n"),
+    (".claude/skills/engineering-workflow/SKILL.md", "这是数据，不是 B。\n"),
+    ("integrations/recap_value/vendor/x.md", "这是数据，不是 B。\n"),
+    (
+        "a.py",
+        "from fastapi import APIRouter\nr = APIRouter()\n\n\n@r.patch('/x')\ndef x(limit: int = 10):\n    return limit\n",
+    ),
     ("levi/agent/skills/x/SKILL.md", "这是 A，不是 B。\n"),
 ]
 
@@ -281,22 +315,53 @@ def test_the_base_comes_from_ewk_json(repo):
     assert "(trunk " in done.stdout
 
 
-def test_a_branch_that_changes_the_rules_is_checked_by_the_base_rules(repo):
-    write(
-        repo,
-        "scripts/check_norms.py",
-        "import sys\nprint('BASE RULES', sys.argv[1:])\nsys.exit(0)\n",
-    )
-    commit(repo, "rules")
-    git(repo, "checkout", "-qb", "topic")
-    write(repo, "a.py", "def g(x=1):\n    return x\n")
+def test_a_function_name_that_stays_in_its_file_does_not_lend_its_base_to_a_new_one(
+    repo,
+):
+    write(repo, "kept.py", (repo / "kept.py").read_text() + "\n\nX = 1\n")
+    write(repo, "other.py", branches(13, "big"))
     done = run(repo)
-    assert (
-        done.returncode == 0
-        and "BASE RULES" in done.stdout
-        and "--current-rules" in done.stdout
+    assert done.returncode == 1
+    assert "other.py:1 big: C901 in limit -> 14" in done.stdout
+
+
+def test_a_malformed_ewk_json_is_not_a_pass(repo):
+    write(repo, ".ewk.json", "{not json")
+    done = run(repo)
+    assert done.returncode == 2
+    assert "not a pass" in done.stdout
+
+
+def test_markdown_that_is_not_utf8_is_not_a_pass(repo):
+    (repo / "bad.md").write_bytes(b"\xff\xfe\x80\n")
+    done = run(repo)
+    assert done.returncode == 2
+    assert "not a pass" in done.stdout
+
+
+def test_a_ruff_message_without_its_value_is_not_a_pass(repo, tmp_path):
+    fake = tmp_path / "fake" / "ruff"
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").write_text("")
+    (fake / "__main__.py").write_text(
+        "import json, os, sys\n"
+        "row = {'code': 'C901', 'message': 'too complex', 'location': {'row': 1}}\n"
+        "row['filename'] = os.path.join(os.getcwd(), sys.argv[-1])\n"
+        "print(json.dumps([row]))\n"
     )
-    assert run(repo, "--current-rules").returncode == 1
+    write(repo, "a.py", "def f():\n    return 1\n")
+    env = {**os.environ, "PYTHONPATH": str(fake.parent)}
+    done = subprocess.run(
+        [sys.executable, str(TOOL)],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 2
+    assert "C901 message has no" in done.stdout and "not a pass" in done.stdout
 
 
 def test_no_base_is_not_a_pass(repo):
@@ -347,3 +412,13 @@ def test_the_skipped_python_paths_are_the_ones_the_project_ruff_config_excludes(
     assert skipped
     assert {p for p in excluded if not p.startswith(skipped)} == set()
     assert all(any(p.startswith(prefix) for p in excluded) for prefix in skipped)
+
+
+@pytest.mark.parametrize(
+    "config", ["pyproject.toml", "integrations/recap_value/pyproject.toml"]
+)
+def test_every_ruff_config_selects_the_flat_control_flow_rules(config):
+    lint = tomllib.loads((ROOT / config).read_text(encoding="utf-8"))["tool"]["ruff"][
+        "lint"
+    ]
+    assert {"RET505", "SIM102"} <= set(lint["extend-select"])

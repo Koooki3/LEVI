@@ -43,3 +43,7 @@ torch = [{ index = "pytorch-cu128" }]
 # Vendored third-party code keeps its upstream style.
 [tool.ruff]
 extend-exclude = ["levi_recap_worker/rlinf", "vendor"]
+
+[tool.ruff.lint]
+# Flat control flow (code norm, 2026-12-12); per-function complexity is ratcheted by scripts/check_norms.py.
+extend-select = ["RET505", "SIM102"]
