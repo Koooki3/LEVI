@@ -76,6 +76,7 @@ BLIND = re.compile(
     r"|(?:^|/)gold/work/\*|(?:^|/)gold/(?:work/)?\*.*(?:frozen|heldout)"
 )
 BLIND_PARENT = re.compile(r"(?:^|/)gold(?:/work)?/?$")  # walking these reaches the blind sets
+PATHLIKE = re.compile(r"[\w.~*-]*/[\w./~*-]*|[\w.*-]+")  # path-like tokens inside a word (a python -c body, say)
 OTHERS = re.compile(
     rf"{_WP}/(?!(?:{re.escape(WORKSPACE.name)}|{'|'.join(map(re.escape, SHARED))}){_END})[A-Za-z0-9._-]+"
     rf"|(?:^|[\s'\"=:])/root(?:/|\b)|/home/(?!{_USER}(?:/|\b))[a-z_][a-z0-9_-]*"
@@ -266,10 +267,28 @@ def check_bash(cmd: str, env: dict[str, str]) -> tuple[str, str] | None:
             segs += _segments(line)
         except ValueError:  # unbalanced quotes (a heredoc body, say): read the raw words instead
             segs += [s.split() for s in re.split(r"&&|\|\||[;&|]", line)]
+    here = dict(env)  # follows `cd` / `pushd`: a path relative to a directory changed into is still that path
     for seg in segs:
-        hit = _check_segment(seg, text, env)
+        hit = _check_segment(seg, text, here) or _check_blind_words(seg, here)
         if hit:
             return hit
+        words = _strip_wrappers(seg)
+        if words and words[0] in ("cd", "pushd") and len(words) > 1 and words[1] not in ("-", "--"):
+            here["PWD"] = _abs(words[1], here)
+    return None
+
+
+def _check_blind_words(seg: list[str], env: dict[str, str]) -> tuple[str, str] | None:
+    """Every word, and every path-like token inside a word, read as a path from the current directory:
+    `cat gold/work/screws-frozen/x` run in the hub and `cd gold/work && cat screws-frozen/x` name a blind
+    set as surely as its absolute path does (INV-09; the text rule above needs a `/` before `gold/`)."""
+    if env.get("LEVI_BLIND_ACCESS") == "1":
+        return None
+    for word in seg:
+        for token in {word, *PATHLIKE.findall(word)}:
+            if token and not token.startswith("-") and BLIND.search(_abs(token, env)):
+                return _refuse("blind", "frozen/held-out gold sets are blind to the coordinator (R11); use the gold "
+                               "tools' `next` and counts")
     return None
 
 

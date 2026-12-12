@@ -200,3 +200,52 @@ def test_robot_ports_match_the_test_network_guard():
     from conftest import PROTECTED_PORTS
 
     assert set(guard.ROBOT_PORTS) <= set(PROTECTED_PORTS)
+
+
+BLIND_ROOTS = [
+    "gold/work/screws-frozen/a.json",
+    "gold/work/generic-frozen/a.json",
+    "gold/work/generic-heldout/a.json",
+    "gold/work/confirm3a-frozen/a.json",
+    "gold/confirm3a-frozen/a.json",
+    "gold/frozen/confirm3a-v1.json",
+]
+HUB = ["LEVI", "lab", "levi-hub"]
+
+
+def spellings(rel_from_hub: str) -> list[tuple[str, str]]:
+    """(cwd, command) pairs naming one file: from every directory between the workspace and the file's
+    folder, as a plain, ./, x/.. and // relative path, inside `python3 -c`, and with every split of the
+    path into `cd <dir> && cat <rest>` (the bound of this enumeration)."""
+    full = HUB + rel_from_hub.split("/")
+    out = []
+    for i in range(len(full)):  # cwd = W/full[:i]
+        cwd = "/".join([W, *full[:i]])
+        rest = full[i:]
+        rel = "/".join(rest)
+        for p in (rel, "./" + rel, "x/../" + rel, rel.replace("/", "//", 1)):
+            out += [(cwd, f"cat {p}"), (cwd, f"head -c 10 {p}"), (cwd, f"python3 -c \"open('{p}').read()\"")]
+        for j in range(1, len(rest)):
+            out.append((cwd, f"cd {'/'.join(rest[:j])} && cat {'/'.join(rest[j:])}"))
+    return out
+
+
+@pytest.mark.parametrize("path", BLIND_ROOTS)
+def test_every_spelling_of_a_blind_file_is_refused(path):
+    """INV-09: a relative path, one reached through `cd`, or one inside a script names a blind set as
+    surely as its absolute path. Counterexamples before 2026-12-12: `cat gold/work/screws-frozen/a.json`
+    in the hub and `cd gold/work && cat screws-frozen/a.json` were allowed."""
+    cases = spellings(path)
+    assert len(cases) >= 60  # the enumeration ran
+    missed = [(cwd, cmd) for cwd, cmd in cases if guard.check_bash(cmd, {"PWD": cwd}) is None]
+    assert not missed, missed[:5]
+    cwd, cmd = cases[-1]
+    assert guard.check_bash(cmd, {"PWD": cwd, "LEVI_BLIND_ACCESS": "1"}) is None
+
+
+def test_the_same_spellings_of_a_development_set_are_allowed():
+    """Negative control: the wider check does not refuse a gold folder that is not blind, nor a mention."""
+    cases = spellings("gold/work/plates-dev/a.json")
+    refused = [(cwd, cmd) for cwd, cmd in cases if guard.check_bash(cmd, {"PWD": cwd}) is not None]
+    assert not refused, refused[:5]
+    assert guard.check_bash("grep -n generic-heldout AGENTS.md", {"PWD": f"{W}/LEVI/lab"}) is None
