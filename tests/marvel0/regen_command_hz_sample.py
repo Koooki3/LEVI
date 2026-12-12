@@ -33,6 +33,11 @@ CASES = [
     ("horizon_1_at_50hz", {"control_hz": 50, "rtc_horizon": 1}),
 ]
 
+# Site per-step caps of up to ten significant digits and the text the command
+# writes for each rate (INV-15): the page cuts toward zero as the command does
+# (rereview 2026-12-12 m4: it rounded to the nearest and showed one last digit
+# more for 0.09166568761 at 20 Hz). The two defaults keep the usual case.
+CAP_SITES = (0.1, 0.35, 0.09166568761, 0.4280387012, 0.08988409533, 0.1234567891)
 
 WIDTH = 80  # prettier's print width
 
@@ -103,6 +108,11 @@ def build() -> str:
             "about": "Written by tests/marvel0/regen_command_hz_sample.py from levi/marvel0/command.py.",
             "site_control": C.control_public(site),
             "cases": cases,
+            "caps": [
+                {"site": value, "hz": hz, "text": C.scaled_cap(value, hz)}
+                for value in CAP_SITES
+                for hz in C.CONTROL_HZ_OPTIONS
+            ],
         }
     return "\n".join(_lines(doc, 0, "", "")) + "\n"
 
