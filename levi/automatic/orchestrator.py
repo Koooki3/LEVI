@@ -5317,7 +5317,14 @@ class Orchestrator:
                         self._note(note.code, note.detail)
                         if note.code == "contract_violation":
                             raise InterventionUnproven("event contract invalid")
-                want = ctx.arbiter.want_request(ctx.last_step)
+                # A pause needs a step to resume from: the episode's start
+                # authorised policy_steps at step 0 and the journal never
+                # authorises a step twice, so a candidate the first frame
+                # raised is judged after the first step (INV-02; before
+                # 2026-12-12 its rejection locked the run).
+                want = (
+                    ctx.arbiter.want_request(ctx.last_step) if ctx.steps_done else None
+                )
                 if want is not None:
                     buffer.clear()  # never restore a chunk from before the pause
                     message = self._judge_intervention(ctx, want)
