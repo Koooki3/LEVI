@@ -2,12 +2,16 @@
 
 Reads never block. Writes are atomic (temp file + rename) and, for
 read-modify-write, serialised by an ``flock`` on a sibling ``.lock`` file, so
-two processes updating one file cannot lose each other's change.
+two processes updating one file cannot lose each other's change. A log line is
+written, and the log rotated, under the ``flock`` of the file that is current,
+so two writers never rotate one file twice. ``update`` keeps a file it cannot parse as
+``<name>.corrupt-<ns>`` before it writes the default over it.
 """
 
 import contextlib
 import fcntl
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -47,11 +51,30 @@ def locked(path):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def _keep_unreadable(path: Path) -> None:
+    """A file that exists but does not parse is moved aside, not overwritten:
+    its rows are the only copy (INV-06)."""
+    try:
+        json.loads(path.read_text())
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError):
+        kept = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
+        with contextlib.suppress(OSError):
+            os.replace(path, kept)
+            logging.getLogger(__name__).warning(
+                "%s did not parse; kept as %s, starting from the default", path, kept
+            )
+
+
 def update(path, change, default=None):
     """Read, apply ``change(value) -> value|None`` and write back under the
     lock; returns the stored value. ``change`` may edit in place and return
-    nothing."""
+    nothing. A file that does not parse is kept beside it (``.corrupt-<ns>``)
+    and the change starts from ``default``."""
+    path = Path(path)
     with locked(path):
+        _keep_unreadable(path)
         value = read(path, default() if callable(default) else default)
         result = change(value)
         value = value if result is None else result
@@ -64,18 +87,34 @@ def append_line(path, record, *, max_bytes=None, keep=3):
     file rotates to ``.1``, ``.2``... so it never grows without bound."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    if max_bytes and path.exists() and path.stat().st_size > max_bytes:
-        for n in range(keep - 1, 0, -1):
-            older = path.with_name(f"{path.name}.{n}")
-            if older.exists():
-                os.replace(older, path.with_name(f"{path.name}.{n + 1}"))
-        os.replace(path, path.with_name(path.name + ".1"))
-        with contextlib.suppress(OSError):
-            path.with_name(f"{path.name}.{keep + 1}").unlink()
     line = json.dumps(record, ensure_ascii=False, allow_nan=False, default=str)
-    with path.open("a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            handle.write(line + "\n")
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+    # The size check, the rotation and the write happen while holding the lock of
+    # the file that is current at that moment: two writers that both saw an
+    # oversized file used to rotate it twice (the second os.replace raised
+    # FileNotFoundError and its line was lost, INV-07). A writer that waited on a
+    # file someone rotated meanwhile finds another inode at ``path`` and retries.
+    while True:
+        with path.open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                held = os.fstat(handle.fileno())
+                try:
+                    now = os.stat(path)
+                except FileNotFoundError:
+                    continue  # rotated away while we waited
+                if (now.st_dev, now.st_ino) != (held.st_dev, held.st_ino):
+                    continue
+                if max_bytes and held.st_size > max_bytes:
+                    for n in range(keep - 1, 0, -1):
+                        older = path.with_name(f"{path.name}.{n}")
+                        if older.exists():
+                            os.replace(older, path.with_name(f"{path.name}.{n + 1}"))
+                    os.replace(path, path.with_name(path.name + ".1"))
+                    with contextlib.suppress(OSError):
+                        path.with_name(f"{path.name}.{keep + 1}").unlink()
+                    continue  # write into the new current file, under its lock
+                handle.write(line + "\n")
+                handle.flush()  # inside the lock, not at close
+                return
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
