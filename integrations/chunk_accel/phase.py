@@ -881,6 +881,9 @@ class PhaseEngine:
         self._chg_chunk = -1
         self._row0_change = None  # None: not decided yet (the commanded gripper value was not known at load)
         self._row0_ahead = False
+        # row 0's gripper bit when it was found to be a change row: after appends drop row 0 from R
+        # (lo > 0) its w_pre_close choice must not read another row (INV-01)
+        self._row0_bit = None
         self._nseg = 0
         self._dpl = self._drl = self._lv = self._lw = self._lk = []
         self._pause = self._win = []
@@ -1041,7 +1044,7 @@ class PhaseEngine:
         return self._last_gi if self._last_gi is not None else 1
 
     def _install(self, R64, lo, origin, u_end, raw_last, kind, keep_row0=False) -> None:
-        keep = (self._row0_ahead, self._row0_change)
+        keep = (self._row0_ahead, self._row0_change, self._row0_bit)
         self._R = R64
         self._lo = int(lo)
         self._o = float(origin)
@@ -1055,10 +1058,11 @@ class PhaseEngine:
         self._prof = None
         self._prop_valid = False
         if keep_row0:  # a continuation of the same plan: row 0 keeps whatever it was
-            self._row0_ahead, self._row0_change = keep
+            self._row0_ahead, self._row0_change, self._row0_bit = keep
         else:
             self._row0_ahead = self._o > self._s - _SNAP  # row 0 not yet issued
             self._row0_change = None
+            self._row0_bit = None
         self._rebuild(self._g_ref())
 
     def _rebuild(self, g_ref: int) -> None:
@@ -1103,6 +1107,8 @@ class PhaseEngine:
             self._row0_change = bool(
                 self._row0_ahead and lo <= 0 < lo + n and bits[-lo] != g_ref
             )
+            if self._row0_change:
+                self._row0_bit = int(bits[-lo])
         if self._row0_change:
             G.insert(0, 0)
         self._G = sorted(set(G))
@@ -1111,7 +1117,9 @@ class PhaseEngine:
         for g in self._G:
             pre = p.w_pre
             # an open -> close change gets w_pre_close rows before it; every change row is stored (row 0's included)
-            if p.w_pre_close > p.w_pre and bits[g - lo] == 0:
+            # only row 0 can lie before lo (appends drop old rows); its bit was kept when it was found
+            bit = bits[g - lo] if 0 <= g - lo < n else self._row0_bit
+            if p.w_pre_close > p.w_pre and bit == 0:
                 pre = p.w_pre_close
             self._pre[g] = pre
             for j in range(g - pre, g + p.w_post):
