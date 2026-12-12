@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import os
 import subprocess
 import sys
@@ -332,11 +331,19 @@ def test_the_skipped_python_paths_are_the_ones_the_project_ruff_config_excludes(
         if line.endswith(".py")
     }
     excluded = tracked - checked
-    spec = importlib.util.spec_from_file_location("check_norms", TOOL)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["check_norms"] = module
-    spec.loader.exec_module(module)
-    assert {p for p in excluded if not p.startswith(module.SKIPPED_PY)} == set()
-    assert all(
-        any(p.startswith(prefix) for p in excluded) for prefix in module.SKIPPED_PY
+    skipped = tuple(
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import check_norms; print(*check_norms.SKIPPED_PY, sep='\\n')",
+            ],
+            cwd=TOOL.parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
     )
+    assert skipped
+    assert {p for p in excluded if not p.startswith(skipped)} == set()
+    assert all(any(p.startswith(prefix) for p in excluded) for prefix in skipped)
