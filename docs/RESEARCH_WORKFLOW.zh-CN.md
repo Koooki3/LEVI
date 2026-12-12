@@ -72,7 +72,7 @@ scripts/dev-env.sh                      # uv sync --group dev --group research�
   --engineering E1_LOGGED --validity M2_EXACT_CERTIFIED --assumption "site values of ten digits"
 ```
 
-该提交里这个文件的字节会被哈希进记录。LEVI 的证明层级与 RI 有效性等级的对应：有限域上的穷举（L1）
+该提交里这个文件的字节会被哈希进记录；除非有人对照过文献，`--novelty` 保持 `N0_UNREVIEWED`。LEVI 的证明层级与 RI 有效性等级的对应：有限域上的穷举（L1）
 或有界模型的全部交错与崩溃点（L2）记为 `EXACT_ARITHMETIC` 加 `M2_EXACT_CERTIFIED`，界写进假设；
 在真代码上对抽样输入的检查（L3）记为 `EMPIRICAL_PROTOCOL` 加 `M0_HEURISTIC` 或 `M1_SOLVER_REPORTED`。
 只凭经验性验证者，RI 拒绝 M2 及以上。

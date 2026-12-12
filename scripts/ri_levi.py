@@ -455,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
         t.add_argument(f"--{name}", required=True)
     t.add_argument("--verifier", action="append", required=True)
     t.add_argument("--assumption", action="append", default=[])
-    t.add_argument("--novelty", default="N1_KNOWN_REPRODUCTION")
+    t.add_argument("--novelty", default="N0_UNREVIEWED")
     t.add_argument("--semantic-bridge-complete", action="store_true")
     t.add_argument("--note", default="")
     a = ap.parse_args(argv)

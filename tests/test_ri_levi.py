@@ -161,6 +161,13 @@ def test_an_attestation_binds_the_bytes_of_the_file_at_the_commit(home, capsys):
         check=True,
     ).stdout
     assert out["artifact_sha256"] == hashlib.sha256(blob).hexdigest()
+    ledger = Ledger(home / "ledger.sqlite3")
+    (record,) = [
+        r
+        for r in Discovery(ledger).records(ledger.question("invariants"))
+        if r["id"] == out["attestation"]
+    ]
+    assert "N0_UNREVIEWED" in json.dumps(record)  # novelty is not claimed by default
     # RI's anti-conflation rule (I7) holds through the adapter: a test run alone is not exact proof
     bad = [*argv[:8], "EMPIRICAL_PROTOCOL", *argv[9:]]
     assert argv[8] == "EXACT_ARITHMETIC"

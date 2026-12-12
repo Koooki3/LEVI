@@ -83,7 +83,7 @@ control.
   --engineering E1_LOGGED --validity M2_EXACT_CERTIFIED --assumption "site values of ten digits"
 ```
 
-The artifact's bytes at that commit are hashed into the record. How LEVI's proof layers map to RI's
+The artifact's bytes at that commit are hashed into the record; `--novelty` stays `N0_UNREVIEWED` unless someone has compared the result with the literature. How LEVI's proof layers map to RI's
 validity tiers: an exhaustive check over a finite domain (L1) or every interleaving or crash point of
 a bounded model (L2) is `EXACT_ARITHMETIC` with `M2_EXACT_CERTIFIED`, the bounds as assumptions; a
 check on the real code over sampled inputs (L3) is `EMPIRICAL_PROTOCOL` with `M0_HEURISTIC` or
