@@ -109,7 +109,8 @@ def test_a_live_owner_whose_executable_was_deleted_keeps_its_groups(tmp_path):
     owner = subprocess.Popen([str(binary), "60"], stdin=subprocess.DEVNULL)
     worker = group("sleep 60")
     try:
-        for _ in range(50):  # until the copy has exec'd
+        deadline = time.monotonic() + scaled(2.5)
+        while time.monotonic() < deadline:  # until the copy has exec'd
             who = children.identity(owner.pid)
             if who and who["executable"] == str(binary.resolve()):
                 break
