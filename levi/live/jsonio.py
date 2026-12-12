@@ -65,7 +65,10 @@ def read_or_keep(path, default=None):
         return default
     except (OSError, ValueError):
         kept = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
-        os.replace(path, kept)
+        try:
+            os.replace(path, kept)
+        except FileNotFoundError:  # removed since the read: nothing left to keep
+            return default
         logging.getLogger(__name__).warning(
             "%s could not be read; kept as %s, starting from the default", path, kept
         )
