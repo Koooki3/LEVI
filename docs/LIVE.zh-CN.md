@@ -576,7 +576,7 @@ prewarm = true                  # 必需：在线判定从不冷启动 vLLM
 - **线程**：`OMP/MKL/OPENBLAS/NUMEXPR/ARROW/OPENCV` 的线程变量在这些库加载前设为 `resources.threads`（默认 2）；建视图用 `view_workers = 1`。
 - **空闲**：监督进程用 `os.scandir` 列 rollout 目录，会话文件变化时才读，重写 `status.json`；不打开视频、不导入数值库（有测试）。空闲扫描每 `poll_idle_s` 一次，没变化的任务目录不会再次列出。
 - **GPU**：vLLM 为批次启动，空闲 `idle_timeout_s` 后睡眠或停止，显存被需要时立即睡眠；闸门让它不挡策略的路。
-- **磁盘**：镜像是硬链接（零额外）。批次结束后删除该批运行冻结的输入和证据图（仍开着的释放复核运行保留证据供审核）；残留运行目录超过 `cache_max_gib` 时从最旧的开始清理；日志按 `log_max_mb` × `log_backups` 轮转；`status.json` 和所有 API 响应体积有界。
+- **磁盘**：镜像是硬链接（零额外）。批次结束后删除该批运行冻结的输入和证据图（仍开着的释放复核运行保留证据供审核）；残留运行目录超过 `cache_max_gib` 时从最旧的开始清理；日志按 `log_max_mb` × `log_backups` 轮转（`log_max_mb = 0` 关闭轮转，日志会无限增长）；`status.json` 和所有 API 响应体积有界。
 - **实测**（假模型、不含 vLLM、本机、空闲 10 分钟）：见下文“实测”。
 
 ## 实时页面
