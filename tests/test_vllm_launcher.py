@@ -104,8 +104,8 @@ def test_the_shipped_launcher_keeps_the_contract_levi_live_relies_on(
         while os.getpgid(pid) != pid and time.monotonic() < deadline:
             time.sleep(0.01)
         assert os.getpgid(pid) == pid
-        deadline = time.time() + 20
-        while time.time() < deadline and not gpumgr.healthy(c.vllm.port):
+        deadline = time.monotonic() + scaled(20)
+        while time.monotonic() < deadline and not gpumgr.healthy(c.vllm.port):
             time.sleep(0.1)
         assert gpumgr.healthy(c.vllm.port)
         # The fake server runs in the interpreter environment of this test.
@@ -250,9 +250,9 @@ def test_stop_is_quiet_when_the_command_line_cannot_be_read(tmp_path):
     if child == 0:
         os._exit(0)
     try:
-        deadline = time.time() + 10
+        deadline = time.monotonic() + scaled(10)
         status = Path(f"/proc/{child}/status")
-        while time.time() < deadline and "zombie" not in status.read_text():
+        while time.monotonic() < deadline and "zombie" not in status.read_text():
             time.sleep(0.05)
         assert Path(f"/proc/{child}/cmdline").read_bytes() == b""
         (pids / "vllm_65004.pid").write_text(f"{child}\n")

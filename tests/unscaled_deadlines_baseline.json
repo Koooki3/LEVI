@@ -33,6 +33,5 @@
   "tests/test_live_service.py": 2,
   "tests/test_live_yield.py": 1,
   "tests/test_performance_budget.py": 5,
-  "tests/test_segmentation.py": 1,
-  "tests/test_vllm_launcher.py": 2
+  "tests/test_segmentation.py": 1
 }
