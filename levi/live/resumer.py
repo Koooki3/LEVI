@@ -149,9 +149,9 @@ class GateResumer:
         gate = jsonio.read(self.live / "gate.json")
         if not isinstance(gate, dict):
             return None
-        if self.wall() - float(gate.get("updated_at") or 0) > gating.STALE_S:
+        if not gating.fresh(gate, self.wall()):
             return None
-        return gate if gate.get("open", True) else None
+        return gate if gating.says_open(gate) else None
 
     def _open_for(self, gate, now):
         """How long the gate has been open: by the supervisor's own clock
