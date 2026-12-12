@@ -44,15 +44,25 @@ EXITED = frozenset("ZXx")
 
 def identity(pid):
     """What makes a PID this process and not a later one: None once it has
-    exited (including a zombie awaiting its parent, or one being reaped)."""
+    exited (including a zombie awaiting its parent, or one being reaped).
+
+    A live process keeps its identity when its executable file is deleted or
+    replaced (an upgrade, a rebuilt environment): the kernel then names it
+    "<path> (deleted)", which no longer resolves, and a live owner looked dead
+    to ``reclaim``, which then stopped the groups it still runs (INV-11)."""
     try:
         stat = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
         if stat[0] in EXITED:
             return None
+        exe = f"/proc/{pid}/exe"
+        try:
+            executable = str(Path(exe).resolve(strict=True))
+        except FileNotFoundError:
+            executable = os.readlink(exe).removesuffix(" (deleted)")
         return {
             "start_ticks": stat[19],
             "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
-            "executable": str(Path(f"/proc/{pid}/exe").resolve(strict=True)),
+            "executable": executable,
         }
     except (OSError, IndexError):
         return None
