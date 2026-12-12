@@ -110,6 +110,8 @@ def legs(base: str, bun: str, run_dir: Path, allow: tuple[str, ...] = ()) -> lis
         Leg("ruff", (*UV, "ruff", "check", "."), ci=("uv run --no-sync ruff check .",), base_env=True),
         Leg("ewk-guard", ("python3", ewk, "guard", "--base", base),
             ci=(f"python3 {ewk} guard --base origin/main",)),
+        Leg("norms", (*UV, "python", "scripts/check_norms.py", "--base", base),
+            ci=("uv run --no-sync python scripts/check_norms.py --base origin/main",), base_env=True),
         Leg("skills", ("python3", "scripts/check_skills.py"), ci=("python3 scripts/check_skills.py",)),
         Leg("no-extras-imports", (*UV, "python", "scripts/no_extras_check.py", "imports"),
             ci=("uv run --no-sync python scripts/no_extras_check.py imports",), base_env=True),
