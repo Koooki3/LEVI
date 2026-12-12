@@ -98,6 +98,7 @@ class OrchestratorRuntimeTests(unittest.TestCase):
         goal_script=None,
         events=True,
         duration_ms=500_000,
+        forward_steps=None,
     ):
         import tempfile
 
@@ -123,7 +124,9 @@ class OrchestratorRuntimeTests(unittest.TestCase):
             {
                 "forward": [
                     {"step": step, "event_type": "object_settled"}
-                    for step in (CANDIDATE_STEP, SECOND_CANDIDATE_STEP)
+                    for step in (
+                        forward_steps or (CANDIDATE_STEP, SECOND_CANDIDATE_STEP)
+                    )
                 ],
                 "reset": [{"step": 4, "event_type": "object_settled"}],
             }
@@ -416,6 +419,26 @@ class OrchestratorRuntimeTests(unittest.TestCase):
         # one chunk before the pause at step 8; the buffer is discarded and
         # exactly one new chunk is requested for the pause at step 14
         self.assertEqual(r.policy.requests, 2)
+        self.assertEqual(sm.check_journal(r.orch.journal.events), [])
+
+    def test_a_goal_candidate_before_the_first_step_resumes_without_reusing_its_key(
+        self,
+    ):
+        """INV-02: the first observation is staged before the first poll, so a
+        detector can name step 0. The episode's start authorised policy_steps
+        at step 0; a rejected judgement there must not resume under the same
+        (episode, policy_steps, 0) key, which the journal refuses for good."""
+        r = self.make(
+            goal_script=[{"decision": "rejected"}, {"decision": "confirmed"}],
+            forward_steps=(0, SECOND_CANDIDATE_STEP),
+        )
+        self.assertEqual(r.orch.run(), "COMPLETED", r.orch.journal.events[-3:])
+        steps = [
+            e.action.step
+            for e in r.orch.journal.events
+            if e.record == "prepared" and e.action.kind == "policy_steps"
+        ]
+        self.assertEqual(steps, sorted(set(steps)), steps)
         self.assertEqual(sm.check_journal(r.orch.journal.events), [])
 
     def test_stop_during_policy_revokes_actual_slot_without_clearing_ownership(self):
