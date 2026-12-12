@@ -5,6 +5,7 @@ request, and a hung SAM3 worker is stopped."""
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -96,6 +97,39 @@ def test_an_exited_process_has_no_identity(monkeypatch, state):
 
     monkeypatch.setattr(children, "Path", FakePath)
     assert children.identity(pid) is None
+
+
+def test_a_live_owner_whose_executable_was_deleted_keeps_its_groups(tmp_path):
+    """INV-11: an owner whose binary is deleted or replaced while it runs is
+    still alive; reclaim must not take it for a killed service and stop its
+    workers (before 2026-12-12 identity() returned None for it)."""
+    binary = tmp_path / "owner-sleep"
+    shutil.copy2("/bin/sleep", binary)
+    owner = subprocess.Popen([str(binary), "60"], stdin=subprocess.DEVNULL)
+    worker = group("sleep 60")
+    try:
+        for _ in range(50):  # until the copy has exec'd
+            who = children.identity(owner.pid)
+            if who and who["executable"] == str(binary.resolve()):
+                break
+            time.sleep(0.05)
+        row = children.track(worker, "sam3", "owned-by-deleted-binary")
+        rows = json.loads(children._path().read_text())
+        for r in rows:
+            if r["label"] == "owned-by-deleted-binary":
+                r["owner"] = {"pid": owner.pid, "identity": who}
+        children._path().write_text(json.dumps(rows))
+        binary.unlink()
+        assert children.identity(owner.pid) == who
+        assert children.reclaim(grace=2) == []
+        assert alive(row), "a live owner's worker is left alone"
+    finally:
+        owner.kill()
+        owner.wait()
+        children.stop_owned(grace=2)
+        if worker.poll() is None:
+            os.killpg(worker.pid, 9)
+        worker.wait()
 
 
 def test_a_reused_pid_is_never_signalled():
