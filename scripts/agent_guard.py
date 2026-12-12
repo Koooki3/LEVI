@@ -99,10 +99,23 @@ def _refuse(rule: str, why: str) -> tuple[str, str]:
 
 
 def _segments(cmd: str) -> list[list[str]]:
-    """Words of each simple command; ``bash -c "..."`` and ``$(...)`` bodies become segments of their own."""
+    """Words of each simple command. ``bash -c "..."``, ``$(...)``, backtick, ``<(...)`` and ``>(...)`` bodies
+    become segments of their own, and in the outer command each stands for the paths it names, so `rm -rf
+    $(find LEVI/.state ...)` and `tee >(cat) LEVI/.state/x` read as the writes they are (rereview m3)."""
     out: list[list[str]] = []
-    for body in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", cmd):
-        out += _segments(body[0] or body[1])
+    bodies: list[str] = []
+
+    def stand_in(m: re.Match) -> str:
+        body = next(g for g in m.groups() if g is not None)
+        bodies.append(body)
+        return " ".join(shlex.quote(w) for w in PATHLIKE.findall(body) if "/" in w) or "__subst__"
+
+    for _ in range(4):  # innermost first: `$(cat $(ls x))`
+        cmd, n = re.subn(r"\$\(([^()]*)\)|`([^`]*)`|[<>]\(([^()]*)\)", stand_in, cmd)
+        if not n:
+            break
+    for body in bodies:
+        out += _segments(body)
     lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split = True
     lex.commenters = ""
@@ -111,6 +124,8 @@ def _segments(cmd: str) -> list[list[str]]:
     for tok in lex:
         if skip:  # the target of a redirection is not an argument
             skip = False
+            continue
+        if tok == "<<<":  # a here-string's operand is text the command reads: kept as a word (rereview m3)
             continue
         if tok and set(tok) <= set("<>&") and ("<" in tok or ">" in tok):
             if cur and cur[-1].isdigit():
@@ -142,7 +157,7 @@ def _strip_wrappers(seg: list[str]) -> list[str]:
         elif Path(w).name in WRAPPERS:
             i += 1
             while i < len(seg) and (seg[i].startswith("-") or re.fullmatch(r"[\d.]+[smhd]?|[\d,-]+", seg[i])):
-                i += 2 if seg[i] in ("-n", "-c", "-s", "-k", "-u", "-p") else 1
+                i += 2 if seg[i] in ("-n", "-c", "-s", "-k", "-u", "-p", "-C", "--chdir") else 1
         else:
             break
     return seg[i:]
@@ -264,42 +279,85 @@ def check_bash(cmd: str, env: dict[str, str]) -> tuple[str, str] | None:
             segs += _segments(line)
         except ValueError:  # unbalanced quotes (a heredoc body, say): read the raw words instead
             segs += [s.split() for s in re.split(r"&&|\|\||[;&|]", line)]
-    places = [{**env, "PWD": d} for d in _directories(segs, env)]
-    for m in re.finditer(r"(<|>{1,2})\s*([^\s;&|()<>]+)", text):  # redirection targets are paths too (M1)
-        for here in places:
+    for seg in segs:  # where the command starts first: push, kill-f, bun-only answer at once (rereview M1)
+        hit = _check_segment(seg, text, env) or _check_blind_words(seg, env)
+        if hit:
+            return hit
+    places = _places(segs, env)
+    for m in re.finditer(r"(<|>&|>{1,2}\|?)\s*([^\s;&|()<>]+)", text):  # redirection targets are paths (M1)
+        for d in places[-1] if places else [env.get("PWD", os.getcwd())]:
+            here = {**env, "PWD": d}
             if m.group(1) != "<" and _protected(m.group(2), here):
                 return _refuse("read-only", "source data, the product .state and user-level agent config are read-only")
             hit = _check_blind_words([m.group(2)], here)
             if hit:
                 return hit
-    for seg in segs:
-        for here in places:
+    seen = set()  # a long script repeats its lines: each (segment, directory) once
+    for seg, where in zip(segs, places, strict=True):
+        for d in where[1:]:  # where[0] is the start, checked above
+            if (key := (tuple(seg), d)) in seen:
+                continue
+            seen.add(key)
+            here = {**env, "PWD": d}
             hit = _check_segment(seg, text, here) or _check_blind_words(seg, here)
             if hit:
-                return hit
+                return hit[0], (f"{hit[1]} (read from {d}, where a cd in this command may leave it; after a "
+                                "subshell or `cd -`, write the absolute path)")
     return None
 
 
-def _directories(segs: list[list[str]], env: dict[str, str]) -> list[str]:
-    """Every directory a part of the command may run in: where it starts, and every directory a `cd` or
-    `pushd` names, read from any of those. A `cd` the shell does not keep (a subshell, `$(...)`, a pipe, a
-    failed `cd` before `;`, `popd`, `cd -`) leaves the command where it was, and a loop runs earlier words
-    after a later `cd`: so every place is checked, the start included (review 2026-12-12: following only
-    the last `cd` let `(cd /tmp); rm -rf LEVI/.state/x` through)."""
-    found = [env.get("PWD", os.getcwd())]
-    targets = []
-    for seg in segs:
-        words = _strip_wrappers(seg)
-        if words and words[0] in ("cd", "pushd"):
+PLACES_CAP = 64  # directories beyond the straight cd chain
+
+
+def _env_dir(seg: list[str]) -> str | None:
+    """The DIR of `env -C DIR` / `env --chdir=DIR` at the head of a segment."""
+    if not seg or Path(seg[0]).name != "env":
+        return None
+    for i, w in enumerate(seg[1:], 1):
+        if w in ("-C", "--chdir"):
+            return seg[i + 1] if i + 1 < len(seg) else None
+        if w.startswith("--chdir="):
+            return w.split("=", 1)[1]
+        if w.startswith("-C") and len(w) > 2:
+            return w[2:]
+        if not w.startswith("-") and "=" not in w:
+            return None
+    return None
+
+
+def _places(segs: list[list[str]], env: dict[str, str]) -> list[list[str]]:
+    """For each segment, every directory it may run in (the start first): the start; where the straight
+    chain of every earlier `cd`/`pushd` leads (5b361b21's one place, always kept); and each earlier target
+    read from every directory found before it. A `cd` the shell does not keep (a subshell, `$(...)`, a
+    pipe, a failed `cd` before `;`, `popd`, `cd -`) leaves the command where it was, so a `cd` only adds
+    places (review 2026-12-12, B1). One pass in order, the union capped at PLACES_CAP while it grows
+    (rereview M1: rounds of every target from every place grew to thousands and took 11-16 s); a loop gets
+    a second pass, its later `cd` running before earlier words. Past the cap a place is missed only when
+    neither the start nor the straight chain leads there."""
+    start = env.get("PWD", os.getcwd())
+    found, chain = {start: None}, start
+    loops = any(seg and seg[0] in ("for", "while", "until", "select") for seg in segs)
+    out: list[list[str]] = []
+    for last in ([False, True] if loops else [True]):
+        for seg in segs:
+            chdir = _env_dir(seg)  # `env -C DIR cmd` runs cmd in DIR (rereview m3)
+            for d in [_abs(chdir, {**env, "PWD": f}) for f in found] if chdir else []:
+                if len(found) >= PLACES_CAP:
+                    break
+                found.setdefault(d, None)
+            if last:
+                out.append(list(found) + ([chain] if chain not in found else []))
+            words = _strip_wrappers(seg)
+            if not words or words[0] not in ("cd", "pushd"):
+                continue
             named = [w for w in words[1:] if not w.startswith("-")]
-            targets.append(named[0] if named else str(HOME))
-    for _ in range(4):  # `cd a && cd b`: b is read from a
-        added = [d for d in dict.fromkeys(_abs(t, {**env, "PWD": f}) for t in targets for f in found)
-                 if d not in found]
-        if not added or len(found) > 64:
-            break
-        found += added
-    return found
+            target = named[0] if named else str(HOME)
+            chain = _abs(target, {**env, "PWD": chain})
+            for d in [chain, *(_abs(target, {**env, "PWD": f}) for f in found)]:
+                if len(found) >= PLACES_CAP:
+                    break
+                found.setdefault(d, None)
+    return out
 
 
 def _check_blind_words(seg: list[str], env: dict[str, str]) -> tuple[str, str] | None:

@@ -9,9 +9,11 @@ import importlib.util
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
+from conftest import scaled
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("levi_agent_guard", ROOT / "scripts" / "agent_guard.py")
@@ -255,7 +257,7 @@ NOT_KEPT = [
     "cd /nonexistent-dir; ",
     "for d in /tmp; do cd $d; done; ",
 ]
-REFUSED = [
+REFUSED_IN_PLACE = [
     (W, "rm -rf LEVI/.state/x"),
     (W, "cp x data_robot/y"),
     (W, "sed -i s/a/b/ LEVI/.state/config.toml"),
@@ -273,7 +275,7 @@ REFUSED = [
 @pytest.mark.parametrize("prefix", NOT_KEPT)
 def test_a_refused_command_stays_refused_behind_a_cd_that_may_not_hold(prefix):
     """Monotonic: a `cd` adds a place the rest may run in and never removes the one it started in."""
-    for cwd, cmd in REFUSED:
+    for cwd, cmd in REFUSED_IN_PLACE:
         alone = guard.check_bash(cmd, {"PWD": cwd})
         assert alone is not None, (cwd, cmd)
         behind = guard.check_bash(prefix + cmd, {"PWD": cwd})
@@ -286,3 +288,64 @@ def test_the_same_spellings_of_a_development_set_are_allowed():
     refused = [(cwd, cmd) for cwd, cmd in cases if guard.check_bash(cmd, {"PWD": cwd}) is not None]
     assert not refused, refused[:5]
     assert guard.check_bash("grep -n generic-heldout AGENTS.md", {"PWD": f"{W}/LEVI/lab"}) is None
+
+
+HUBDIR = "/".join([W, *HUB])
+WT = f"{W}/LEVI/lab/worktrees/x"
+# Rereview 2026-12-12: spellings that reached a path without the guard seeing it (m3), cd chains the
+# rounds dropped (m2), and ordinary commands the rounds refused (m1).
+SPELLINGS_REFUSED = [
+    (HUBDIR, "python3 - <<< \"print(open('gold/work/screws-frozen/a.json').read())\"", "blind"),
+    (W, "rm -rf $(ls -d LEVI/.state/tmp*)", "read-only"),
+    (W, "rm -rf $(find LEVI/.state -name '*.tmp')", "read-only"),
+    (W, "rm -rf x $(true) LEVI/.state/y", "read-only"),
+    (W, "echo x | tee >(cat) LEVI/.state/x", "read-only"),
+    (W, "cat x > >(tee LEVI/.state/x)", "read-only"),
+    (W, "echo x >| LEVI/.state/x", "read-only"),
+    (W, "echo x >& LEVI/.state/x", "read-only"),
+    (W, "env -C LEVI rm -rf .state/x", "read-only"),
+    (W, "env --chdir=LEVI rm -rf .state/x", "read-only"),
+    (W, "cd a && cd b && cd c && cd d && cd ../../../../LEVI && rm -rf .state/x", "read-only"),
+    (HUBDIR, "".join(f"cd /tmp/d{i}; " for i in range(70)) + "cd gold; cd work; cat screws-frozen/a.json",
+     "blind"),
+]
+ORDINARY = [
+    (f"{WT}/src", "cd .. && rm -rf .state/tmp/build/rr"),
+    (f"{WT}/tests", "cd .. && echo x > .state/tmp/log.txt"),
+    (WT, "cd .. && ls && cd x && rm -rf .state/tmp/b"),
+    (WT, "cd $(git rev-parse --show-toplevel) && rm -rf .state/tmp/b"),
+    (WT, "rm -rf $(mktemp -d)"),
+    (W, "x=$(pwd); echo $x"),
+    (W, "diff <(ls a) <(ls b)"),
+    (WT, "pytest -q 2>&1 | tail -3"),
+    (WT, "python3 - <<< 'print(1)'"),
+    (WT, "env -C src ls"),
+    (WT, "echo $(( 1 + 2 ))"),
+]
+
+
+@pytest.mark.parametrize(("cwd", "cmd", "rule"), SPELLINGS_REFUSED)
+def test_other_spellings_of_a_write_or_a_blind_read_are_refused(cwd, cmd, rule):
+    found = guard.check_bash(cmd, {"PWD": cwd})
+    assert found is not None and found[0] == rule, (cmd, found)
+
+
+@pytest.mark.parametrize(("cwd", "cmd"), ORDINARY)
+def test_ordinary_commands_around_a_cd_stay_allowed(cwd, cmd):
+    assert guard.check_bash(cmd, {"PWD": cwd}) is None, cmd
+
+
+def test_a_long_script_is_answered_well_inside_the_hook_timeout():
+    """Rereview M1: rounds of every cd target from every place made a 60-line build script take 11-16 s,
+    past the hook's 10 s; push, kill-f and read-only answers waited behind it."""
+    for lines in (60, 200):  # 60 was the slowest before (16.6 s); 200 checks the cap
+        body = "\n".join(f"cd step{i} && make -j4 all CFLAGS=-O2 && cd .." for i in range(lines))
+        script = f"cat > /tmp/b.sh <<'EOF'\n{body}\nEOF\nbash /tmp/b.sh"
+        started = time.perf_counter()
+        assert guard.check_bash(script + "\ngit push origin main", {"PWD": WT})[0] == "push"
+        assert time.perf_counter() - started < scaled(1.0), lines
+        started = time.perf_counter()
+        assert guard.check_bash(script, {"PWD": WT}) is None
+        assert time.perf_counter() - started < scaled(2.0), lines
+    places = guard._places([["cd", f"d{i}"] for i in range(300)], {"PWD": WT})
+    assert max(len(p) for p in places) <= guard.PLACES_CAP + 1
