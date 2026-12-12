@@ -53,3 +53,7 @@ export const siteWithRate = (over: Rec = {}): Rec =>
 
 /** The cases of the backend's sample: what it works out for each rate. */
 export const RATE_CASES = hzSample.cases;
+
+/** Site per-step caps and the text the backend writes for each rate
+ * (`command.scaled_cap`, INV-15). */
+export const CAP_CASES = hzSample.caps;
