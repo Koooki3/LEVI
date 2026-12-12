@@ -231,6 +231,7 @@ DISPLAY_NOTES = frozenset(
         "chunk_dropped_unsolicited",
         "session_write_failed",
         "stop_command_lost",
+        "stop_command_overtaken",
         "stop_commands_merged",
         "report_failed",
         "run_header_mismatch",
