@@ -79,6 +79,25 @@ def test_one_failed_read_never_loses_the_rows(tmp_path, monkeypatch, call):
     assert any(v.get("excluded") == ["ep_0001"] for v in survivors), survivors
 
 
+def test_a_file_removed_before_it_is_kept_aside_gives_the_default(
+    tmp_path, monkeypatch
+):
+    """Rereview n1: a damaged file deleted between the failed read and the move
+    aside is simply missing; the move used to raise FileNotFoundError."""
+    path = tmp_path / "state.json"
+    path.write_bytes(b'{"a": ')
+    real = os.replace
+
+    def replace(src, dst):
+        if str(dst).startswith(f"{path}.corrupt-"):
+            os.unlink(src)
+        return real(src, dst)
+
+    monkeypatch.setattr(jsonio.os, "replace", replace)
+    assert jsonio.update(path, lambda v: v.update(b=1), default=dict) == {"b": 1}
+    assert json.loads(path.read_text()) == {"b": 1}
+
+
 @pytest.mark.parametrize("max_bytes", [0, -1, -(2**20)])
 def test_a_size_of_zero_or_less_never_rotates(tmp_path, monkeypatch, max_bytes):
     """append_line ends and writes its line for any max_bytes; below 0 every

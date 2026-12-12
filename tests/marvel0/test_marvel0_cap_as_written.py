@@ -63,12 +63,12 @@ def check(value, hz):
 
 @pytest.mark.parametrize("hz", C.CONTROL_HZ_OPTIONS)
 def test_every_short_cap_allows_at_most_the_10_hz_speed_and_is_written_as_before(hz):
-    """Equivalence on the values a person writes: the text is the one the
-    rounding to the nearest gave, wherever that one was within the limit."""
+    """Equivalence on the values a person writes: the text is exactly the one
+    the rounding to the nearest gave."""
     for value in short_values(0.5):
         text = check(value, hz)
         before = S.number(value * C.REFERENCE_HZ / hz if hz > 10 else value)
-        assert text == before or allowed(before, hz) > ceiling(value), (value, hz)
+        assert text == before, (value, hz)
 
 
 @pytest.mark.parametrize("hz", FAST)
