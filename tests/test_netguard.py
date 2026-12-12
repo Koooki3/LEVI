@@ -106,6 +106,58 @@ def test_every_address_of_this_machine_is_protected(host):
     assert len(forget(guard, start)) == len(PROTECTED_PORTS)
 
 
+def ipv4_spellings(address: int):
+    """Every spelling of one IPv4 address that inet_aton accepts in its 1-4 part
+    forms, each part in decimal, octal and hex (the bound of this enumeration)."""
+    out = set()
+    for parts in (4, 3, 2, 1):
+        lead = [(address >> (24 - 8 * i)) & 0xFF for i in range(parts - 1)]
+        rest = address & ((1 << (8 * (5 - parts))) - 1)
+        values = [*lead, rest]
+        forms = [[str(v), f"0{v:o}" if v else "0", hex(v)] for v in values]
+        stack = [[]]
+        for choices in forms:
+            stack = [done + [c] for done in stack for c in choices]
+        out.update(".".join(s) for s in stack)
+    return sorted(out)
+
+
+LOOPBACK_NAMES = [
+    "localhost.",
+    "LOCALHOST.",
+    "ip6-localhost.",
+    "levi.localhost",
+    "a.b.localhost.",
+]
+
+
+@pytest.mark.parametrize("address", [0x7F000001, 0x7F0A0B0C, 0])
+def test_every_ipv4_spelling_of_a_local_address_is_protected(address):
+    """INV-10: if the C resolver would connect a spelling to this machine, the
+    guard refuses it. Oracle: socket.inet_aton, the parser connect() uses.
+    Counterexamples before 2026-12-12: 127.1, 0, 2130706433, 0x7f.1, localhost."""
+    spellings = ipv4_spellings(address)
+    assert (
+        len(spellings) >= 30
+    )  # the enumeration ran (0 has the fewest: 2**4+2**3+2**2+2)
+    port = PROTECTED_PORTS[0]
+    for host in spellings:
+        assert socket.inet_aton(host) == address.to_bytes(4, "big"), host
+        assert netguard.GUARD.protected((host, port)), host
+
+
+@pytest.mark.parametrize("host", LOOPBACK_NAMES)
+def test_absolute_and_dot_localhost_names_are_protected(host):
+    assert netguard.GUARD.protected((host, PROTECTED_PORTS[0])), host
+
+
+def test_a_spelling_of_another_host_stays_unprotected():
+    """Negative control: the wider parser does not turn every address local."""
+    for host in ipv4_spellings(0xC0000201)[:50]:  # 192.0.2.1, TEST-NET-1
+        assert not netguard.GUARD.protected((host, PROTECTED_PORTS[0])), host
+    assert not netguard.GUARD.protected(("localhost.example", PROTECTED_PORTS[0]))
+
+
 def test_other_hosts_and_unix_sockets_are_not_protected():
     guard = netguard.GUARD
     assert not guard.protected(("192.0.2.1", 8100))  # TEST-NET-1, not ours

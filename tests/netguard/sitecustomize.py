@@ -7,9 +7,10 @@ starts imports it as ``sitecustomize`` too. It does nothing unless
 ``LEVI_TEST_NETGUARD_PORTS`` is set (and ``LEVI_TEST_NETGUARD_OFF`` is not),
 so it never affects the product.
 
-"This machine" is any loopback or unspecified address (IPv4, IPv6, and IPv4
-mapped into IPv6), the names ``localhost`` and ``ip6-localhost``, this host's
-name and every address it resolves to. A refused ``connect`` or
+"This machine" is any loopback or unspecified address (IPv4 in every spelling
+the C resolver accepts, IPv6, and IPv4 mapped into IPv6), the names
+``localhost`` and ``ip6-localhost`` (with or without the final dot) and every
+name under ``.localhost``, this host's name and every address it resolves to. A refused ``connect`` or
 ``create_connection`` raises ``ConnectionRefusedError`` and a refused
 ``connect_ex`` returns ``errno.ECONNREFUSED``, as a closed port would. Each
 attempt is recorded: in the pytest process in ``GUARD.blocked``, in a child
@@ -40,10 +41,16 @@ _open = open  # a test may replace builtins.open
 
 
 def _ip(host):
+    host = str(host).split("%", 1)[0]
     try:
-        ip = ipaddress.ip_address(str(host).split("%", 1)[0])
+        ip = ipaddress.ip_address(host)
     except ValueError:
-        return None
+        # The C resolver also takes the old IPv4 spellings (127.1, 0x7f.1,
+        # 2130706433, 017700000001, 0) that ipaddress refuses.
+        try:
+            ip = ipaddress.IPv4Address(socket.inet_aton(host))
+        except (OSError, ValueError):
+            return None
     if ip.version == 6 and ip.ipv4_mapped is not None:
         return ip.ipv4_mapped
     return ip
@@ -85,8 +92,9 @@ class Guard:
         if not isinstance(port, int) or port not in self.ports:
             return False
         host = str(host).lower()
-        if host in LOCAL_NAMES or host in self.names:
-            return True
+        name = host.removesuffix(".")  # "localhost." is absolute
+        if name in LOCAL_NAMES or name in self.names or name.endswith(".localhost"):
+            return True  # every name under .localhost is loopback (RFC 6761)
         ip = _ip(host)
         if ip is None:
             return False
