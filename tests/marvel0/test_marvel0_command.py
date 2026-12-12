@@ -1090,6 +1090,7 @@ def test_the_renderer_imports_no_process_socket_or_file_module():
                 (node.module or "").split(".")[0] if not node.level else "relative"
             )
     assert imported <= {
+        "decimal",  # pure arithmetic: scaled_cap rounds down in decimal (INV-15)
         "math",
         "re",
         "shlex",
