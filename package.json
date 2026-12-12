@@ -9,7 +9,7 @@
     "lint": "eslint src --max-warnings 999",
     "format": "prettier --write src next.config.ts package.json",
     "format:check": "prettier --check src next.config.ts package.json",
-    "type-check": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "type-check": "node_modules/typescript-native/bin/tsc --noEmit && node_modules/typescript-native/bin/tsc -p tsconfig.test.json --noEmit",
     "type-check:watch": "tsc --noEmit --watch",
     "test": "bun run scripts/test-isolated.ts",
     "test:one-process": "bun test src",
@@ -45,7 +45,8 @@
     "happy-dom": "^20.14.5",
     "prettier": "3.8.2",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "typescript-native": "npm:typescript@7.0.2"
   },
   "license": "Apache-2.0",
   "author": "LEVI contributors",
