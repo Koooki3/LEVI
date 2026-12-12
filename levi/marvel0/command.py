@@ -291,8 +291,8 @@ def scaled_cap(site_value: float, hz: int) -> str:
     Above it the 10 Hz text is divided in decimal and rounded down to the ten
     digits ``number`` prints, so the cap read back from the text, times ``hz``, is
     at most the 10 Hz text times 10 (INV-15). Rounding a float to the nearest ten
-    digits went over by up to half a digit (0.305736999782 at 20 Hz gave
-    0.1528684999, 5.9e-11 more than the 10 Hz speed)."""
+    digits went over by up to half a digit (0.09166568761 at 20 Hz gave
+    0.04583284381; the exact half is 0.045832843805, now 0.0458328438)."""
     at_reference = marvel0_site.number(site_value)
     if hz <= REFERENCE_HZ:
         return at_reference
