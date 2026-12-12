@@ -356,7 +356,10 @@ automatically.
   without Home, gripper release or policy replay. A resume
   clears only the stops registered before it began (written as a
   `stop_command_lost` note); a stop that arrives during a resume survives
-  it and takes effect at the next decision point. An intent from an older
+  it and takes effect at the next decision point. A stop that arrives while
+  the run is completing on its own (its last transaction to `COMPLETED`
+  already under way) cannot act: that commit consumes it and notes it as
+  `stop_command_overtaken`; nothing moves after it. An intent from an older
   wait cannot complete a later wait. `FAULT_LOCKED` and SIGTERM retain their
   existing rules; a signal while waiting still exits without a typed stop.
 - **Exceptions.** Any exception escaping the loop (an adapter, the journal)
@@ -372,7 +375,8 @@ automatically.
   `run()` for anything suppressed since); nothing is fsync'd per note inside
   the loop. Notes that explain a lock or a disputed verdict
   (`orchestrator_exception`, `hold_failed`, `motion_unacknowledged`,
-  `recorder_error`, `early_stop_disputed`, `stop_command_lost`) are written
+  `recorder_error`, `early_stop_disputed`, `stop_command_lost`,
+  `stop_command_overtaken`) are written
   beyond the budget. A hold, a quiesce or a move to `FAULT_LOCKED` acts
   first; the backlog of notes is written after it.
 - **Inside an episode** the loop never waits for a judgement: requests are
