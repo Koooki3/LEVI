@@ -445,3 +445,14 @@ def test_every_safety_path_exists(tmp_path):
     root = SCRIPT.parents[1]
     missing = [p for p in sel.SAFETY_PATHS if not (root / p).exists()]
     assert not missing, f"scripts/select_tests.py SAFETY_PATHS names paths that no longer exist: {missing}"
+
+
+def test_a_python_or_markdown_change_lists_the_norms_check(tmp_path):
+    sel = load(tmp_path)
+    files = write(
+        tmp_path,
+        {"levi/a.py": "X = 1\n", "docs/A.md": "a\n", "src/a.ts": "", "tests/test_a.py": ""},
+    )
+    for changed in (["levi/a.py"], ["docs/A.md"]):
+        assert any("scripts/check_norms.py" in o for o in sel.select(changed, files)["other"])
+    assert not any("check_norms" in o for o in sel.select(["src/a.ts"], files)["other"])

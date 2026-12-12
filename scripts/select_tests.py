@@ -400,6 +400,13 @@ def is_ts_test(path: str) -> bool:
 
 
 # --------------------------------------------------------------------- selection
+def norms_hint(changed: list[str]) -> list[str]:
+    # CI holds changed .py and .md files to the 12-12 code and writing norms; a local run saves a CI round.
+    if any(c.endswith((".py", ".md")) for c in changed):
+        return ["code or documentation changed: run `uv run --no-sync python scripts/check_norms.py`"]
+    return []
+
+
 def select(changed: list[str], files: list[str], graphs: tuple | None = None) -> dict:
     py, ts = graphs or (PyGraph(files), TsGraph(files))
     all_py_tests = sorted(f for f in py.files if is_test(f))
@@ -408,7 +415,7 @@ def select(changed: list[str], files: list[str], graphs: tuple | None = None) ->
         "changed": changed,
         "pytest": {"tests": [], "total": len(all_py_tests), "widen": []},
         "bun": {"tests": [], "total": len(all_ts_tests), "widen": []},
-        "other": [],
+        "other": norms_hint(changed),
     }
     py_changed: set[str] = set()
     ts_changed: set[str] = set()
