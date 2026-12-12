@@ -112,6 +112,7 @@ IMPORTANT_NOTES = frozenset(
         "early_stop_disputed",
         "events_ignored",
         "stop_command_lost",
+        "stop_command_overtaken",
         "home_measured",
         "home_failed_detail",
         "robot_homed",
@@ -1339,9 +1340,16 @@ class Orchestrator:
             self._tell(to, reason, ctx.episode_id if ctx else None)
             # Only stops registered before this commit took effect here.
             # A listener can hold this lock while a new stop is registered
-            # against the committed wait (or even a later resume).
-            if to == "WAIT_HUMAN" or (to == "COMPLETED" and reason == "operator_stop"):
-                self._consume_stops(auth.get("command_id"), committed.sequence_no)
+            # against the committed wait (or even a later resume). A run that
+            # completes on its own also ends every stop registered before
+            # that commit: nothing runs after it (INV-14; they stayed pending
+            # for ever and stop() kept answering stop_requested).
+            if to in ("WAIT_HUMAN", "COMPLETED"):
+                self._consume_stops(
+                    auth.get("command_id"),
+                    committed.sequence_no,
+                    overtaken=to == "COMPLETED" and reason != "operator_stop",
+                )
             if urgent:
                 self._flush_notes()
             return TxResult("yes", detail, prepared)
@@ -1355,10 +1363,13 @@ class Orchestrator:
                 return event.to_state, event.sequence_no
         return self.state, -1
 
-    def _consume_stops(self, command_id: str | None, committed_seq: int) -> None:
+    def _consume_stops(
+        self, command_id: str | None, committed_seq: int, overtaken: bool = False
+    ) -> None:
         """Consume only registrations older than this durable commit.
         Stops registered in this wait belong to its completion, not to the
-        transaction/listener that just brought the run to a person."""
+        transaction/listener that just brought the run to a person. With
+        ``overtaken`` the run completed on its own before they could act."""
         with self._stop_lock:
             taken = sorted(
                 (c for c in self._stops if self._stop_marks[c][1] < committed_seq),
@@ -1372,7 +1383,8 @@ class Orchestrator:
                 self._consumed_stops.add(command_id)
         extra = [c for c in taken if c != command_id]
         if extra:
-            self._note("stop_commands_merged", ", ".join(extra)[:300])
+            code = "stop_command_overtaken" if overtaken else "stop_commands_merged"
+            self._note(code, ", ".join(extra)[:300])
 
     def _fault(
         self,
