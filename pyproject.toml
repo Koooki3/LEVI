@@ -75,3 +75,7 @@ timeout = 300
 [tool.ruff]
 # Vendored, unmodified upstream skill (pinned in its ORIGIN.json); lint upstream, not here.
 extend-exclude = [".claude/skills/engineering-workflow"]
+
+[tool.ruff.lint]
+# Flat control flow (code norm, 2026-12-12); per-function complexity is ratcheted by scripts/check_norms.py.
+extend-select = ["RET505", "SIM102"]

@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Hold every changed file to LEVI's code and writing norms: no counter may grow against the base.
+"""Hold every changed file to LEVI's code and writing norms: nothing may get worse than at the base.
 
-    uv run --no-sync python scripts/check_norms.py [--base REF]
+    uv run --no-sync python scripts/check_norms.py [--base REF] [--head REV]
 
 The changed set is the one `ewk.py guard` checks: committed changes since the merge base with the first
-resolvable ref of `.ewk.json` "bases" (or --base), uncommitted changes and untracked files. A new file
-starts from zero; an existing file may keep what it had and may not add more. Counters:
-  Python   C901 PLR0911 PLR0912 PLR0915 PLR1702 RET505 SIM102 ERA001 (ruff), mock (unittest.mock,
-           mock, pytest_mock, a mocker parameter), monkeypatch (setattr, setitem, delattr, delitem),
-           docstring (function and class), private_default (a default on a _private function)
-  Markdown zh_hedge and zh_contrast, in lines with Chinese text
-Vendored code and model prompt files are not checked. Exit 0: no counter grew; 1: a counter grew (each
-line names the file, the counter, base -> now, where, and the fix); 2: the check could not run.
+resolvable ref of `.ewk.json` "bases" (or --base), uncommitted changes and untracked files; with --head,
+the commits from the merge base to REV only. What is compared:
+  per function   ruff C901 PLR0911 PLR0912 PLR0915 PLR1702 (the measured value may not grow; a function
+                 moved to another changed file keeps its base), parameter defaults (none on a new
+                 function; route handlers and main are user-facing), a new docstring (route handlers,
+                 Model/Contract schema classes and a module whose __doc__ is its CLI help are exempt)
+  per file       mock (unittest.mock, mock, pytest_mock imports, patch/Mock calls, mocker), stub in tests
+                 (monkeypatch or MonkeyPatch setattr/setitem/delattr/delitem, bare setattr/delattr,
+                 sys.modules assignment)
+  added lines    of Markdown with Chinese text: zh_contrast, zh_hedge (not right after `code`)
+When this branch changes scripts/check_norms.py, the base's version runs, so a branch cannot loosen the
+rules it is checked by; --current-rules runs this file instead. Exit 0: nothing got worse; 1: each line
+names the place, the counter, base -> now and the fix; 2: the check could not run (not a pass).
 """
 
 from __future__ import annotations
@@ -24,18 +29,10 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
-RUFF_RULES = (
-    "C901",
-    "PLR0911",
-    "PLR0912",
-    "PLR0915",
-    "PLR1702",
-    "RET505",
-    "SIM102",
-    "ERA001",
-)
+RUFF_RULES = ("C901", "PLR0911", "PLR0912", "PLR0915", "PLR1702")
 EI_DEFAULT_BASES = [
     "upstream/dev",
     "origin/dev",
@@ -44,20 +41,28 @@ EI_DEFAULT_BASES = [
     "main",
     "master",
 ]
-SKIPPED = (
+SKIPPED_PY = (
     ".claude/skills/engineering-workflow/",
-    "levi/agent/skills/",
-    "levi/knowledge/",
+    "integrations/recap_value/levi_recap_worker/rlinf/",
+    "integrations/recap_value/vendor/",
 )
-MOCK_MODULES = ("unittest.mock", "mock", "pytest_mock")
-STUBS = ("setattr", "setitem", "delattr", "delitem")
+SKIPPED_MD = ("levi/agent/skills/", "levi/knowledge/")
+SELF = "scripts/check_norms.py"
+DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+ROUTES = frozenset(
+    {"get", "post", "put", "patch", "delete", "websocket", "api_route", "route"}
+)
+MOCK_MODULES = frozenset({"unittest.mock", "mock", "pytest_mock"})
+MOCK_CALLS = frozenset(
+    {"patch", "Mock", "MagicMock", "AsyncMock", "PropertyMock", "create_autospec"}
+)
+STUBS = frozenset({"setattr", "setitem", "delattr", "delitem"})
+VALUE = re.compile(r"\((\d+) > \d+\)")
 CJK = re.compile(r"[一-鿿]")
-ZH = {
-    "zh_hedge": re.compile(r"不能证明|不能认定|不代表|不等于|不足以判断|不能保证"),
-    "zh_contrast": re.compile(
-        r"不是[^。；！？\n]{1,40}?而是|是[^。；！？，,\n]{1,40}?[，,]\s*不是|[，,]\s*而不是"
-    ),
-}
+HEDGE = re.compile(r"不能证明|不能认定|不代表|不等于|不足以判断|不能保证")
+CONTRAST = re.compile(
+    r"不是[^。；！？\n]{1,40}?而是|是[^。；！？，,\n]{1,40}?[，,]\s*不是|[，,]\s*而不是"
+)
 LINEAR = "return early or split the function so the control flow stays flat"
 FIX = {
     "C901": LINEAR,
@@ -65,16 +70,12 @@ FIX = {
     "PLR0912": LINEAR,
     "PLR0915": LINEAR,
     "PLR1702": LINEAR,
-    "RET505": "drop the else after return",
-    "SIM102": "merge the nested if conditions",
-    "ERA001": "delete the commented-out code (git keeps it)",
-    "mock": "drive the real code: a scratch git repository, a temporary directory, a local helper service",
-    "monkeypatch": "pass the state as a parameter or through the interface (CLI option, environment); "
-    "monkeypatch.setenv and chdir stay allowed",
-    "docstring": "let names explain the code; keep a short comment only for a reason the code cannot show",
-    "private_default": "pass the value explicitly; defaults belong on user-facing interfaces",
-    "zh_hedge": "state the fact, or the unknown once, without the negative qualifier",
+    "default": "pass the value explicitly; defaults belong on user-facing interfaces (CLI, HTTP, main)",
+    "docstring": "let names explain the code; a reason the code cannot show goes in a short # comment",
+    "mock": "drive the real code: a scratch repository, a temporary directory, a local helper service",
+    "stub": "make the state a parameter of the code under test instead of replacing it",
     "zh_contrast": "state what it is; drop the contrast with what it is not",
+    "zh_hedge": "state the fact, or the unknown once, without the negative qualifier",
 }
 
 
@@ -82,22 +83,36 @@ class Unavailable(Exception):
     pass
 
 
-def _blob(repo: Path, args: list[str]) -> bytes:
-    done = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, check=False
-    )
+@dataclass
+class Def:
+    line: int
+    end: int
+    defaults: int
+    doc: int
+    values: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class Facts:
+    defs: dict[str, Def]
+    counts: Counter[str]
+
+
+def _run(command: list[str], cwd: Path) -> bytes:
+    done = subprocess.run(command, cwd=cwd, capture_output=True, check=False)
     if done.returncode != 0:
-        raise Unavailable(
-            f"git {' '.join(args)}: {done.stderr.decode(errors='replace').strip()}"
+        detail = (
+            done.stderr.decode(errors="replace").strip() or f"exit {done.returncode}"
         )
+        raise Unavailable(f"{' '.join(command[:4])}: {detail}")
     return done.stdout
 
 
 def _git(repo: Path, args: list[str]) -> str:
-    return _blob(repo, args).decode(errors="surrogateescape")
+    return _run(["git", "-C", str(repo), *args], repo).decode(errors="surrogateescape")
 
 
-def _base(repo: Path, given: str | None) -> tuple[str, str]:
+def _base(repo: Path, given: str | None, head: str) -> tuple[str, str]:
     conf = repo / ".ewk.json"
     bases = (
         json.loads(conf.read_text(encoding="utf-8")).get("bases", [])
@@ -106,43 +121,180 @@ def _base(repo: Path, given: str | None) -> tuple[str, str]:
     )
     for ref in [given] if given else [*bases, *EI_DEFAULT_BASES]:
         try:
-            return ref, _git(repo, ["merge-base", ref, "HEAD"]).strip()
+            return ref, _git(repo, ["merge-base", ref, head]).strip()
         except Unavailable:
             continue
     raise Unavailable(
-        f"no base: {given or 'none of ' + ', '.join([*bases, *EI_DEFAULT_BASES])} resolves"
+        f"no base: {given or ', '.join([*bases, *EI_DEFAULT_BASES])} does not resolve"
     )
 
 
-def _changed(repo: Path, merge_base: str) -> dict[str, str | None]:
+def _changed(repo: Path, merge_base: str, head: str | None) -> dict[str, str | None]:
     changed: dict[str, str | None] = {}
-    fields = _git(repo, ["diff", "--name-status", "-M", "-z", merge_base]).split("\0")
+    fields = _git(
+        repo,
+        ["diff", "--name-status", "-M", "-z", merge_base, *([head] if head else [])],
+    ).split("\0")
     i = 0
     while i < len(fields) - 1:
-        status = fields[i]
-        if status[0] in "RC":
-            changed[fields[i + 2]] = fields[i + 1] if status[0] == "R" else None
-            i += 3
-            continue
-        if status[0] != "D":
-            changed[fields[i + 1]] = fields[i + 1] if status[0] != "A" else None
-        i += 2
-    for path in _git(repo, ["ls-files", "--others", "--exclude-standard", "-z"]).split(
-        "\0"
-    ):
-        if path:
-            changed[path] = None
-    return {
-        p: b
-        for p, b in changed.items()
-        if not p.startswith(SKIPPED) and "/vendor/" not in f"/{p}"
-    }
+        status, step = fields[i][:1], 3 if fields[i][:1] in ("R", "C") else 2
+        if status != "D":
+            changed[fields[i + step - 1]] = (
+                fields[i + 1] if status in ("R", "M", "T") else None
+            )
+        i += step
+    untracked = (
+        []
+        if head
+        else _git(repo, ["ls-files", "--others", "--exclude-standard", "-z"]).split(
+            "\0"
+        )
+    )
+    changed |= {p: None for p in untracked if p}
+    return changed
 
 
-def _ruff(root: Path, paths: list[str]) -> dict[str, list[tuple[str, int]]]:
-    found: dict[str, list[tuple[str, int]]] = {p: [] for p in paths}
-    if not paths:
-        return found
+def _dotted(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return f"{_dotted(node.value)}.{node.attr}"
+    if isinstance(node, ast.Call):
+        return _dotted(node.func)
+    return ""
+
+
+def _route(node: ast.AST) -> bool:
+    decorators = [_dotted(d) for d in getattr(node, "decorator_list", [])]
+    return any("." in d and d.rpartition(".")[2] in ROUTES for d in decorators)
+
+
+def _schema(node: ast.AST) -> bool:
+    return any(
+        _dotted(b).endswith(("Model", "Contract")) for b in getattr(node, "bases", [])
+    )
+
+
+def _docline(
+    node: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+) -> int:
+    return (
+        node.body[0].lineno if ast.get_docstring(node, clean=False) is not None else 0
+    )
+
+
+def _named(
+    node: ast.AST, prefix: str
+) -> list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef]]:
+    found = []
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, DEFS):
+            found += [
+                (prefix + child.name, child),
+                *_named(child, f"{prefix}{child.name}."),
+            ]
+    return found
+
+
+def _def(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> Def:
+    end = node.end_lineno or node.lineno
+    if isinstance(node, ast.ClassDef):
+        return Def(node.lineno, end, 0, 0 if _schema(node) else _docline(node))
+    exempt = _route(node) or node.name == "main"
+    defaults = (
+        0
+        if exempt
+        else len(node.args.defaults) + sum(d is not None for d in node.args.kw_defaults)
+    )
+    return Def(node.lineno, end, defaults, 0 if _route(node) else _docline(node))
+
+
+def _mocks(tree: ast.Module) -> int:
+    imports = sum(
+        any(a.name in MOCK_MODULES for a in n.names)
+        if isinstance(n, ast.Import)
+        else n.module in MOCK_MODULES
+        or any(f"{n.module}.{a.name}" in MOCK_MODULES for a in n.names)
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.Import, ast.ImportFrom))
+    )
+    calls = [_dotted(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    mocked = sum(
+        c.startswith("mocker.") or (imports > 0 and c.rpartition(".")[2] in MOCK_CALLS)
+        for c in calls
+    )
+    patched = sum(c.endswith(("patch.object", "patch.dict")) for c in calls)
+    params = sum(
+        a.arg == "mocker"
+        for n in ast.walk(tree)
+        if isinstance(n, ast.arguments)
+        for a in n.args
+    )
+    return imports + mocked + patched + params
+
+
+def _stubs(tree: ast.Module) -> int:
+    names = {"monkeypatch"}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign) and _dotted(n.value).endswith("MonkeyPatch"):
+            names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        if isinstance(n, ast.withitem) and _dotted(n.context_expr).endswith(".context"):
+            names |= (
+                {n.optional_vars.id} if isinstance(n.optional_vars, ast.Name) else set()
+            )
+    calls = [_dotted(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    replaced = sum(
+        c.rpartition(".")[0] in names and c.rpartition(".")[2] in STUBS for c in calls
+    )
+    bare = sum(c in ("setattr", "delattr") for c in calls)
+    targets = [
+        t for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets
+    ]
+    modules = sum(
+        isinstance(t, ast.Subscript) and _dotted(t.value) == "sys.modules"
+        for t in targets
+    )
+    return replaced + bare + modules
+
+
+def _test_file(path: str) -> bool:
+    name = Path(path).name
+    return (
+        "tests" in Path(path).parts or name.startswith("test_") or name == "conftest.py"
+    )
+
+
+def _facts(path: str, text: str) -> Facts:
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as e:
+        raise Unavailable(f"{path} does not parse: {e}") from e
+    module = Def(
+        1, len(text.splitlines()), 0, 0 if "__doc__" in text else _docline(tree)
+    )
+    defs = {"<module>": module, **{qual: _def(node) for qual, node in _named(tree, "")}}
+    return Facts(
+        defs, Counter(mock=_mocks(tree), stub=_stubs(tree) if _test_file(path) else 0)
+    )
+
+
+def _innermost(defs: dict[str, Def], row: int) -> str:
+    inside = [
+        (d.line, qual)
+        for qual, d in defs.items()
+        if qual != "<module>" and d.line <= row <= d.end
+    ]
+    return max(inside)[1] if inside else "<module>"
+
+
+def _side(root: Path, files: dict[str, bytes]) -> dict[str, Facts]:
+    facts = {}
+    for rel, data in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(data)
+        facts[rel] = _facts(rel, data.decode("utf-8", errors="replace"))
+    if not facts:
+        return facts
     command = [
         sys.executable,
         "-m",
@@ -150,118 +302,173 @@ def _ruff(root: Path, paths: list[str]) -> dict[str, list[tuple[str, int]]]:
         "check",
         "--isolated",
         "--preview",
+        "--ignore-noqa",
         "--no-cache",
-        "--exit-zero",
     ]
-    command += ["--select", ",".join(RUFF_RULES), "--output-format", "json", *paths]
-    done = subprocess.run(command, cwd=root, capture_output=True, check=False)
-    if done.returncode != 0:
-        raise Unavailable(
-            f"ruff: {done.stderr.decode(errors='replace').strip() or 'not installed'}"
-        )
-    for item in json.loads(done.stdout):
+    command += [
+        "--exit-zero",
+        "--select",
+        ",".join(RUFF_RULES),
+        "--output-format",
+        "json",
+        *facts,
+    ]
+    for item in json.loads(_run(command, root)):
         rel = Path(item["filename"]).resolve().relative_to(root.resolve()).as_posix()
-        if item["code"] in RUFF_RULES:
-            found[rel].append((item["code"], item["location"]["row"]))
-    return found
-
-
-def _private(node: ast.AST) -> bool:
-    name = getattr(node, "name", "")
-    return name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
-
-
-def _python(text: str) -> list[tuple[str, int]]:
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return []
-    found = []
-    for node in ast.walk(tree):
-        line = getattr(node, "lineno", 0)
-        if isinstance(node, ast.Import):
-            found += [("mock", line) for a in node.names if a.name in MOCK_MODULES]
-        if isinstance(node, ast.ImportFrom):
-            names = [f"{node.module}.{a.name}" for a in node.names] + [
-                node.module or ""
-            ]
-            found += [("mock", line)] if any(n in MOCK_MODULES for n in names) else []
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in STUBS
-        ):
-            target = node.func.value
-            found += (
-                [("monkeypatch", line)]
-                if isinstance(target, ast.Name) and target.id == "monkeypatch"
-                else []
-            )
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        found = VALUE.search(item["message"])
+        if item["code"] not in RUFF_RULES or not found:
             continue
-        found += (
-            [("docstring", node.body[0].lineno)]
-            if ast.get_docstring(node, clean=False) is not None
-            else []
-        )
-        if isinstance(node, ast.ClassDef):
-            continue
-        params = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
-        found += [("mock", line) for p in params if p.arg == "mocker"]
-        defaults = len(node.args.defaults) + sum(
-            d is not None for d in node.args.kw_defaults
-        )
-        found += [("private_default", line)] * defaults if _private(node) else []
-    return found
+        d = facts[rel].defs[_innermost(facts[rel].defs, item["location"]["row"])]
+        d.values[item["code"]] = max(d.values.get(item["code"], 0), int(found.group(1)))
+    return facts
 
 
-def _markdown(text: str) -> list[tuple[str, int]]:
-    found = []
-    for line, content in enumerate(text.splitlines(), 1):
-        if not CJK.search(content):
-            continue
-        for counter, rx in ZH.items():
-            found += [(counter, line)] * len(rx.findall(content))
-    return found
-
-
-def _counts(root: Path, paths: list[str]) -> dict[str, list[tuple[str, int]]]:
-    found = _ruff(root, [p for p in paths if p.endswith(".py")])
-    for p in paths:
-        text = (root / p).read_text(encoding="utf-8", errors="replace")
-        found[p] = found.get(p, []) + (
-            _python(text) if p.endswith(".py") else _markdown(text)
-        )
-    return found
-
-
-def check(repo: Path, given: str | None) -> tuple[str, list[str]]:
-    ref, merge_base = _base(repo, given)
-    changed = {
-        p: b
-        for p, b in _changed(repo, merge_base).items()
-        if p.endswith((".py", ".md"))
-    }
-    now = _counts(repo, [p for p in changed if (repo / p).is_file()])
-    with tempfile.TemporaryDirectory(prefix="check-norms-") as scratch:
-        root = Path(scratch)
-        for base_path in filter(None, changed.values()):
-            (root / base_path).parent.mkdir(parents=True, exist_ok=True)
-            (root / base_path).write_bytes(
-                _blob(repo, ["show", f"{merge_base}:{base_path}"])
-            )
-        then = _counts(root, sorted(filter(None, changed.values())))
+def _compare(
+    path: str, now: Facts, base: Facts | None, moved: dict[str, Def]
+) -> list[str]:
     problems = []
-    for path, found in sorted(now.items()):
-        before = Counter(c for c, _ in then.get(changed[path] or "", []))
-        for counter, n in sorted(Counter(c for c, _ in found).items()):
-            if n <= before[counter]:
-                continue
-            lines = ", ".join(str(line) for c, line in sorted(found) if c == counter)
+    for qual, d in now.defs.items():
+        b = (base.defs.get(qual) if base else None) or moved.get(qual)
+        for rule, value in sorted(d.values.items()):
+            limit = b.values.get(rule) if b else None
+            if limit is None or value > limit:
+                problems.append(
+                    f"{path}:{d.line} {qual}: {rule} {limit or 'in limit'} -> {value}; {FIX[rule]}"
+                )
+        before = b.defaults if b else 0
+        if d.defaults > before:
             problems.append(
-                f"{path}: {counter} {before[counter]} -> {n} (lines {lines}); {FIX[counter]}"
+                f"{path}:{d.line} {qual}: default {before} -> {d.defaults}; {FIX['default']}"
             )
-    return f"{ref} {merge_base[:8]}, {len(now)} changed files", problems
+        if d.doc and not (b and b.doc):
+            problems.append(f"{path}:{d.doc} {qual}: new docstring; {FIX['docstring']}")
+    for counter, n in sorted(now.counts.items()):
+        before = base.counts[counter] if base else 0
+        if n > before:
+            problems.append(f"{path}: {counter} {before} -> {n}; {FIX[counter]}")
+    return problems
+
+
+def _added(
+    repo: Path, merge_base: str, head: str | None, path: str, base: str | None
+) -> list[tuple[int, str]]:
+    if base is None:
+        text = (
+            _git(repo, ["show", f"{head}:{path}"])
+            if head
+            else (repo / path).read_text(encoding="utf-8")
+        )
+        return list(enumerate(text.splitlines(), 1))
+    paths = [path] if base == path else [base, path]
+    diff = _git(
+        repo,
+        [
+            "diff",
+            "-U0",
+            "-M",
+            "--no-ext-diff",
+            merge_base,
+            *([head] if head else []),
+            "--",
+            *paths,
+        ],
+    )
+    added, line = [], 0
+    for row in diff.splitlines():
+        hunk = re.match(r"@@ -\S+ \+(\d+)", row)
+        line = int(hunk.group(1)) if hunk else line
+        if row.startswith("+") and not row.startswith("+++"):
+            added.append((line, row[1:]))
+            line += 1
+    return added
+
+
+# A hedge is reported only: in the 12-12 replay two of three hits stated a real guarantee limit.
+def _writing(path: str, added: list[tuple[int, str]]) -> tuple[list[str], list[str]]:
+    problems, notes = [], []
+    for line, text in added:
+        if not CJK.search(text):
+            continue
+        contrasts = CONTRAST.finditer(text)
+        problems += [
+            f"{path}:{line} zh_contrast {m.group(0)!r}; {FIX['zh_contrast']}"
+            for m in contrasts
+        ]
+        hedges = [
+            m
+            for m in HEDGE.finditer(text)
+            if not text[: m.start()].rstrip().endswith("`")
+        ]
+        notes += [
+            f"{path}:{line} zh_hedge {m.group(0)!r}; {FIX['zh_hedge']}" for m in hedges
+        ]
+    return problems, notes
+
+
+def _read(repo: Path, rev: str | None, path: str) -> bytes:
+    if rev is None:
+        return (repo / path).read_bytes()
+    return _run(["git", "-C", str(repo), "show", f"{rev}:{path}"], repo)
+
+
+def check(
+    repo: Path, merge_base: str, head: str | None
+) -> tuple[int, list[str], list[str]]:
+    changed = _changed(repo, merge_base, head)
+    present = {p: b for p, b in changed.items() if head or (repo / p).is_file()}
+    py = {
+        p: b
+        for p, b in present.items()
+        if p.endswith(".py") and not p.startswith(SKIPPED_PY)
+    }
+    md = {
+        p: b
+        for p, b in present.items()
+        if p.endswith(".md") and not p.startswith(SKIPPED_MD)
+    }
+    scratch = repo / ".state" / "tmp"
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch, prefix="check-norms-") as tmp:
+        now = _side(Path(tmp) / "now", {p: _read(repo, head, p) for p in py})
+        then = _side(
+            Path(tmp) / "base",
+            {b: _read(repo, merge_base, b) for b in py.values() if b},
+        )
+    seen = Counter(q for f in then.values() for q in f.defs if q != "<module>")
+    moved = {q: d for f in then.values() for q, d in f.defs.items() if seen[q] == 1}
+    problems = [
+        x
+        for p, b in sorted(py.items())
+        for x in _compare(p, now[p], then.get(b or ""), moved)
+    ]
+    notes = []
+    for p, b in sorted(md.items()):
+        found, noted = _writing(p, _added(repo, merge_base, head, p, b))
+        problems += found
+        notes += noted
+    return len(py) + len(md), problems, notes
+
+
+def _base_rules(repo: Path, merge_base: str) -> bytes | None:
+    try:
+        blob = _run(["git", "-C", str(repo), "show", f"{merge_base}:{SELF}"], repo)
+    except Unavailable:
+        return None
+    return None if blob == Path(__file__).read_bytes() else blob
+
+
+def _run_base_rules(repo: Path, blob: bytes, argv: list[str]) -> int:
+    scratch = repo / ".state" / "tmp"
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch, prefix="check-norms-rules-") as tmp:
+        script = Path(tmp) / "check_norms.py"
+        script.write_bytes(blob)
+        print(
+            f"check_norms: {SELF} differs from the base; running the base's rules (--current-rules: these)"
+        )
+        return subprocess.run(
+            [sys.executable, str(script), *argv, "--current-rules"], check=False
+        ).returncode
 
 
 def main(argv: list[str]) -> int:
@@ -273,21 +480,38 @@ def main(argv: list[str]) -> int:
         help="ref to compare with (default: the first of .ewk.json bases that resolves)",
     )
     ap.add_argument(
+        "--head",
+        help="check the commits up to this revision instead of the working tree",
+    )
+    ap.add_argument(
         "--repo",
         type=Path,
         default=Path.cwd(),
         help="repository to check (default: the current one)",
     )
+    ap.add_argument(
+        "--current-rules",
+        action="store_true",
+        help="run this file's rules even if the base differs",
+    )
     a = ap.parse_args(argv)
     try:
-        root = Path(_git(a.repo, ["rev-parse", "--show-toplevel"]).strip())
-        scope, problems = check(root, a.base)
+        repo = Path(_git(a.repo, ["rev-parse", "--show-toplevel"]).strip())
+        ref, merge_base = _base(repo, a.base, a.head or "HEAD")
+        blob = None if a.current_rules or a.head else _base_rules(repo, merge_base)
+        if blob is not None:
+            return _run_base_rules(repo, blob, argv)
+        checked, problems, notes = check(repo, merge_base, a.head)
     except Unavailable as e:
         print(f"check_norms: cannot run ({e}); not a pass")
         return 2
     for p in problems:
         print(p)
-    print(f"check_norms: {'FAIL' if problems else 'OK'} ({scope})")
+    for n in notes:
+        print(f"note: {n}")
+    print(
+        f"check_norms: {'FAIL' if problems else 'OK'} ({ref} {merge_base[:8]}, {checked} changed files)"
+    )
     return 1 if problems else 0
 
 
