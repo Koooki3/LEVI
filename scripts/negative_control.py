@@ -2,7 +2,7 @@
 """Run a check on an older version of some files, in place, then put the files back.
 
     python3 scripts/negative_control.py --rev 36757807 scripts/ri_levi.py -- .venv/bin/python -m pytest -q tests/test_ri_levi.py
-    python3 scripts/negative_control.py --recover .state/tmp/negative-control-<pid>
+    python3 scripts/negative_control.py --recover .state/negative-control/negative-control-<pid>
 
 The command runs twice, each time under --timeout: first on the current files (the positive control: it
 must exit 0), then on the old files, which it must fail with exit code --expect-exit (default 1, pytest's
@@ -13,7 +13,7 @@ Exit 0: the command exited --expect-exit on the old files, so the check tells th
 expected result of a regression test). Exit 1: the command passed on the old files. Exit 2: no conclusion
 (bad arguments, any refusal or error, the command failing on the current files, a timeout, a signal, any
 other exit code on the old files, or a file that could not be restored; then a backup stays under
-.state/tmp and --recover puts every file back from it).
+.state/negative-control and --recover puts every file back from it).
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -152,8 +153,8 @@ def _manifest(rev: str, swaps: list[Swap]) -> str:
     return json.dumps({"rev": rev, "entries": entries}, indent=1)
 
 
-def _backup(tmp: Path, rev: str, swaps: list[Swap]) -> Path:
-    where = tmp / f"negative-control-{os.getpid()}"
+def _backup(home: Path, rev: str, swaps: list[Swap]) -> Path:
+    where = home / f"negative-control-{os.getpid()}"
     where.mkdir()
     (where / "MANIFEST.json").write_text(_manifest(rev, swaps), encoding="utf-8")
     for s in swaps:
@@ -220,23 +221,28 @@ def _run(command: list[str], timeout: float) -> int | None:
     return rc
 
 
-def _stop(signum: int, _frame: object) -> None:
-    raise Stopped(f"stopped by signal {signum}; files restored")
+def _stopper(seen: list[int]) -> Callable[[int, object], None]:
+    def stop(signum: int, _frame: object) -> None:
+        # Only the first signal stops the run: a second one must not interrupt the restoring.
+        if seen:
+            return
+        seen.append(signum)
+        raise Stopped(f"stopped by signal {signum}")
+
+    return stop
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+def _hold_signals() -> None:
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
 
 
-def _lock(tmp: Path) -> int:
-    tmp.mkdir(parents=True, exist_ok=True)
-    lock = tmp / "negative-control.lock"
+def _home(top: Path) -> Path:
+    return top / ".state" / "negative-control"
+
+
+def _lock(home: Path) -> int:
+    home.mkdir(parents=True, exist_ok=True)
+    lock = home / "negative-control.lock"
     fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -251,14 +257,13 @@ def _lock(tmp: Path) -> int:
     return fd
 
 
-def _require_no_leftover(tmp: Path) -> None:
-    for where in sorted(tmp.glob("negative-control-*")):
-        match = BACKUP_NAME.fullmatch(where.name)
-        if match and where.is_dir() and not _alive(int(match[1])):
-            raise Refusal(
-                f"{where} was left by a run that is gone and may hold the only copy of your files; "
-                f"run: negative_control.py --recover {where}"
-            )
+def _require_no_leftover(home: Path) -> None:
+    left = sorted(home.glob("negative-control-*"))
+    if left:
+        raise Refusal(
+            f"{left[0]} was left by a run that has ended and may hold the only copy of your files; "
+            f"run: negative_control.py --recover {left[0]}"
+        )
 
 
 def _plan(top: Path, rev: str, paths: list[str]) -> list[Swap]:
@@ -292,13 +297,21 @@ def _swapped_run(
     try:
         for s in swaps:
             _write(s.path, s.old, s.mode)
-        return _run(command, timeout)
+        rc = _run(command, timeout)
+        _hold_signals()
+        return rc
     finally:
-        for signum in SIGNALS:
-            signal.signal(signum, signal.SIG_IGN)
-        problems = _changed(swaps, backup) + _restore(swaps, backup)
+        _hold_signals()
+        gone = (
+            []
+            if backup.is_dir()
+            else [
+                f"the backup directory {backup} is gone (the command removed it); the files were restored from memory"
+            ]
+        )
+        problems = gone + _changed(swaps, backup) + _restore(swaps, backup)
         if problems:
-            raise Refusal("\n".join([*problems, f"the backup stays in {backup}"]))
+            raise Refusal("\n".join([*problems, f"backup directory: {backup}"]))
         shutil.rmtree(backup)
 
 
@@ -324,19 +337,20 @@ def _verdict(rev: str, rc: int | None, expect: int, timeout: float) -> int:
 
 def _guarded(
     top: Path,
-    tmp: Path,
+    home: Path,
     rev: str,
     paths: list[str],
     command: list[str],
     timeout: float,
     expect: int,
 ) -> int:
-    _require_no_leftover(tmp)
+    _require_no_leftover(home)
+    handler = _stopper([])
     for signum in SIGNALS:
-        signal.signal(signum, _stop)
+        signal.signal(signum, handler)
     swaps = _plan(top, rev, paths)
     _positive(swaps, command, timeout)
-    backup = _backup(tmp, rev, swaps)
+    backup = _backup(home, rev, swaps)
     names = ", ".join(s.rel for s in swaps)
     print(f"negative_control: running on {rev} versions of {names}; backup in {backup}")
     rc = _swapped_run(swaps, backup, command, timeout)
@@ -352,10 +366,10 @@ def control(
     expect: int,
 ) -> int:
     _require_linked_worktree(top)
-    tmp = top / ".state" / "tmp"
-    fd = _lock(tmp)
+    home = _home(top)
+    fd = _lock(home)
     try:
-        return _guarded(top, tmp, rev, paths, command, timeout, expect)
+        return _guarded(top, home, rev, paths, command, timeout, expect)
     finally:
         os.close(fd)
 
@@ -382,15 +396,15 @@ def _recorded(top: Path, where: Path, entry: dict) -> Swap:
     )
 
 
-def _recover(top: Path, tmp: Path, given: Path) -> int:
+def _recover(top: Path, home: Path, given: Path) -> int:
     where = given.resolve()
-    if where.parent != tmp.resolve() or not BACKUP_NAME.fullmatch(where.name):
-        raise Refusal(f"{given} is not a negative-control backup under {tmp}")
+    if where.parent != home.resolve() or not BACKUP_NAME.fullmatch(where.name):
+        raise Refusal(f"{given} is not a negative-control backup under {home}")
     manifest = json.loads((where / "MANIFEST.json").read_text(encoding="utf-8"))
     swaps = [_recorded(top, where, e) for e in manifest["entries"]]
     problems = _restore(swaps, where)
     if problems:
-        raise Refusal("\n".join([*problems, f"the backup stays in {where}"]))
+        raise Refusal("\n".join([*problems, f"backup directory: {where}"]))
     kept = sorted(where.glob("files/**/*.during-run"))
     if kept:
         raise Refusal(
@@ -402,10 +416,10 @@ def _recover(top: Path, tmp: Path, given: Path) -> int:
 
 
 def recover(top: Path, given: Path) -> int:
-    tmp = top / ".state" / "tmp"
-    fd = _lock(tmp)
+    home = _home(top)
+    fd = _lock(home)
     try:
-        return _recover(top, tmp, given)
+        return _recover(top, home, given)
     finally:
         os.close(fd)
 
@@ -455,6 +469,9 @@ def _main(argv: list[str]) -> int:
 def main(argv: list[str]) -> int:
     try:
         return _main(argv)
+    except Stopped as e:
+        # Raised only when nothing was left swapped: a failed restore raises its own Refusal instead.
+        print(f"negative_control: {e}; the files are as they were", file=sys.stderr)
     except Refusal as e:
         print(f"negative_control: {e}", file=sys.stderr)
     except Exception as e:  # noqa: BLE001 - every error ends in exit 2 with its message

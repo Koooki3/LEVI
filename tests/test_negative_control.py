@@ -96,7 +96,7 @@ def on_old(body: str) -> str:
 
 
 def backups(repo: Path) -> list[Path]:
-    return sorted((repo / ".state" / "tmp").glob("negative-control-*"))
+    return sorted((repo / ".state" / "negative-control").glob("negative-control-*"))
 
 
 def untouched(repo: Path) -> None:
@@ -202,9 +202,41 @@ def test_sigterm_stops_the_command_and_restores(repo, sleeping):
     _, err = tool.communicate(timeout=30)
     assert tool.returncode == 2
     assert "stopped by signal" in err
+    assert "the files are as they were" in err
     untouched(repo)
     stat = Path(f"/proc/{child}/stat")
     assert not stat.exists() or stat.read_text().split(") ")[1].startswith("Z")
+
+
+def test_two_signals_at_once_still_restore_every_file(repo, sleeping):
+    tool, _ = sleeping("lib.py", "new.py", "gone.py")
+    tool.send_signal(signal.SIGSTOP)
+    tool.send_signal(signal.SIGTERM)
+    tool.send_signal(signal.SIGHUP)
+    tool.send_signal(signal.SIGCONT)
+    _, err = tool.communicate(timeout=30)
+    assert tool.returncode == 2
+    assert "the files are as they were" in err
+    assert (repo / "lib.py").read_text() == CURRENT
+    assert (repo / "new.py").read_text() == "X = 1\n"
+    assert not (repo / "gone.py").exists()
+    assert backups(repo) == []
+
+
+def test_a_backup_removed_by_the_command_is_reported_and_the_files_still_come_back(
+    repo,
+):
+    remove = on_old(
+        "import glob, shutil\n"
+        "for d in glob.glob('.state/negative-control/negative-control-*'):\n"
+        "    shutil.rmtree(d)\n"
+        "sys.exit(1)\n"
+    )
+    done = control(repo, remove)
+    assert done.returncode == 2
+    assert "the backup directory" in done.stderr and "is gone" in done.stderr
+    assert (repo / "lib.py").read_text() == CURRENT
+    assert backups(repo) == []
 
 
 def edited_run(repo: Path) -> subprocess.CompletedProcess[str]:
@@ -393,11 +425,12 @@ def test_a_second_run_in_the_same_worktree_is_refused_while_the_first_runs(
     untouched(repo)
 
 
-def test_a_backup_of_a_live_process_is_not_a_leftover(repo):
-    live = repo / ".state" / "tmp" / f"negative-control-{os.getpid()}"
+def test_any_backup_directory_is_a_leftover_even_when_its_pid_is_alive(repo):
+    live = repo / ".state" / "negative-control" / f"negative-control-{os.getpid()}"
     live.mkdir(parents=True)
     done = control(repo, CHECK)
-    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.returncode == 2
+    assert f"--recover {live}" in done.stderr
     assert (repo / "lib.py").read_text() == CURRENT
 
 
@@ -448,7 +481,7 @@ def test_recover_keeps_the_backup_when_a_file_cannot_be_verified(repo, killed):
 
 
 def test_recover_refuses_a_directory_that_is_not_a_backup(repo, tmp_path):
-    (repo / ".state" / "tmp").mkdir(parents=True)
+    (repo / ".state" / "negative-control").mkdir(parents=True)
     elsewhere = tmp_path / "negative-control-1"
     elsewhere.mkdir()
     done = run(repo, "--recover", str(elsewhere))
