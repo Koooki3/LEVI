@@ -13,15 +13,18 @@ rotate a file that was not over ``max_bytes``. Two layers:
   paused inside its rotation while another appends), plus several processes.
 """
 
+import errno
 import json
 import multiprocessing
 import os
+import pathlib
 import threading
 import time
 from collections import deque
 
 import pytest
 
+from levi.live import config as live_config
 from levi.live import jsonio
 
 # ---------------------------------------------------------------- INV-06
@@ -45,6 +48,61 @@ def test_update_of_a_missing_or_good_file_keeps_nothing_aside(tmp_path):
         "b": 2,
     }
     assert not list(tmp_path.glob("*.corrupt-*"))
+
+
+def failing_once(monkeypatch, target, call):
+    """Path.read_text raises EIO on the ``call``-th read of ``target`` only."""
+    real, seen = pathlib.Path.read_text, []
+
+    def read_text(self, *args, **kwargs):
+        if self == target:
+            seen.append(1)
+            if len(seen) == call:
+                raise OSError(errno.EIO, "Input/output error")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", read_text)
+
+
+@pytest.mark.parametrize("call", [1, 2])
+def test_one_failed_read_never_loses_the_rows(tmp_path, monkeypatch, call):
+    """INV-06 under a one-off read error at either read update() could make:
+    the rows survive in the file or in a ``.corrupt-<ns>`` sibling. Before
+    2026-12-12 update() read twice; a good first read then a failed second one
+    wrote the default over the only copy (review m1)."""
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"excluded": ["ep_0001"]}))
+    failing_once(monkeypatch, path, call)
+    jsonio.update(path, lambda v: v.update(seen=True), default=dict)
+    kept = [path, *tmp_path.glob("state.json.corrupt-*")]
+    survivors = [json.loads(p.read_bytes()) for p in kept if p.exists()]
+    assert any(v.get("excluded") == ["ep_0001"] for v in survivors), survivors
+
+
+@pytest.mark.parametrize("max_bytes", [0, -1, -(2**20)])
+def test_a_size_of_zero_or_less_never_rotates(tmp_path, monkeypatch, max_bytes):
+    """append_line ends and writes its line for any max_bytes; below 0 every
+    file, even an empty one, was over the limit and it rotated for ever (m5)."""
+    path = tmp_path / "events.jsonl"
+    path.write_text('{"a": 1}\n')
+    replaced = []
+
+    def replace(src, dst):
+        replaced.append(dst)
+        assert len(replaced) < 20, "append_line keeps rotating"
+
+    monkeypatch.setattr(jsonio.os, "replace", replace)
+    jsonio.append_line(path, {"b": 2}, max_bytes=max_bytes)
+    assert replaced == []
+    assert path.read_text() == '{"a": 1}\n{"b": 2}\n'
+
+
+def test_a_negative_log_size_is_refused():
+    config = live_config.Config()
+    config.validate()
+    config.resources.log_max_mb = -1
+    with pytest.raises(ValueError, match="resources.log_max_mb must be >= 0"):
+        config.validate()
 
 
 # ---------------------------------------------------------------- INV-07, L2 model

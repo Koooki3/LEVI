@@ -76,15 +76,9 @@ def _locked(state: Path | None = None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix(".lock").open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            rows = json.loads(path.read_text())
-        except FileNotFoundError:
-            rows = []
-        except (OSError, ValueError):
-            # A damaged registry is the only record of the groups it lists:
-            # moved aside, never rewritten as empty (INV-12).
-            jsonio.keep_unreadable(path)
-            rows = []
+        # A damaged registry is the only record of the groups it lists: moved
+        # aside, never rewritten as empty (INV-12); one read decides that.
+        rows = jsonio.read_or_keep(path, [])
         yield rows
         temporary = path.with_suffix(".pending")
         temporary.write_text(json.dumps(rows, indent=1))
