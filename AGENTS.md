@@ -15,5 +15,9 @@ and CI enforce the rest for hooked agents. In the maintainer's workspace read `l
 - Verify before you claim: run what `python3 scripts/select_tests.py` lists (`scripts/dev-env.sh` makes the
   `.venv`). A fix needs a regression test; a user-facing capability or `LEVI_*` setting needs bilingual docs
   (`uv run levi docs check`). Never weaken a test; name failures you did not fix.
+- Code: cohesive modules, linear control flow, state and parameters passed explicitly, defaults only on
+  user-facing interfaces; a comment gives a reason, never a restatement. Tests run real code and helper
+  services, no mocks; documented workflows get end-to-end tests. CI's `scripts/check_norms.py` holds changed
+  files to this; `scripts/negative_control.py` shows a regression test fails on the old code.
 - Heavy checks run under `nice -n 19 taskset` on at most 4 cpus, and wait while the arm controller drives the arm.
 - GPU: `nvidia-smi` first; never evict someone else's job. Explicit pauses stay paused.
