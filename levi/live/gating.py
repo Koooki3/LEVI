@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import time
 from pathlib import Path
 
@@ -89,6 +90,28 @@ def history(live_dir, limit=5, tail_bytes=HISTORY_TAIL) -> list:
     return rows[-limit:]
 
 
+def fresh(gate, now) -> bool:
+    """Was this ``gate.json`` written by a supervisor that is still alive: an
+    ``updated_at`` that is a finite number within ``STALE_S`` of ``now``? A
+    time further in the future is not fresh: the clock stepped back after a
+    supervisor wrote it, or a person edited it, and before 2026-12-12 such a
+    file stayed fresh for as long as the step, so a dead supervisor's "open"
+    held (INV-08); now it holds at most ``2 * STALE_S`` after the last write.
+    A little ahead is still fresh (a reader whose ``now`` was taken before the
+    file was written). Not a number (a hand edit) is not fresh, where it used
+    to raise."""
+    at = gate.get("updated_at")
+    if type(at) not in (int, float) or not math.isfinite(at):
+        return False
+    return abs(now - at) <= STALE_S
+
+
+def says_open(gate) -> bool:
+    """A fresh file's word: open unless it says ``"open": false``; a value
+    that is not a JSON boolean (a hand edit such as ``"false"``) is closed."""
+    return gate.get("open", True) is True
+
+
 def closed(gate, now=None, worker=False) -> bool:
     """Is this ``gate.json`` content a closed gate? One rule for the worker and
     for people. A missing or unreadable file means no supervisor gates anyone:
@@ -102,9 +125,9 @@ def closed(gate, now=None, worker=False) -> bool:
     if not isinstance(gate, dict):
         return False
     now = time.time() if now is None else now
-    if now - float(gate.get("updated_at") or 0) <= STALE_S:
-        return not gate.get("open", True)
-    if worker or not gate.get("idle", False):
+    if fresh(gate, now):
+        return not says_open(gate)
+    if worker or gate.get("idle") is not True:
         return True
     from . import gpumgr
 
@@ -115,7 +138,7 @@ def closed(gate, now=None, worker=False) -> bool:
 def _message(gate, run=False) -> str:
     """``run``: the words for a run that stops at a request (it continues by
     itself, ``resumer.py``); otherwise for a person's refused click."""
-    if time.time() - float(gate.get("updated_at") or 0) > STALE_S:
+    if not fresh(gate, time.time()):
         return (
             "The live service's gate file has not been refreshed for over "
             f"{STALE_S:.0f} s (is the supervisor running? `levi live status`) and "
