@@ -1,34 +1,55 @@
 #!/usr/bin/env python3
-"""The merge tier: what CI runs plus the local-only checks, each one recorded as EI evidence.
+"""The merge tier: every command CI runs plus the local-only checks, each one recorded as EI evidence.
 
     python3 scripts/merge_tier.py                  # every leg, then `ewk check --require` all of them
     python3 scripts/merge_tier.py --only ruff,docs # some legs (the check still names only these)
     python3 scripts/merge_tier.py --list           # the legs and the CI command each one mirrors
 
-Each leg runs through the vendored EI `ewk.py run`, which binds the result to the commit and the
-working tree; `ewk.py check` then reports a leg STALE once anything changed after it ran, so a green
-tier always belongs to the tree that is merged (evidence: .state/ewk/merge-tier.json). Legs run in
-order under `nice -n 19`, on the CPUs in LEVI_MERGE_CPUS (default 0-3) when taskset exists, with CI's
-settings: LEVI_TEST_TIME_SCALE=2, no GPU, LEVI_DROID_SAMPLE=off, a workspace and TMPDIR under .state.
-Needs the .venv (scripts/dev-env.sh); the no-extras legs make .venv-base themselves. Bun comes from
-LEVI_TEST_BUN, the project's own .runtime, or PATH. tests/test_merge_tier.py checks that every
-command of .github/workflows/test.yml has a leg here. Standard library only.
+It runs on a clean worktree (nothing modified or untracked; `--allow-dirty` runs anyway, and that
+run proves nothing about HEAD) and never in a main checkout that has linked worktrees (the product
+checkout: its .state, node_modules and .next are live). Each run writes a new evidence file,
+.state/ewk/merge-tier/<UTC time>-<commit>.json, with each leg's full output next to it in
+<same name>/<leg>.log. Each leg runs through the vendored EI `ewk.py run`, which binds the result to
+the commit and the working tree, and `ewk.py check` then requires every leg PASS and not stale.
+
+The legs follow CI's three jobs (.github/workflows/test.yml): python-base runs in .venv-base (synced
+without extras), python in .venv (synced with the agent extra), frontend with the project's Bun.
+CI's job settings apply (LEVI_TEST_TIME_SCALE=2, no GPU, LEVI_DROID_SAMPLE=off,
+NEXT_TELEMETRY_DISABLED=1) plus a workspace and TMPDIR under .state. Legs run under `nice -n 19`, on
+the CPUs in LEVI_MERGE_CPUS (default 0-3) when taskset exists. tests/test_merge_tier.py checks that
+every CI command has a leg here, word for word. Not mirrored: the runner's own machine (a fresh
+clone, its PATH without nvidia-smi, Ubuntu's packages); the maintainer's lab/levi-hub/ci_mirror.sh
+runs CI's Python legs that way when a difference of machine is suspected.
+
+In the maintainer's workspace (a lab/levi-hub next to the main checkout) the tier also runs the push
+guard on this branch (`deploy_push.sh guard`, the same check a push makes), runs
+lab/levi-hub/arm_guard.py before every leg (LEVI_MERGE_PREFLIGHT replaces that command; set it empty
+to skip) and keeps uv and Bun caches in lab/cache unless UV_CACHE_DIR / BUN_INSTALL_CACHE_DIR are
+set. Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass, field
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EWK = ROOT / ".claude" / "skills" / "engineering-workflow" / "scripts" / "ewk.py"
-EVIDENCE = ROOT / ".state" / "ewk" / "merge-tier.json"
-UV = ["uv", "run", "--no-sync"]
+EVIDENCE_DIR = ROOT / ".state" / "ewk" / "merge-tier"
+UV = ("uv", "run", "--no-sync")
+CI_ENV = {
+    "LEVI_TEST_TIME_SCALE": "2",
+    "CUDA_VISIBLE_DEVICES": "",
+    "LEVI_DROID_SAMPLE": "off",
+    "NEXT_TELEMETRY_DISABLED": "1",
+}
 
 
 @dataclass(frozen=True)
@@ -37,119 +58,88 @@ class Leg:
     argv: tuple[str, ...]
     ci: tuple[
         str, ...
-    ] = ()  # the CI commands this leg mirrors (substrings of `run:` lines); () if local only
+    ] = ()  # the CI commands this leg runs, word for word; () if local only
     base_env: bool = (
-        False  # run with UV_PROJECT_ENVIRONMENT=.venv-base (CI's job without extras)
+        False  # UV_PROJECT_ENVIRONMENT=.venv-base (CI's job without extras)
     )
     timeout: int = 900
-    expand: str | None = field(
-        default=None
-    )  # "no-extras-tests": append the files no_extras_check.py lists
+    no_extras_tests: bool = (
+        False  # append the test files `no_extras_check.py tests` lists
+    )
 
 
-def legs(base: str, bun: str) -> list[Leg]:
-    return [
-        Leg("history", ("python3", "scripts/history_check.py", "--base", base)),
-        Leg(
-            "ewk-guard",
-            ("python3", str(EWK.relative_to(ROOT)), "guard", "--base", base),
-            ci=("ewk.py guard",),
-        ),
-        Leg(
-            "skills",
-            ("python3", "scripts/check_skills.py"),
-            ci=("scripts/check_skills.py",),
-        ),
-        Leg(
-            "contracts",
-            (*UV, "levi", "dev", "check-contracts", "--base", base),
-            ci=("levi dev check-contracts",),
-        ),
-        Leg("ruff", (*UV, "ruff", "check", "."), ci=("ruff check",)),
+def git(*args: str) -> str:
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=False
+    )
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def main_checkout() -> Path | None:
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    return Path(common).parent if common else None
+
+
+def hub() -> Path | None:
+    top = main_checkout()
+    found = top / "lab" / "levi-hub" if top else None
+    return found if found and (found / "deploy_push.sh").is_file() else None
+
+
+def legs(base: str, bun: str, run_dir: Path) -> list[Leg]:
+    ewk = str(EWK.relative_to(ROOT))
+    found = []
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    if hub():
+        found.append(
+            Leg("push-guard", ("bash", str(hub() / "deploy_push.sh"), "guard", branch))
+        )
+    found += [
+        # python-base: CI's job without extras
+        Leg("base-env", ("uv", "sync", "--locked", "--group", "dev"),
+            ci=("uv sync --locked --group dev",), base_env=True, timeout=1200),
+        Leg("contracts", (*UV, "levi", "dev", "check-contracts", "--base", base),
+            ci=("uv run --no-sync levi dev check-contracts --base origin/main",), base_env=True),
+        Leg("ruff", (*UV, "ruff", "check", "."), ci=("uv run --no-sync ruff check .",), base_env=True),
+        Leg("ewk-guard", ("python3", ewk, "guard", "--base", base),
+            ci=(f"python3 {ewk} guard --base origin/main",)),
+        Leg("skills", ("python3", "scripts/check_skills.py"), ci=("python3 scripts/check_skills.py",)),
+        Leg("no-extras-imports", (*UV, "python", "scripts/no_extras_check.py", "imports"),
+            ci=("uv run --no-sync python scripts/no_extras_check.py imports",), base_env=True),
+        Leg("collect", (*UV, "pytest", "--collect-only", "-q"),
+            ci=("uv run --no-sync pytest --collect-only -q",), base_env=True),
+        Leg("no-extras-pytest",
+            (*UV, "pytest", "-p", "no:cacheprovider", "--basetemp=.state/tmp/merge/pt-base", "-rfE"),
+            ci=("files=$(python3 scripts/no_extras_check.py tests)",
+                ("uv run --no-sync pytest $files --basetemp=.state/tmp/build/pytest "
+                 "--junitxml=.state/tmp/build/junit.xml -rfE")),
+            base_env=True, timeout=1800, no_extras_tests=True),
+        # python: CI's full job with the agent extra
+        Leg("venv", ("uv", "sync", "--locked", "--group", "dev", "--extra", "agent"),
+            ci=("uv sync --locked --group dev --extra agent",), timeout=1200),
+        Leg("pytest",
+            (*UV, "pytest", "-n", "4", "--dist", "loadfile", "-p", "no:cacheprovider",
+             "--basetemp=.state/tmp/merge/pt", f"--junitxml={run_dir / 'junit.xml'}",
+             "--durations=25", "-rfE"),
+            ci=(("uv run --no-sync pytest -n 4 --dist loadfile --basetemp=.state/tmp/build/pytest "
+                 "--junitxml=.state/tmp/build/junit.xml --durations=25 -rfE"),),
+            timeout=3600),
         Leg("docs", (*UV, "levi", "docs", "check")),
-        Leg("lock", ("uv", "lock", "--check"), ci=("uv sync --locked",)),
-        Leg(
-            "collect",
-            (*UV, "pytest", "--collect-only", "-q"),
-            ci=("pytest --collect-only",),
-        ),
-        Leg(
-            "pytest",
-            (
-                *UV,
-                "pytest",
-                "-q",
-                "-n",
-                "4",
-                "--dist",
-                "loadfile",
-                "-p",
-                "no:cacheprovider",
-                "--basetemp=.state/tmp/merge/pt",
-                "-rfE",
-            ),
-            ci=("pytest -n 4 --dist loadfile",),
-            timeout=3600,
-        ),
-        Leg(
-            "base-env",
-            ("uv", "sync", "--locked", "--group", "dev"),
-            base_env=True,
-            timeout=1200,
-        ),
-        Leg(
-            "no-extras-imports",
-            (*UV, "python", "scripts/no_extras_check.py", "imports"),
-            ci=("scripts/no_extras_check.py imports",),
-            base_env=True,
-        ),
-        Leg(
-            "no-extras-pytest",
-            (
-                *UV,
-                "pytest",
-                "-q",
-                "-p",
-                "no:cacheprovider",
-                "--basetemp=.state/tmp/merge/pt-base",
-            ),
-            ci=("scripts/no_extras_check.py tests", "pytest $files"),
-            base_env=True,
-            timeout=1800,
-            expand="no-extras-tests",
-        ),
-        Leg(
-            "bun-install",
-            (bun, "install", "--frozen-lockfile"),
-            ci=("bun install --frozen-lockfile",),
-        ),
-        Leg(
-            "validate", (bun, "run", "validate"), ci=("bun run validate",), timeout=1800
-        ),
+        # frontend
+        Leg("bun-install", (bun, "install", "--frozen-lockfile"), ci=("bun install --frozen-lockfile",)),
+        Leg("validate", (bun, "run", "validate"), ci=("bun run validate",), timeout=1800),
         Leg("build", (bun, "run", "build"), ci=("bun run build",), timeout=1800),
-    ]
+    ]  # fmt: skip
+    return found
 
 
 def find_bun() -> str:
     named = os.environ.get("LEVI_TEST_BUN")
     if named:
         return named
-    git_common = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(ROOT),
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.strip()
     # The project's own Bun (levi.bootstrap installs it as .runtime/bun-<os>-<arch>/bun); a worktree has
     # none, so the main checkout's is the next place.
-    for top in (ROOT, Path(git_common).parent if git_common else None):
+    for top in (ROOT, main_checkout()):
         shipped = sorted(top.glob(".runtime/bun-*/bun")) if top else []
         if shipped:
             return str(shipped[0])
@@ -161,23 +151,29 @@ def environment(base_env: bool, bun: str) -> dict[str, str]:
     tmp = ROOT / ".state" / "tmp" / "merge"
     tmp.mkdir(parents=True, exist_ok=True)
     env.update(
-        LEVI_TEST_TIME_SCALE=env.get("LEVI_TEST_TIME_SCALE", "2"),
-        CUDA_VISIBLE_DEVICES="",
-        LEVI_DROID_SAMPLE="off",
-        LEVI_WORKSPACE=str(ROOT / ".state"),
-        TMPDIR=str(tmp),
-        LEVI_TEST_BUN=bun,
+        CI_ENV, LEVI_WORKSPACE=str(ROOT / ".state"), TMPDIR=str(tmp), LEVI_TEST_BUN=bun
     )
-    env["PATH"] = (
-        str(Path(bun).parent) + os.pathsep + env.get("PATH", "")
-        if os.sep in bun
-        else env.get("PATH", "")
-    )
+    top = main_checkout()
+    cache = top / "lab" / "cache" if top else None
+    if (
+        cache and cache.is_dir()
+    ):  # the maintainer's workspace keeps no cache under ~/.cache
+        env.setdefault("UV_CACHE_DIR", str(cache / "uv"))
+        env.setdefault("BUN_INSTALL_CACHE_DIR", str(cache / "bun"))
+    if os.sep in bun:
+        env["PATH"] = str(Path(bun).parent) + os.pathsep + env.get("PATH", "")
     if base_env:
         env["UV_PROJECT_ENVIRONMENT"] = str(ROOT / ".venv-base")
     else:
         env.pop("UV_PROJECT_ENVIRONMENT", None)
     return env
+
+
+def preflight() -> str:
+    if "LEVI_MERGE_PREFLIGHT" in os.environ:
+        return os.environ["LEVI_MERGE_PREFLIGHT"]
+    guard = hub() / "arm_guard.py" if hub() else None
+    return shlex.join(["python3", str(guard)]) if guard and guard.is_file() else ""
 
 
 def low_priority(argv: list[str]) -> list[str]:
@@ -188,45 +184,70 @@ def low_priority(argv: list[str]) -> list[str]:
     return prefix + argv
 
 
-def run_leg(leg: Leg, bun: str) -> int:
+def tee(log: str, argv: list[str]) -> int:
+    """Run argv, copying its output to log and to stdout (where ewk keeps only the end of it)."""
+    with (
+        open(log, "wb") as out,
+        subprocess.Popen(
+            argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        ) as child,
+    ):
+        assert child.stdout is not None
+        for line in child.stdout:
+            out.write(line)
+            sys.stdout.buffer.write(line)
+            sys.stdout.flush()
+        return child.wait()
+
+
+def run_leg(leg: Leg, bun: str, evidence: Path, run_dir: Path) -> int:
     env = environment(leg.base_env, bun)
-    argv = list(leg.argv)
-    if leg.expand == "no-extras-tests":
-        files = subprocess.run(
-            ["python3", "scripts/no_extras_check.py", "tests"],
-            cwd=ROOT,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-        if not files:
-            print(
-                "merge_tier: no_extras_check.py listed no tests; refusing to run the whole suite",
-                file=sys.stderr,
-            )
-            return 1
-        argv += files
-    cmd = [
-        "python3",
-        str(EWK),
-        "run",
-        "--evidence",
-        str(EVIDENCE),
-        "--id",
-        leg.id,
-        "--repo",
-        str(ROOT),
-        "--timeout",
-        str(leg.timeout),
-        "--",
-        *low_priority(argv),
-    ]
     print(f"== {leg.id}: {' '.join(leg.argv)}", flush=True)
-    return subprocess.run(cmd, cwd=ROOT, env=env, check=False).returncode
+    check = preflight()
+    if (
+        check
+        and subprocess.run(check, shell=True, cwd=ROOT, check=False).returncode != 0
+    ):
+        print(
+            f"merge_tier: preflight refused before {leg.id}: {check}", file=sys.stderr
+        )
+        return 3
+    argv = list(leg.argv)
+    if leg.no_extras_tests:
+        listed = subprocess.run(["python3", "scripts/no_extras_check.py", "tests"], cwd=ROOT, env=env,
+                                capture_output=True, text=True, check=False)  # fmt: skip
+        if listed.returncode != 0 or not listed.stdout.split():
+            print(f"merge_tier: no_extras_check.py tests listed nothing (rc {listed.returncode}): "
+                  f"{listed.stderr.strip()[-400:]}", file=sys.stderr)  # fmt: skip
+            return 1
+        argv += listed.stdout.split()
+    log = run_dir / f"{leg.id}.log"
+    cmd = ["python3", str(EWK), "run", "--evidence", str(evidence), "--id", leg.id, "--repo", str(ROOT),
+           "--timeout", str(leg.timeout), "--",
+           *low_priority([sys.executable, str(Path(__file__).resolve()), "--tee", str(log), "--", *argv])]  # fmt: skip
+    rc = subprocess.run(cmd, cwd=ROOT, env=env, check=False).returncode
+    if rc != 0:
+        print(f"   full output: {log.relative_to(ROOT)}", flush=True)
+    return rc
+
+
+def refusal(allow_dirty: bool) -> str:
+    top = main_checkout()
+    if top and top.resolve() == ROOT.resolve():
+        linked = git("worktree", "list", "--porcelain").count("\nworktree ")
+        if linked:
+            return f"{ROOT} is the main checkout of {linked} linked worktree(s); run the tier in a worktree"
+    if not allow_dirty:
+        dirty = git("status", "--porcelain", "--untracked-files=all")
+        if dirty:
+            return f"the worktree has changes, so a green tier would not be HEAD's:\n{dirty[:800]}\n(--allow-dirty runs anyway)"
+    return ""
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--tee"]:
+        return tee(argv[1], argv[3:])
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--only", default="", help="comma-separated leg ids")
@@ -236,46 +257,54 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="run the remaining legs after a failure",
     )
+    ap.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="run with uncommitted or untracked files",
+    )
     a = ap.parse_args(argv)
     bun = find_bun()
-    all_legs = legs(a.base, bun)
+    sha = git("rev-parse", "--short=12", "HEAD") or "nohead"
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    evidence = EVIDENCE_DIR / f"{stamp}-{sha}.json"
+    n = 1
+    while (
+        evidence.exists() or evidence.with_suffix("").exists()
+    ):  # two runs within one second
+        n += 1
+        evidence = EVIDENCE_DIR / f"{stamp}-{sha}-{n}.json"
+    run_dir = evidence.with_suffix("")
+    all_legs = legs(a.base, bun, run_dir)
     if a.list:
         for leg in all_legs:
-            print(
-                f"{leg.id:18} {' '.join(leg.argv)}"
-                + (f"   [CI: {'; '.join(leg.ci)}]" if leg.ci else "   [local]")
-            )
+            mirrors = f"[CI: {' ; '.join(leg.ci)}]" if leg.ci else "[local]"
+            print(f"{leg.id:18} {' '.join(leg.argv)}   {mirrors}")
         return 0
     wanted = [x for x in a.only.split(",") if x]
     unknown = sorted(set(wanted) - {leg.id for leg in all_legs})
     if unknown:
         ap.error(f"unknown leg(s): {', '.join(unknown)}")
+    why = refusal(a.allow_dirty)
+    if why:
+        print(f"merge_tier: refused: {why}", file=sys.stderr)
+        return 2
     chosen = [leg for leg in all_legs if not wanted or leg.id in wanted]
-    EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
+    run_dir.mkdir(parents=True, exist_ok=True)
     failed = []
     for leg in chosen:
-        if run_leg(leg, bun) != 0:
+        if run_leg(leg, bun, evidence, run_dir) != 0:
             failed.append(leg.id)
             if not a.keep_going:
                 break
     check = subprocess.run(
-        [
-            "python3",
-            str(EWK),
-            "check",
-            "--evidence",
-            str(EVIDENCE),
-            "--repo",
-            str(ROOT),
-            "--require",
-            ",".join(leg.id for leg in chosen),
-        ],
-        cwd=ROOT,
-        check=False,
-    )
+        ["python3", str(EWK), "check", "--evidence", str(evidence), "--repo", str(ROOT),
+         "--require", ",".join(leg.id for leg in chosen)],
+        cwd=ROOT, check=False,
+    )  # fmt: skip
     print(
         f"merge_tier: {len(chosen) - len(failed)} of {len(chosen)} leg(s) passed"
         + (f"; failed: {', '.join(failed)}" if failed else "")
+        + f"; evidence {evidence.relative_to(ROOT)}"
     )
     return 1 if failed or check.returncode else 0
 
