@@ -620,7 +620,7 @@ These settings are read when the service starts (`levi live stop` and start agai
 - **Threads**: `OMP/MKL/OPENBLAS/NUMEXPR/ARROW/OPENCV` thread variables are set to `resources.threads` (default 2) before those libraries load; the view build runs with `view_workers = 1`.
 - **Idle**: the supervisor lists rollout folders with `os.scandir`, reads the tiny session files when they change and rewrites `status.json`. It opens no video and imports no numerical library (tested). Idle scans happen every `poll_idle_s`; an unchanged task folder is not listed again.
 - **GPU**: vLLM starts for a batch, sleeps or stops after `idle_timeout_s`, and sleeps at once when its memory is wanted; the gate keeps it out of the policy's way.
-- **Disk**: the mirror is hard links (zero extra). A run's frozen input and evidence are deleted when its batch ends (the open release-review run keeps its evidence for review); leftover run folders are trimmed oldest first above `cache_max_gib`; logs rotate at `log_max_mb` × `log_backups`; `status.json` and every API body are bounded.
+- **Disk**: the mirror is hard links (zero extra). A run's frozen input and evidence are deleted when its batch ends (the open release-review run keeps its evidence for review); leftover run folders are trimmed oldest first above `cache_max_gib`; logs rotate at `log_max_mb` × `log_backups` (`log_max_mb = 0` turns rotation off, and the logs then grow without bound); `status.json` and every API body are bounded.
 - **Measured** (fake model, no vLLM, this machine, 10 minutes idle): see "Measured" below: 0.055 % CPU, 26 MiB.
 
 ## The live page

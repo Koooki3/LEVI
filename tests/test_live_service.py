@@ -13,7 +13,7 @@ import pytest
 from conftest import scaled, with_netguard
 from live_helpers import Rollouts
 
-from levi.live import api, cli, controller, locate, mirror, resources, sessions
+from levi.live import api, cli, controller, jsonio, locate, mirror, resources, sessions
 from levi.live import config as live_config
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -494,6 +494,26 @@ def test_logs_rotate_and_the_run_cache_is_capped(tmp_path):
     assert result["removed"] >= 1 and result["after"] <= 3500
     assert (base / "r2" / "input").exists()  # the batch in progress stays
     assert not (base / "r0" / "input").exists()  # the oldest went first
+
+
+def test_a_log_size_of_zero_turns_rotation_off_for_every_log(tmp_path):
+    """resources.log_max_mb = 0 means one thing for the three kinds of log: the
+    service's own (rotating_logger), a child's (rotate_file) and a JSONL log
+    (jsonio.append_line) all keep a single growing file. rotate_file used to
+    rotate every child log at each start (rereview 2026-12-12 n2)."""
+    log = resources.rotating_logger("t0", tmp_path / "x.log", max_mb=0, backups=2)
+    for n in range(50):
+        log.info("line %s %s", n, "x" * 50)
+    child = tmp_path / "c.log"
+    child.write_bytes(b"0" * 3000)
+    resources.rotate_file(child, max_mb=0, backups=2)
+    lines = tmp_path / "e.jsonl"
+    for n in range(50):
+        jsonio.append_line(lines, {"n": n, "pad": "x" * 50}, max_bytes=0, keep=2)
+    names = sorted(p.name for p in tmp_path.iterdir() if not p.name.endswith(".lock"))
+    assert names == ["c.log", "e.jsonl", "x.log"]
+    assert child.stat().st_size == 3000
+    assert len(lines.read_text().splitlines()) == 50
 
 
 def test_a_kept_run_id_protects_only_its_own_run_folder(tmp_path):

@@ -263,7 +263,13 @@ def rotating_logger(name, path, max_mb=5, backups=3) -> logging.Logger:
 
 
 def rotate_file(path, max_mb=5, backups=3):
-    """Rotate a log a child process appends to (done before it starts)."""
+    """Rotate a log a child process appends to (done before it starts).
+
+    ``max_mb`` 0 means no rotation, as for ``rotating_logger`` (the handler's
+    ``maxBytes`` 0) and ``jsonio.append_line``: it used to rotate every child
+    log at each start while the JSONL logs grew (rereview 2026-12-12 n2)."""
+    if max_mb <= 0:
+        return
     path = Path(path)
     try:
         if path.stat().st_size <= max_mb * 1024 * 1024:
