@@ -942,6 +942,60 @@ class TestGripperExact(unittest.TestCase):
                 self.assertEqual(events[0]["kind"], "close")
                 self.assertEqual(log[0][1].u, 0.0)  # row 0 itself is the change row
 
+    def _row0_appends(self, h, every, appends, w_pre_close=10):
+        """A first chunk whose row 0 closes against an open command, then VLASH appends of h open rows
+        after every `every` ticks. Returns the engine and the w_pre chosen for row 0 at each append."""
+        master = make_master(h * (appends + 2) + 4, seed=4, step=0.004)
+        first = master[:h].copy()
+        first[:, 6] = 1.0
+        first[0, 6] = 0.0
+        pose = first[0].copy()
+        pose[6] = 1.0
+        eng = PhaseEngine(PhaseParams(lambda_max=2.5, w_pre_close=w_pre_close))
+        arm = PerfectArm(pose)
+        eng.set_chunk(first, "sync")
+        pres, k = [], 0
+        for i in range(appends):
+            for _ in range(every):
+                m = Measured(arm.pose(), None, k * DT)
+                k += 1
+                if eng.begin(m, None).past_end:
+                    break
+                out = eng.commit()
+                arm.step(out.target)
+                eng.executed(out.target)
+            rows = master[h * (i + 1) : h * (i + 2)].copy()
+            rows[:, 6] = 1.0
+            eng.append(rows)
+            pres.append(eng._pre.get(0))
+        return eng, pres
+
+    def test_row0_change_survives_appends_past_it(self):
+        """CHUNK-ACCEL-ROW0-PRECLOSE-INDEXERROR / INV-01: once appends drop row 0 (lo > 0), its
+        w_pre_close choice used bits[-lo] (another row, then IndexError once lo > len(R))."""
+        eng, pres = self._row0_appends(h=4, every=4, appends=40)
+        self.assertGreater(eng._lo, len(eng._R))  # the state that raised before the fix
+        self.assertEqual(
+            set(pres), {10}
+        )  # row 0 closes: always w_pre_close, never another row's bit
+
+    def test_row0_window_is_stable_under_appends_bounded(self):
+        """INV-01, bounded exhaustive: chunk length 1-6, 1-7 ticks between appends, 12 appends. Every
+        change row is stored or is row 0 with its kept bit, and row 0's w_pre never changes."""
+        cases = 0
+        for h, every in itertools.product(range(1, 7), range(1, 8)):
+            with self.subTest(h=h, every=every):
+                eng, pres = self._row0_appends(h=h, every=every, appends=12)
+                for g in eng._G:
+                    self.assertTrue(
+                        0 <= g - eng._lo < len(eng._R)
+                        or (g == 0 and eng._row0_bit == 0)
+                    )
+                kept = [x for x in pres if x is not None]
+                self.assertLessEqual(len(set(kept)), 1)
+                cases += 1
+        self.assertEqual(cases, 42)
+
     def test_no_change_means_no_event_and_no_window(self):
         master = make_master(30, seed=9, step=0.004)
         eng = PhaseEngine(PhaseParams(lambda_max=2.5))
