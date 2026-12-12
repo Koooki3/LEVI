@@ -1862,11 +1862,23 @@ class Orchestrator:
             prior = self.journal.by_command(command_id)
             if prior:
                 return CommandResult(False, "command_used", self.state)
-            if self.state in ("FAULT_LOCKED", "COMPLETED"):
+            # The mark is read before deciding, under this lock. Read before a
+            # COMPLETED commit is published, it is older than that commit, and
+            # the commit's _consume_stops (which needs this lock) takes the stop
+            # after it is registered; read after, it names the terminal state
+            # and the stop is refused here. ``self.state`` alone could still be
+            # the old state while the journal already holds COMPLETED: the stop
+            # was registered with that commit's own sequence number and stayed
+            # pending for ever (rereview2 m6, INV-14).
+            mark = self._stop_mark()
+            if self.state in ("FAULT_LOCKED", "COMPLETED") or mark[0] in (
+                "FAULT_LOCKED",
+                "COMPLETED",
+            ):
                 return CommandResult(False, "not_running", self.state)
             self._stop_gen += 1
             self._stops[command_id] = self._stop_gen  # the loop sees it now
-            self._stop_marks[command_id] = self._stop_mark()
+            self._stop_marks[command_id] = mark
             if self.startup_home_active:
                 self.startup_stop_seen.set()
                 self.fence.revoke()
