@@ -217,7 +217,7 @@ differs from it** (a test compares the table with the backend's).
 ## Tests
 
 The tests read the backend's own samples (`tests/marvel0/fixtures/aeri_run.sample.json`, and
-`src/components/marvel0/__tests__/marvel0-aeri.samples.json` generated from the real code by
+`tests/marvel0/fixtures/aeri_ready.sample.json` generated from the real code by
 `tests/marvel0/regen_aeri_ready_sample.py`) and its Python source (routes, the closed body models, the key table, the
 constants, the code lists), so a change on either side fails here. Run one file at a time (`bun test <file>`; not while
 the arm controller is on, and under `nice -n 19 taskset`):
@@ -416,7 +416,7 @@ AERI 是一个闭环：视觉模型规划子任务，策略执行，判定器判
 ## 测试
 
 测试读取后端自己的样本（`tests/marvel0/fixtures/aeri_run.sample.json`，以及由 `tests/marvel0/regen_aeri_ready_sample.py` 用真实代码生成的
-`src/components/marvel0/__tests__/marvel0-aeri.samples.json`）和它的 Python 源码（路由、封闭的请求体模型、键表、常量、代码清单），
+`tests/marvel0/fixtures/aeri_ready.sample.json`）和它的 Python 源码（路由、封闭的请求体模型、键表、常量、代码清单），
 所以任何一边改了都会在这里失败。一次只跑一个文件（`bun test <文件>`；手臂控制器开着时不跑，并用 `nice -n 19 taskset`）：
 
 - `autonomy-doc.test.ts`（文档对照封闭集合）、`autonomy-logic.test.ts`（键何时可点，用真函数、不注入替身）、

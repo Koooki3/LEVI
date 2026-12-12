@@ -1,5 +1,5 @@
-"""``src/components/marvel0/__tests__/marvel0-aeri-run.samples.json``,
-``marvel0-aeri-run.answers.json`` (and the twins in ``tests/marvel0/fixtures``):
+"""``tests/marvel0/fixtures/aeri_run.sample.json`` and
+``src/components/marvel0/__tests__/marvel0-aeri-run.answers.json``:
 the committed documents and answers of the hosted AERI terminal D that the
 frontend tests and the other backend modules parse. They are what the backend
 builds (``regen_aeri_run_sample.py``), so a field the backend renames, drops or
@@ -15,7 +15,6 @@ from regen_aeri_run_sample import (
     ANSWERS,
     CODES,
     SAMPLE,
-    TWIN,
     build,
     build_answers,
     build_codes,
@@ -32,11 +31,10 @@ PATH_IN_TEXT = re.compile(r"(?<![\w.:-])/(?:[A-Za-z0-9_.~+@%=,-]+/)+")
     ("path", "builder"),
     [
         (SAMPLE, build),
-        (TWIN, build),
         (ANSWERS, build_answers),
         (CODES, build_codes),
     ],
-    ids=["samples", "twin", "answers", "codes"],
+    ids=["samples", "answers", "codes"],
 )
 def test_the_committed_file_is_what_the_backend_builds(path, builder):
     name = path.relative_to(ROOT)

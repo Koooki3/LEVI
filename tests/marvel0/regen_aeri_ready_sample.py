@@ -1,12 +1,11 @@
 """Regenerates the samples of the AERI preparation card that the frontend tests
 parse with the page's own readers, so the page and the server agree on one shape:
 
-* ``src/components/marvel0/__tests__/marvel0-aeri.samples.json``: the exact
-  ``levi.marvel0.aeri.v1`` documents of ``GET /aeri`` in every state the card
-  shows, the answers of the three writes and every refusal (``{status, detail}``)
-  the page words, and the closed lists of codes it must have text for;
-* ``tests/marvel0/fixtures/aeri_ready.sample.json``: the same text (the
-  design's name for it);
+* ``tests/marvel0/fixtures/aeri_ready.sample.json`` (the page's tests read it
+  too): the exact ``levi.marvel0.aeri.v1`` documents of ``GET /aeri`` in every
+  state the card shows, the answers of the three writes and every refusal
+  (``{status, detail}``) the page words, and the closed lists of codes it must
+  have text for;
 * ``tests/marvel0/fixtures/aeri_stack_up_rows.json``: what ``snapshot()`` (the
   hosted run's ``challenge`` and ``start`` read) really gives on the machine
   where everything is ready and the arm stack is up (every row ``ok`` but
@@ -35,15 +34,14 @@ import tempfile
 
 from marvel0_aeri_world import World
 from regen_deploy_sample import _lines
-from regen_sample import FOLDER, ROOT, fixed_zone
+from regen_sample import ROOT, fixed_zone
 
 from levi.automatic import fr3_policy_swap
 from levi.marvel0 import aeri_prep, aeri_ready, status
 from levi.marvel0 import site as marvel0_site
 from levi.marvel0.aeri_prep import Refuse
 
-SAMPLE = FOLDER / "marvel0-aeri.samples.json"
-FIXTURE = ROOT / "tests" / "marvel0" / "fixtures" / "aeri_ready.sample.json"
+SAMPLE = ROOT / "tests" / "marvel0" / "fixtures" / "aeri_ready.sample.json"
 STACK_UP = ROOT / "tests" / "marvel0" / "fixtures" / "aeri_stack_up_rows.json"
 # {profile id: (start_home, early_check, reset_policy, grasp_assist)}: the
 # capabilities of ``aeri_prompts.json`` (the sample must show what the real table
@@ -463,12 +461,8 @@ def _tmp_parent():
 def main():
     text, stack_up = build_all()
     SAMPLE.write_text(text)
-    FIXTURE.write_text(text)
     STACK_UP.write_text(stack_up)
-    print(
-        f"wrote {SAMPLE.relative_to(ROOT)}, {FIXTURE.relative_to(ROOT)} and "
-        f"{STACK_UP.relative_to(ROOT)}"
-    )
+    print(f"wrote {SAMPLE.relative_to(ROOT)} and {STACK_UP.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":
