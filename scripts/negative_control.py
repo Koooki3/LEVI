@@ -167,6 +167,10 @@ def control(
     if problems:
         return 2
     shutil.rmtree(backup)
+    return _verdict(rev, rc, stopped, timeout)
+
+
+def _verdict(rev: str, rc: int | None, stopped: int | None, timeout: float) -> int:
     if stopped is not None:
         print(
             f"negative_control: stopped by signal {stopped}; files restored",
