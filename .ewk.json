@@ -25,7 +25,7 @@
   "levi_instruction_budgets": {
     "AGENTS.md": 2048,
     "CLAUDE.md": 64,
-    ".claude/skills/engineering-workflow/SKILL.md": 6216,
+    ".claude/skills/engineering-workflow/SKILL.md": 6344,
     ".claude/skills/skill-lifecycle/SKILL.md": 2657
   }
 }

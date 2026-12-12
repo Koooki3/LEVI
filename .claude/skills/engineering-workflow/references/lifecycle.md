@@ -5,7 +5,7 @@ Run the installed Skill's `scripts/lifecycle.py` with native Python 3.9+ and Git
 | Event | Action |
 | --- | --- |
 | Start or resume substantive Git work | Run `inspect --event start` or `resume`. Check tracking, merge base, dirty state, worktrees and the existing handoff before choosing a baseline. |
-| Integration, delivery, or stale baseline | Select target and remotes using project policy, relevant PR metadata and local ownership. Use `fetch REMOTE` and `compare BASE TIP`. The default fetch cooldown is 15 minutes. |
+| Integration, delivery, or stale baseline | Select target and remotes using project policy, relevant PR metadata and local ownership. Use `fetch REMOTE` and `compare BASE TIP`. The 15-minute default cooldown is scoped to the remote name and resolved URL digest. Use `--max-age 0` for a fresh network check before delivery. |
 | Deployment | Verify an explicit candidate through the authorized native contract. Probe the actual running product. |
 | Close and maintenance | Review release of owned worktrees. Run `gate` for applicable delivery checks. Preserve useful receipts, resume state and evidence-backed lessons. |
 

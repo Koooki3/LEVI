@@ -1,31 +1,31 @@
 {
   "name": "engineering-workflow",
   "kind": "vendored upstream skill, unmodified (project-level deployment, LEVI only)",
-  "upstream": {
-    "repository": "https://github.com/Koooki3/Engineering-Infrastructure",
-    "path": "engineering-workflow-kit/engineering-workflow",
-    "commit": "5552f0bf112d2c542ddc496628716363c0182a00",
-    "license": "Apache-2.0 (LICENSE copied from the repository root)"
-  },
   "created": "2026-12-11",
   "local_configuration": ".ewk.json at the repository root; no file in this directory is edited locally",
   "update": "python3 scripts/ei_vendor.py update --from <clean checkout at the new commit>",
   "validation": {
-    "static": "scripts/check_skills.py; scripts/ei_vendor.py check",
-    "behavioural": "upstream suites at the pinned commit: 107 + 26 + 46 unittest cases passed on this machine 2026-12-11",
-    "repository": "ewk.py guard runs in CI (python-base job) against .ewk.json"
+    "static": "python3 scripts/check_skills.py (every file has its recorded sha256, no other file); tests/test_agent_instructions.py (scripts/ei_vendor.py update reproduces the directory)",
+    "behavioural": "upstream suites at the pinned commit, 2026-12-12: engineering-workflow-kit/tests 110 (1 skipped), adaptive-skills-kit/tests 26, tools 54, all passed; run them with TMPDIR outside any git repository (inside one, three not-a-repo cases fail)",
+    "repository": "ewk.py guard runs in CI (python-base job) against .ewk.json; scripts/merge_tier.py records every merge-tier leg as ewk evidence"
+  },
+  "upstream": {
+    "repository": "https://github.com/Koooki3/Engineering-Infrastructure",
+    "path": "engineering-workflow-kit/engineering-workflow",
+    "commit": "f7bd8ff7fc041db920ea6227d017b15bbfbafe3c",
+    "license": "Apache-2.0 (LICENSE copied from the repository root)"
   },
   "files": {
     "LICENSE": "50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a",
-    "SKILL.md": "3b483876244cc40da2b03643cb3ebf9d578496f09540ed374c2daddecb5d09ed",
+    "SKILL.md": "47a482513b514d6f5da509a5bf12c27f2eb7071b7ba79938f77a48ebc1059c73",
     "references/correction-ladder.md": "fd8f746e9494e7ef3a86a18c7d689b8c1f4842f355fa0aa940556b98f9ee18c3",
     "references/lessons.md": "b50bec93d3ecad213b58e8cda2c530bdafcf941ef9aaad9b8bb8cd372b3ba9a2",
-    "references/lifecycle.md": "ef47a5340dfba8a1b7b6afd770c3524fe60c2ca0327c61f7cb3f8269d3da4068",
+    "references/lifecycle.md": "d55105b94f1629ec32cc0efe9035df1880a1984ff46fc29625afcff0d29ce9a8",
     "references/specialized-methods.md": "2692dcb22f7699e64c71f2ca43f16fe7cba572f5ced61748d7fc84cd87dd0add",
     "references/verification.md": "6153c2904104c61c082860c407c3a8eb6563ba9daccb489f513a580ff284e295",
     "references/workflow.md": "90f58978cb0b3fbf7b816c6f442c2a3a0b7567b7e1a4a6576d6560e126a86760",
-    "scripts/ewk.py": "eea81538bb57e0f6224424513a39a6d15aeb33a7c415148220bd8c2244a180c1",
-    "scripts/lifecycle.py": "c7a3502effc692e948ebc98cd3bcec5444ea44a6d4350935bb6b75610b7c1666",
+    "scripts/ewk.py": "67edb8472367e0ead522f8657037a8fdef0cf6ce03cc5adc2bb8c0826e410821",
+    "scripts/lifecycle.py": "28ca1c63902417a12079d1b2f1ca8b38180acf5db3f2d7e806f67c259390ec93",
     "templates/delivery.md": "45be8901c102cb0b3d6bd94e85e9e3f6bafa6604415a264f03c3a78869a12f34",
     "templates/task-card.md": "9cdf26de20a0dd8708b37fa44da85f2a2bf4ea65fc63f4c315155ea7b0bac08c"
   }
