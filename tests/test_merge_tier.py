@@ -315,3 +315,49 @@ def test_an_interrupted_tier_leaves_no_leg_running(tmp_path):
         if pid:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)
+
+
+def run_norms(repo: Path, bin_dir: Path, base: str) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    [leg] = [x for x in mt.legs(base, "bun", Path("run")) if x.id == "norms"]
+    return subprocess.run(
+        leg.argv,
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_norms_leg_runs_the_base_copy_of_the_check_when_the_base_has_one(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text('#!/bin/sh\nshift 2\nexec "$@"\n')
+    uv.chmod(0o755)
+    ident = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+
+    def git(*args: str) -> None:
+        command = ["git", "-C", str(repo), *ident, *args]
+        subprocess.run(command, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    (repo / "README").write_text("x\n")
+    git("add", "README")
+    git("commit", "-qm", "no check yet")
+    git("branch", "bare")
+    check = repo / "scripts" / "check_norms.py"
+    check.write_text("print('BASE COPY')\n")
+    git("add", "scripts")
+    git("commit", "-qm", "base check")
+    git("checkout", "-qb", "topic")
+    check.write_text("print('BRANCH COPY')\n")
+    done = run_norms(repo, bin_dir, "main")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "BASE COPY"
+    bare = run_norms(repo, bin_dir, "bare")
+    assert bare.returncode == 0, bare.stderr
+    assert bare.stdout.strip() == "BRANCH COPY"

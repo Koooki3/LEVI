@@ -84,9 +84,10 @@ jobs:
       # Added lines: secrets, machine-local paths, mojibake, protected paths, and no agent
       # instruction file outside the reviewed list in .ewk.json (vendored EI skill).
       - run: python3 .claude/skills/engineering-workflow/scripts/ewk.py guard --base origin/main
-      # Same changed files: no complexity, mocks, docstrings, private defaults or listed Chinese
-      # phrasings beyond what each file had at the merge base.
-      - run: uv run --no-sync python scripts/check_norms.py --base origin/main
+      # Same changed files: no complexity, mocks, stubs, docstrings, defaults or listed Chinese
+      # phrasings beyond what each file had at the merge base. The base's copy of the check runs
+      # when it has one, so a branch cannot loosen the rules it is checked by.
+      - run: if git cat-file -e origin/main:scripts/check_norms.py; then mkdir -p .state/tmp; git show origin/main:scripts/check_norms.py > .state/tmp/check_norms.py; uv run --no-sync python .state/tmp/check_norms.py --base origin/main; else uv run --no-sync python scripts/check_norms.py --base origin/main; fi
       - run: python3 scripts/check_skills.py
       - run: uv run --no-sync python scripts/no_extras_check.py imports
       - run: uv run --no-sync pytest --collect-only -q
