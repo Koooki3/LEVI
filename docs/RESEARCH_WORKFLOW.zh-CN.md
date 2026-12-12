@@ -57,7 +57,7 @@ scripts/dev-env.sh                      # uv sync --group dev --group research�
 3. 两个提交各用 `git archive` 导出到独立的仓库；每份导出的树哈希必须等于该提交的树哈希。`{python}` 是一个
    新建的解释器：有本检出已安装的依赖，但没有 LEVI 项目本身，所以 `levi`、`scripts`、`tests` 只能从导出
    目录（`PYTHONPATH`）导入；第一次运行前，会逐个检查两份导出的每个顶层包导入到哪里。命令如果用隔离模式
-   （`-I`）或干净环境启动 Python，会导入 LEVI 失败，而不是悄悄测了本检出的代码。PATH 里不保留其他虚拟环境的 bin 目录；命令的程序如果
+   （`-I`）或干净环境启动 Python，这种命令导入 LEVI 时直接失败，测不到本检出的代码。PATH 里不保留其他虚拟环境的 bin 目录；命令的程序如果
    位于这样的目录，写计划之前就拒绝：那里的控制台脚本（`pytest`、`levi`）会运行那个环境里的代码，请改写成
    `'{python}' -m pytest`。两臂共用本检出的依赖。
 4. 每一臂先跑 `--warmup` 次，再各跑 `--pairs` 次，两臂轮流先跑，每次都经 `ewk.py run`（`{tree}` 是导出目录）。
