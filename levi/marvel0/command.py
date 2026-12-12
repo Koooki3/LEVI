@@ -46,6 +46,7 @@ again, and refuses to hand out anything that differs from what the site and the
 form allow.
 """
 
+import decimal
 import math
 import re
 import shlex
@@ -285,10 +286,23 @@ def quote(token: str) -> str:
 def scaled_cap(site_value: float, hz: int) -> str:
     """A per-step cap of the site file as written for ``hz``: the site's value up
     to ``REFERENCE_HZ``, and divided by ``hz / REFERENCE_HZ`` above it, so the speed
-    it allows (cap times rate) is never more than the site allows at 10 Hz."""
+    it allows (cap times rate) is never more than the site allows at 10 Hz.
+
+    Above it the 10 Hz text is divided in decimal and rounded down to the ten
+    digits ``number`` prints, so the cap read back from the text, times ``hz``, is
+    at most the 10 Hz text times 10 (INV-15). Rounding a float to the nearest ten
+    digits went over by up to half a digit (0.305736999782 at 20 Hz gave
+    0.1528684999, 5.9e-11 more than the 10 Hz speed)."""
+    at_reference = marvel0_site.number(site_value)
     if hz <= REFERENCE_HZ:
-        return marvel0_site.number(site_value)
-    return marvel0_site.number(site_value * REFERENCE_HZ / hz)
+        return at_reference
+    with decimal.localcontext() as context:
+        context.rounding = decimal.ROUND_DOWN
+        context.prec = 60
+        exact = decimal.Decimal(at_reference) * REFERENCE_HZ / hz
+        context.prec = 10
+        cap = +exact  # ten significant digits, toward zero
+    return marvel0_site.number(float(cap))
 
 
 def latency_beats(hz: int) -> int:

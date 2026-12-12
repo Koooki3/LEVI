@@ -491,6 +491,22 @@ def _pair(value):
     return low, high
 
 
+def _as_written(check):
+    """``check``, and each number must come back unchanged from ``number`` (ten
+    significant digits): the client gets the limit as text, and a value it
+    cannot carry exactly was rounded to the nearest, up as often as down
+    (INV-15)."""
+
+    def exact(value):
+        kept = check(value)
+        for x in kept if isinstance(kept, tuple) else (kept,):
+            if float(number(x)) != x:
+                raise _Bad("too_precise")
+        return kept
+
+    return exact
+
+
 # The most of the card a policy server may reserve (user 2026-10-14: up to about
 # 15 GB at 0.45) and the least the deploy keeps free beyond its fraction.
 MAX_FRACTION = 0.45
@@ -558,16 +574,16 @@ SCHEMA_CHECKS = {
     "cameras": {"view": _text(_SERIAL), "wrist": _text(_SERIAL)},
     "home": {"pose": _numbers(6, -10.0, 10.0), "duration_s": _number(1.0, 30.0)},
     "safety": {
-        "min_z_floor": _number(0.0, 1.0, True),
-        "min_z_default": _number(0.0, 1.0, True),
+        "min_z_floor": _as_written(_number(0.0, 1.0, True)),
+        "min_z_default": _as_written(_number(0.0, 1.0, True)),
         # Upper bounds only a little above the client's defaults (0.85, 0.10,
         # 0.35), so a mistyped value cannot widen the fixed limits unnoticed.
-        "max_xy": _number(0.0, 1.0, True),
-        "max_step_m": _number(0.0, 0.2, True),
-        "max_step_rad": _number(0.0, 0.5, True),
-        "rx_range": _pair,
-        "ry_range": _pair,
-        "rz_range": _pair,
+        "max_xy": _as_written(_number(0.0, 1.0, True)),
+        "max_step_m": _as_written(_number(0.0, 0.2, True)),
+        "max_step_rad": _as_written(_number(0.0, 0.5, True)),
+        "rx_range": _as_written(_pair),
+        "ry_range": _as_written(_pair),
+        "rz_range": _as_written(_pair),
         "binarize_gripper": _boolean,
         "require_matching_server": _boolean,
         "allow_unknown_prompt": _boolean,
