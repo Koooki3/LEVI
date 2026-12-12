@@ -15,7 +15,12 @@ import {
   scaledCap,
 } from "../control-logic";
 import { modelsAnswer } from "./catalog-fixtures";
-import { RATE_CASES, RATE_CONTROL, siteWithRate } from "./command-fixtures";
+import {
+  CAP_CASES,
+  RATE_CASES,
+  RATE_CONTROL,
+  siteWithRate,
+} from "./command-fixtures";
 
 const control = readControl(RATE_CONTROL)!;
 const models = readModels(modelsAnswer())!;
@@ -89,6 +94,18 @@ describe("what a rate changes, worked out by the page", () => {
     // the site's value is the one scaled, not a constant
     expect(scaledCap(control, 0.06, 25)).toBe(0.024);
     expect(scaledCap(control, 0.06, 5)).toBe(0.06);
+    // ten digits are cut toward zero, never rounded up (INV-15)
+    expect(scaledCap(control, 0.09166568761, 20)).toBe(0.0458328438);
+  });
+
+  test("every per-step cap is the one the backend writes", () => {
+    expect(CAP_CASES.length).toBeGreaterThanOrEqual(30);
+    for (const c of CAP_CASES)
+      expect([c.site, c.hz, scaledCap(control, c.site, c.hz)]).toEqual([
+        c.site,
+        c.hz,
+        Number(c.text),
+      ]);
   });
 
   test("the latency in beats of the rate, rounded up", () => {

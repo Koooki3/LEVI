@@ -77,15 +77,27 @@ export function readControl(data: unknown): ControlView | null {
 const round6 = (value: number): number => Math.round(value * 1e6) / 1e6;
 
 /** A site per-step cap as the command writes it for `hz`: the site's value up
- * to the reference rate, divided by the rate ratio above it, in the ten
- * significant digits the backend prints. */
+ * to the reference rate; above it the site's ten-digit text divided by the
+ * rate ratio in decimal and cut to ten significant digits toward zero, as
+ * `command.scaled_cap` does, so the speed it allows is never more than the
+ * 10 Hz one (INV-15). Rounding to the nearest showed one last digit more. */
 export function scaledCap(
   control: ControlView,
   site: number,
   hz: number,
 ): number {
   if (hz <= control.referenceHz) return site;
-  return Number(((site * control.referenceHz) / hz).toPrecision(10));
+  const [mantissa, power = "0"] = site.toPrecision(10).split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  const exact =
+    (BigInt(whole + fraction) *
+      BigInt(control.referenceHz) *
+      BigInt(10) ** BigInt(12)) /
+    BigInt(hz); // BigInt division cuts toward zero
+  const digits = exact.toString();
+  const kept = Math.min(digits.length, 10);
+  const exponent = Number(power) - fraction.length - 12 + digits.length - kept;
+  return Number(`${digits.slice(0, kept)}e${exponent}`);
 }
 
 /** The inference latency in whole beats of `hz` (rounded up). */
