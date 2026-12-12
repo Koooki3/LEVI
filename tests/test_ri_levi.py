@@ -1,34 +1,49 @@
 """scripts/ri_levi.py: the research half of the EI+RI workflow (docs/RESEARCH_WORKFLOW.md).
 
-Each test names the property it holds: the plan is in the ledger before anything is measured, the
-verdict follows from the preregistered thresholds alone, a failed run keeps its plan and records no
-observation, the operator key is made once, private and never printed, and an attestation binds the
-file's bytes at the commit. Both arms are HEAD (a shallow CI checkout has it); the measured value
-comes from the tree's name, so the expected verdict is known."""
+Each test names the property it holds: the plan and the digest of what will be measured are in the
+ledger before anything runs, the verdict is RI's and follows from the preregistered thresholds, a
+repetition is visible and needs a reason, each arm imports only its own export, a failed run stops
+the claim at once and keeps its plan, a stopped claim leaves no process or work directory, the
+operator key is whole, private and never printed, and an attestation binds its commit, tree and
+files. The measured commits come from a scratch repository whose ``value.txt`` is 2 then 1."""
 
 from __future__ import annotations
 
 import hashlib
 import importlib.util
+import itertools
 import json
+import os
+import signal
+import sqlite3
 import stat
 import subprocess
+import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("ri")  # uv sync --group dev --group research
+pytest.importorskip(
+    "ri"
+)  # uv sync --group dev --group research (CI's full job and dev-env.sh do)
 
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location(
-    "ri_levi", ROOT / "scripts" / "ri_levi.py"
-)
+SCRIPT = ROOT / "scripts" / "ri_levi.py"
+spec = importlib.util.spec_from_file_location("ri_levi", SCRIPT)
 ri_levi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ri_levi)
 
-from ri.contracts import RIError
-from ri.discovery import Discovery
+from ri.contracts import RIError, canonical
+from ri.discovery import Discovery, _scientific_verdict
 from ri.ledger import Ledger
+
+READ_VALUE = ["{python}", "-c", "print('value', open('value.txt').read())"]
+CLEAN_CHILD = (
+    "import os, subprocess, sys; sys.exit(subprocess.call([sys.executable, '-c', 'import levi'], "
+    "cwd='/', env={'PATH': os.environ['PATH']}))"
+)
 
 
 @pytest.fixture
@@ -37,47 +52,73 @@ def home(tmp_path, monkeypatch):
     return tmp_path / "ri"
 
 
-def claim(capsys, *, base, candidate, support=1.0, oppose=-1.0, extra=(), command=None):
-    command = command or [
-        "{python}",
-        "-c",
-        f"print('value', {candidate} if '{{tree}}'.endswith('candidate') else {base})",
-    ]
-    argv = ["claim", "--question", "q", "--prediction", "p", "--falsifier", "f", "--alternative", "a",
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    path = tmp_path / "repo"
+    (path / "levi").mkdir(parents=True)
+    (path / "levi" / "__init__.py").write_text("")
+    (path / "scripts").mkdir()
+    (path / "scripts" / "value.py").write_text("")
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c",
+                               "core.hooksPath=/dev/null", "-C", str(path), *args],
+                              check=True, capture_output=True, text=True).stdout.strip()  # fmt: skip
+
+    git("init", "-q")
+    shas = []
+    for value in ("2", "1"):
+        (path / "value.txt").write_text(value)
+        git("add", "-A")
+        git("commit", "-q", "-m", value)
+        shas.append(git("rev-parse", "HEAD"))
+    monkeypatch.setattr(ri_levi, "REPO", path)
+    return SimpleNamespace(path=path, git=git, two=shas[0], one=shas[1])
+
+
+def argv_of(
+    repo, *, base=None, candidate=None, support=1.0, oppose=-1.0, extra=(), command=None
+):
+    return ["claim", "--question", "q", "--prediction", "p", "--falsifier", "f", "--alternative", "a",
             "--metric", "v", "--unit", "u", "--direction", "min", "--support", str(support), "--oppose",
-            str(oppose), "--pairs", "2", "--warmup", "0", "--value-regex", r"value (\d+)", "--base", "HEAD",
-            "--candidate", "HEAD", *extra, "--", *command]  # fmt: skip
-    assert ri_levi.main(argv) == 0
+            str(oppose), "--pairs", "2", "--warmup", "0", "--value-regex", r"value (\d+)", "--base",
+            base or repo.two, "--candidate", candidate or repo.one, *extra, "--",
+            *(command or READ_VALUE)]  # fmt: skip
+
+
+def claim(capsys, repo, **kwargs):
+    assert ri_levi.main(argv_of(repo, **kwargs)) == 0
     return json.loads(capsys.readouterr().out)
 
 
+def records(home, question="q"):
+    ledger = Ledger(home / "ledger.sqlite3")
+    return Discovery(ledger).records(ledger.question(question))
+
+
 @pytest.mark.parametrize(
-    ("base", "candidate", "support", "oppose", "verdict"),
+    ("arms", "support", "oppose", "verdict", "effect"),
     [
-        (2, 1, 1, -1, "SUPPORTS"),
-        (1, 2, 1, -1, "OPPOSES"),
-        (2, 1, 5, -5, "INCONCLUSIVE"),
+        (("two", "one"), 1, -1, "SUPPORTS", 1),
+        (("one", "two"), 1, -1, "OPPOSES", -1),
+        (("two", "one"), 5, -5, "INCONCLUSIVE", 1),
     ],
 )
 def test_the_verdict_follows_from_the_preregistered_thresholds(
-    home, capsys, base, candidate, support, oppose, verdict
+    home, repo, capsys, arms, support, oppose, verdict, effect
 ):
-    out = claim(capsys, base=base, candidate=candidate, support=support, oppose=oppose)
+    base, candidate = (getattr(repo, arm) for arm in arms)
+    out = claim(
+        capsys, repo, base=base, candidate=candidate, support=support, oppose=oppose
+    )
     assert out["verdict"] == verdict
-    assert out["effect"]["min"] == base - candidate  # direction min: lower is better
-    assert out["values"] == {
-        "0": {"base": base, "candidate": candidate},
-        "1": {"base": base, "candidate": candidate},
-    }
-    head = subprocess.run(
-        ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    assert out["commits"] == {"base": head, "candidate": head}
-    records = Discovery(Ledger(home / "ledger.sqlite3")).records(out["question"])
-    ids = [r["id"] for r in records]
+    assert out["effect"]["min"] == effect  # direction min: lower is better
+    values = (
+        {"base": 2, "candidate": 1} if arms[0] == "two" else {"base": 1, "candidate": 2}
+    )
+    assert out["values"] == {"0": values, "1": values}
+    assert out["commits"] == {"base": base, "candidate": candidate}
+    ids = [r["id"] for r in records(home)]
     assert (
         ids.index(out["plan"])
         < ids.index(out["observation"])
@@ -85,91 +126,299 @@ def test_the_verdict_follows_from_the_preregistered_thresholds(
     )
 
 
-def test_the_plan_is_in_the_ledger_before_anything_is_measured(
-    home, capsys, monkeypatch
+@pytest.mark.parametrize("aggregate", sorted(ri_levi.AGGREGATE))
+def test_the_adapter_verdict_is_ris_for_every_disposition_and_effect(aggregate):
+    rules = {"metric": "v", "support_at_least": 1.0, "oppose_at_most": -1.0,
+             "aggregation": ri_levi.AGGREGATE[aggregate]}  # fmt: skip
+    grid = (-2.0, -1.0, 0.0, 1.0, 2.0)
+    for disposition in [
+        *sorted(ri_levi.SCORED),
+        "BUDGET_OVERRUN",
+        "BLOCKED",
+        "EXPIRED",
+    ]:
+        for effects in [
+            {},
+            *(
+                {"min": a, "mean": b, "median": c, "max": d}
+                for a, b, c, d in itertools.product(grid, repeat=4)
+            ),
+        ]:
+            observation = {"disposition": disposition, "signed_effect": effects}
+            assert ri_levi.verdict(
+                observation, aggregate, 1.0, -1.0
+            ) == _scientific_verdict(rules, observation)
+
+
+def test_pairs_on_both_sides_of_zero_are_inconclusive_under_min(
+    home, repo, capsys, tmp_path
+):
+    """Effects +1 and -2 with thresholds 1 and -1: RI says INCONCLUSIVE (not every pair is at or
+    below -1); an adapter that opposed on the minimum alone had its assessment refused."""
+    counter = tmp_path / "n"
+    code = (f"import pathlib; c = pathlib.Path({str(counter)!r}); n = int(c.read_text()) if c.exists() else 0; "
+            "c.write_text(str(n + 1)); v = open('value.txt').read(); print('value', v if v == '2' else (1 if n < 2 else 4))")  # fmt: skip
+    out = claim(capsys, repo, command=["{python}", "-c", code])
+    assert out["values"] == {
+        "0": {"base": 2, "candidate": 1},
+        "1": {"base": 2, "candidate": 4},
+    }
+    assert (out["effect"]["min"], out["effect"]["max"], out["verdict"]) == (
+        -2,
+        1,
+        "INCONCLUSIVE",
+    )
+
+
+def test_the_plan_and_the_digest_of_what_is_measured_come_before_any_run(
+    home, repo, capsys, monkeypatch
 ):
     real, seen = ri_levi.measure, []
 
     def measure(*args, **kwargs):
-        plans = [r for r in Discovery(Ledger(home / "ledger.sqlite3")).records(Ledger(home / "ledger.sqlite3").question("q"))
-                 if r["kind"] == "plan"]  # fmt: skip
-        seen.append(len(plans))
+        seen.append([r["discriminator"] for r in records(home) if r["kind"] == "plan"])
         return real(*args, **kwargs)
 
     monkeypatch.setattr(ri_levi, "measure", measure)
-    claim(capsys, base=2, candidate=1)
-    claim(
-        capsys, base=2, candidate=1
-    )  # the same claim again is a new plan, not a collision
-    assert seen == [1, 2]
+    out = claim(capsys, repo)
+    trees = [repo.git("rev-parse", f"{sha}^{{tree}}") for sha in (repo.two, repo.one)]
+    assert seen == [
+        [f"paired v [levi-spec {out['spec_sha256']}; trees {trees[0]}..{trees[1]}]"]
+    ]
+    with sqlite3.connect(
+        home / "ledger.sqlite3"
+    ) as db:  # the sealed dataset holds the specification
+        (dataset,) = [
+            json.loads(bytes(c))
+            for (c,) in db.execute("SELECT content FROM artifacts")
+            if b"spec_sha256" in bytes(c)
+        ]
+    assert (
+        dataset["spec_sha256"]
+        == hashlib.sha256(canonical(dataset["spec"]).encode()).hexdigest()
+    )
+    assert (
+        dataset["spec"]["commits"] == out["commits"]
+        and list(dataset["spec"]["trees"].values()) == trees
+    )
+    assert dataset["spec"]["command"] == READ_VALUE and dataset["spec"]["pairs"] == 2
 
 
-def test_every_run_is_ewk_evidence_in_alternating_order(home, capsys):
-    out = claim(capsys, base=2, candidate=1)
-    records = json.loads(Path(out["evidence"]).read_text())["records"]
-    assert [r["id"] for r in records] == [
+def test_the_same_hypothesis_on_the_same_trees_needs_a_reason_and_is_listed(
+    home, repo, capsys
+):
+    first = claim(capsys, repo)
+    with pytest.raises(SystemExit, match="already tested on these two trees"):
+        ri_levi.main(argv_of(repo))
+    assert [r["kind"] for r in records(home)].count(
+        "plan"
+    ) == 1  # refused before a plan
+    again = claim(capsys, repo, extra=("--again", "noise check"))
+    assert again["attempt"] == 2
+    assert [(e["plan"], e["verdict"]) for e in again["earlier"]] == [
+        (first["plan"], "SUPPORTS")
+    ]
+    analysis = next(
+        r["analysis"] for r in records(home) if r["id"] == again["assessment"]
+    )
+    assert (
+        "attempt 2" in analysis
+        and first["plan"][:12] in analysis
+        and "again: noise check" in analysis
+    )
+    assert ri_levi.main(["status"]) == 0
+    listed = json.loads(capsys.readouterr().out)["plans"]
+    assert [(p["plan"], p["verdict"]) for p in next(iter(listed.values()))] == [
+        (first["plan"], "SUPPORTS"),
+        (again["plan"], "SUPPORTS"),
+    ]
+    other = claim(
+        capsys, repo, base=repo.one, candidate=repo.two
+    )  # other trees: no reason needed
+    assert other["attempt"] == 3 and other["verdict"] == "OPPOSES"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["{python}", "-I", "-c", "import levi"],  # isolated: no PYTHONPATH, no cwd
+        [
+            "{python}",
+            "-c",
+            "import scripts.ri_levi",
+        ],  # in this checkout, not in the commits
+        ["{python}", "-c", CLEAN_CHILD],  # a child started with a clean environment
+    ],
+)
+def test_an_arm_imports_only_its_own_export(home, repo, capsys, command):
+    with pytest.raises(SystemExit, match="base run 0 did not pass"):
+        claim(capsys, repo, command=command)
+
+
+def test_the_import_probe_names_code_from_outside_the_export(tmp_path):
+    if not any(Path(p).resolve() == ROOT for p in sys.path if p):
+        pytest.skip("this checkout is not on sys.path (no editable install)")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "x.py").write_text("")
+    with pytest.raises(
+        SystemExit, match=r"imports resolve outside the exported commit: \{'scripts'"
+    ):
+        ri_levi._check_imports(Path(sys.executable), {"base": tmp_path})
+
+
+def test_a_failed_run_stops_the_claim_at_once_says_why_and_keeps_its_plan(
+    home, repo, capsys
+):
+    command = [
+        "{python}",
+        "-c",
+        "import sys; print('value', 1); print('broken'); sys.exit(open('value.txt').read() == '1')",
+    ]
+    with pytest.raises(
+        SystemExit, match=r"candidate run 0 did not pass: exit 1, FAIL.*broken"
+    ):
+        claim(capsys, repo, command=command)
+    (evidence,) = (home / "evidence").glob("*.json")
+    assert [r["id"] for r in json.loads(evidence.read_text())["records"]] == [
         "base-0",
         "candidate-0",
-        "candidate-1",
-        "base-1",
     ]
-    assert {r["status"] for r in records} == {"PASS"} and not any(
-        r["mutated_tree"] for r in records
+    kinds = [r["kind"] for r in records(home)]
+    assert "plan" in kinds and "observation" not in kinds and "assessment" not in kinds
+    assert not list((home / "work").iterdir())
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [("--pairs", "65"), ("--pairs", "1"), ("--warmup", "-1"), ("--timeout", "0")],
+)
+def test_bad_options_are_refused_before_a_plan(home, repo, extra):
+    with pytest.raises(SystemExit) as stop:
+        ri_levi.main(argv_of(repo, extra=extra))
+    assert stop.value.code == 2 and not (home / "ledger.sqlite3").exists()
+
+
+def test_a_short_timeout_still_covers_the_frozen_attempt(home, repo, capsys):
+    assert claim(capsys, repo, extra=("--timeout", "5"))["verdict"] == "SUPPORTS"
+
+
+def test_a_method_file_is_bound_and_a_change_during_the_measurement_is_refused(
+    home, repo, capsys, tmp_path
+):
+    method = tmp_path / "method.py"
+    method.write_text("print('value', open('value.txt').read())\n")
+    out = claim(capsys, repo, command=["{python}", str(method)])
+    assert out["verdict"] == "SUPPORTS"
+    method.write_text(
+        "import sys\nopen(sys.argv[0], 'a').write('#\\n')\nprint('value', open('value.txt').read())\n"
     )
-    # each arm's tree is one identity across its runs, and the two arms' states differ only by path
-    assert len({r["state"] for r in records if r["id"].startswith("base")}) == 1
-
-
-def test_a_failed_run_stops_the_claim_and_keeps_its_plan(home, capsys):
-    with pytest.raises(SystemExit, match="candidate run 0 did not pass"):
+    with pytest.raises(
+        SystemExit, match="a method file changed during the measurement"
+    ):
         claim(
             capsys,
-            base=2,
-            candidate=1,
-            command=[
-                "{python}",
-                "-c",
-                "import sys; print('value', 1); sys.exit('{tree}'.endswith('candidate'))",
-            ],
+            repo,
+            command=["{python}", str(method)],
+            extra=("--again", "changed method"),
         )
-    ledger = Ledger(home / "ledger.sqlite3")
-    kinds = [r["kind"] for r in Discovery(ledger).records(ledger.question("q"))]
-    assert "plan" in kinds and "observation" not in kinds and "assessment" not in kinds
+    with pytest.raises(SystemExit, match="--method-file needs absolute paths"):
+        claim(capsys, repo, extra=("--method-file", "method.py", "--again", "relative"))
 
 
-def test_the_key_is_made_once_private_and_never_printed(home, capsys):
+def alive(pid: int) -> bool:
+    """Our own descendant still runs (a zombie waiting for its reaper does not count)."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
+def test_a_stopped_claim_leaves_no_process_and_no_work_directory(home, repo, tmp_path):
+    pidfile = tmp_path / "pid"
+    command = [
+        "{python}",
+        "-c",
+        f"import os, time; open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(120)",
+    ]
+    driver = (f"import importlib.util, sys; from pathlib import Path; s = importlib.util.spec_from_file_location('r', {str(SCRIPT)!r}); "
+              f"m = importlib.util.module_from_spec(s); s.loader.exec_module(m); m.REPO = Path({str(repo.path)!r}); sys.exit(m.main(sys.argv[1:]))")  # fmt: skip
+    err = (
+        tmp_path / "err"
+    )  # a file: the measured command inherits it, a pipe would wait for it
+    with err.open("wb") as stream:
+        proc = subprocess.Popen([sys.executable, "-c", driver, *argv_of(repo, command=command)],
+                                env=dict(os.environ, LEVI_RI_HOME=str(home)), stdout=subprocess.DEVNULL,
+                                stderr=stream)  # fmt: skip
+    deadline = time.monotonic() + 120
+    while not (pidfile.exists() and pidfile.read_text()):
+        assert proc.poll() is None and time.monotonic() < deadline, err.read_text()
+        time.sleep(0.1)
+    pid = int(pidfile.read_text())
+    proc.send_signal(signal.SIGTERM)
+    assert proc.wait(timeout=60) == 1 and "stopped by signal" in err.read_text()
+    deadline = time.monotonic() + 10
+    while alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if alive(pid):
+        os.kill(pid, signal.SIGKILL)
+        pytest.fail("the measured command outlived the claim")
+    assert not list((home / "work").iterdir())
+
+
+def test_the_key_is_whole_private_made_once_and_never_printed(home, repo, capsys):
     assert ri_levi.main(["init"]) == 0
     key = home / ri_levi.KEY_NAME
     first = key.read_bytes()
     assert len(first) == 32 and stat.S_IMODE(key.stat().st_mode) == 0o600
     assert ri_levi.main(["init"]) == 0 and key.read_bytes() == first
-    out = capsys.readouterr().out + json.dumps(claim(capsys, base=2, candidate=1))
+    assert not list(home.glob(f".{ri_levi.KEY_NAME}.*"))  # no temporary key left
+    out = capsys.readouterr().out + json.dumps(claim(capsys, repo))
     assert ri_levi.main(["status"]) == 0
     out += capsys.readouterr().out
     assert first.hex() not in out and first.hex().upper() not in out
+    key.write_bytes(
+        b""
+    )  # an init interrupted between create and write, as RI would find it
+    with pytest.raises(SystemExit, match="is not 32 bytes"):
+        ri_levi.main(["init"])
+    assert (
+        key.read_bytes() == b""
+    )  # kept for a person to look at, never replaced silently
 
 
-def test_an_attestation_binds_the_bytes_of_the_file_at_the_commit(home, capsys):
-    argv = ["attest", "--question", "invariants", "--subject", "INV-x: example", "--artifact", "HEAD:pyproject.toml",
-            "--kind", "EXACT_ARITHMETIC", "--verifier", "tests/test_x.py::test_y", "--engineering", "E1_LOGGED",
-            "--validity", "M2_EXACT_CERTIFIED", "--assumption", "inputs of at most four digits"]  # fmt: skip
+def test_an_attestation_binds_commit_tree_artifact_covered_files_and_log(
+    home, repo, capsys, tmp_path
+):
+    log = tmp_path / "run.log"
+    log.write_text("2 passed\n")
+    argv = ["attest", "--question", "invariants", "--subject", "INV-x: example", "--artifact",
+            f"{repo.one[:8]}:value.txt", "--kind", "EXACT_ARITHMETIC", "--verifier", "tests/test_x.py::test_y",
+            "--engineering", "E1_LOGGED", "--validity", "M2_EXACT_CERTIFIED", "--assumption",
+            "inputs of at most four digits", "--covers", "levi/__init__.py", "--log", str(log)]  # fmt: skip
     assert ri_levi.main(argv) == 0
     out = json.loads(capsys.readouterr().out)
-    blob = subprocess.run(
-        ["git", "-C", str(ROOT), "show", "HEAD:pyproject.toml"],
-        capture_output=True,
-        check=True,
-    ).stdout
-    assert out["artifact_sha256"] == hashlib.sha256(blob).hexdigest()
-    ledger = Ledger(home / "ledger.sqlite3")
+    tree = repo.git("rev-parse", f"{repo.one}^{{tree}}")
+    empty, logged = (hashlib.sha256(data).hexdigest() for data in (b"", b"2 passed\n"))
+    assert out["artifact"] == f"{repo.one}:value.txt"
+    assert out["artifact_sha256"] == hashlib.sha256(b"1").hexdigest()
+    assert (
+        out["note"]
+        == f"commit {repo.one} tree {tree}; covers levi/__init__.py {empty}; log run.log {logged}"
+    )
     (record,) = [
-        r
-        for r in Discovery(ledger).records(ledger.question("invariants"))
-        if r["id"] == out["attestation"]
+        r for r in records(home, "invariants") if r["id"] == out["attestation"]
     ]
-    assert "N0_UNREVIEWED" in json.dumps(record)  # novelty is not claimed by default
+    assert record["note"] == out["note"] and "N0_UNREVIEWED" in json.dumps(record)
+    assert argv[8] == "EXACT_ARITHMETIC" and argv[14] == "M2_EXACT_CERTIFIED"
+    fixed = [*argv, "--supersedes", out["attestation"]]
+    fixed[8], fixed[14] = "EMPIRICAL_PROTOCOL", "M0_HEURISTIC"
+    assert ri_levi.main(fixed) == 0
+    assert json.loads(capsys.readouterr().out)["note"].endswith(
+        f"supersedes {out['attestation']}"
+    )
+    with pytest.raises(SystemExit, match="is not an attestation of this question"):
+        ri_levi.main([*argv, "--supersedes", "0" * 64])
     # RI's anti-conflation rule (I7) holds through the adapter: a test run alone is not exact proof
     bad = [*argv[:8], "EMPIRICAL_PROTOCOL", *argv[9:]]
-    assert argv[8] == "EXACT_ARITHMETIC"
     with pytest.raises(RIError):
         ri_levi.main(bad)

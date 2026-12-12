@@ -7,71 +7,80 @@ showed, against a threshold written down before the measurement.
     .venv/bin/python scripts/ri_levi.py init
     .venv/bin/python scripts/ri_levi.py claim --question Q --prediction P --falsifier F \
         --alternative A --metric wall_s --unit s --direction min --support 0.05 --oppose -0.05 \
-        --base <sha> --candidate <sha> --pairs 6 [--value-regex RX] -- <command with {tree} {python}>
+        --base <sha> --candidate <sha> --pairs 6 [--value-regex RX] [--again REASON] \
+        -- <command with {tree} {python}>
     .venv/bin/python scripts/ri_levi.py attest --question Q --subject S --artifact <sha>:<path> \
-        --kind EXACT_ARITHMETIC --verifier <test id> --engineering E1_LOGGED --validity M2_EXACT_CERTIFIED
+        --kind EXACT_ARITHMETIC --verifier <test id> --engineering E1_LOGGED \
+        --validity M2_EXACT_CERTIFIED [--covers <path>] [--log <file>] [--supersedes <id>]
     .venv/bin/python scripts/ri_levi.py status
 
-``claim`` writes the plan (metric, direction, support and oppose thresholds) into the ledger first,
-then exports both commits with ``git archive`` and runs the command in each, alternating which goes
-first, every run through EI's ``ewk.py run`` (exit code, duration, output tail and inputs in one
-evidence file). RI then freezes that evidence's numbers and sha256 as a campaign, scores it with a
-look-up evaluator in its own sandboxed runner, and the verdict follows from the plan: SUPPORTS when the
-aggregated paired effect reaches ``--support``, OPPOSES at or below ``--oppose``, else INCONCLUSIVE.
-The value of a run is EI's ``duration_s`` (it includes EI's git state check, the same for both arms)
-or the first group of ``--value-regex`` in its output tail.
+``claim`` writes the plan into the ledger first: metric, direction, thresholds, and the sha256 of a
+specification naming both commits and trees, the command, the counts, the method files, EI's
+``ewk.py`` and the dependency set. A hypothesis already tested on the same two trees needs
+``--again`` with a reason, and every claim lists the earlier attempts of its hypothesis. Then both
+commits are exported with ``git archive`` and the command runs in each, alternating which goes first,
+every run through EI's ``ewk.py run``, under an interpreter that has this checkout's dependencies but
+not the LEVI project, so ``levi``, ``scripts`` and ``tests`` can only come from the export (checked
+before the first run). RI freezes the numbers, the specification and the evidence's sha256 as a
+campaign, scores them with a look-up evaluator in a resource-limited child interpreter, and the
+verdict follows from the plan: SUPPORTS when the aggregated paired effect reaches ``--support``,
+OPPOSES at or below ``--oppose``, else INCONCLUSIVE.
 
 The ledger and the operator key live in ``LEVI_RI_HOME`` (default: ``lab/ri`` of the main checkout,
-git-ignored). The key file ``ri-operator.key`` is never printed; ``scripts/agent_guard.py`` refuses
-commands that name it. It authenticates receipts; it is not a boundary against an agent that runs
-this script. Frozen and held-out data are not registered here.
+git-ignored). The key file is never printed; ``scripts/agent_guard.py`` refuses commands that name it.
+It authenticates receipts; it is not a boundary against an agent that runs this script, nor between
+people sharing one OS account. Frozen and held-out data are not registered here.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import importlib.metadata
 import io
 import json
 import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
+REPO = ROOT  # whose commits are measured and attested (the tests point it at a scratch repository)
 EWK = ROOT / ".claude" / "skills" / "engineering-workflow" / "scripts" / "ewk.py"
-KEY_NAME = "ri-operator.key"
+KEY_NAME, KEY_BYTES = "ri-operator.key", 32
 AGGREGATE = {
     "min": "min_paired_signed_effect",
     "mean": "mean_paired_signed_effect",
     "median": "median_paired_signed_effect",
 }
+# RI 0d510359 discovery._scientific_verdict: any other disposition makes the verdict INVALID
+SCORED = {"PROMOTED", "RECORDED", "EVALUATED_ONLY", "REPRODUCED"}
 # The evaluator RI runs in its child interpreter: it only looks the measured value up.
 LOOKUP = b"def score(config, dataset, seed):\n    return dataset['values'][str(seed)][config['arm']]\n"
+# Where each importable top-level name of an export resolves, printed as JSON by the arm's interpreter.
+PROBE = """import importlib.util, json, sys
+out = {}
+for name in sys.argv[1:]:
+    spec = importlib.util.find_spec(name)
+    out[name] = [] if spec is None else [spec.origin or "", *(spec.submodule_search_locations or [])]
+print(json.dumps(out))
+"""
+SPEC_RX = re.compile(r"\[levi-spec ([0-9a-f]{64}); trees ([0-9a-f]+)\.\.([0-9a-f]+)\]")
 
 
 def home() -> Path:
     if os.environ.get("LEVI_RI_HOME"):
         return Path(os.environ["LEVI_RI_HOME"]).resolve()
-    common = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(ROOT),
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    common = _git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")
     return Path(common).parent / "lab" / "ri"
 
 
@@ -91,16 +100,38 @@ def _ri() -> SimpleNamespace:
     )
 
 
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _make_key(key: Path) -> None:
+    """Whole or not at all: a private temporary file, synced, then linked into place (if a key
+    appeared meanwhile, the link fails and that key is kept)."""
+    tmp = key.with_name(f".{KEY_NAME}.{os.getpid()}.tmp")
+    try:
+        with os.fdopen(
+            os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
+        ) as stream:
+            stream.write(secrets.token_bytes(KEY_BYTES))
+            stream.flush()
+            os.fsync(stream.fileno())
+        with contextlib.suppress(FileExistsError):
+            os.link(tmp, key)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def init(where: Path) -> tuple[Path, Path]:
     """The ledger and the key, made once (an existing key is kept, never rewritten)."""
     r = _ri()
     where.mkdir(parents=True, exist_ok=True)
     key = where / KEY_NAME
     if not key.exists():
-        with os.fdopen(
-            os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
-        ) as stream:
-            stream.write(secrets.token_bytes(32))
+        _make_key(key)
+    if key.stat().st_size != KEY_BYTES:
+        raise SystemExit(
+            f"{key} is not {KEY_BYTES} bytes (an interrupted init?): move it aside and run init"
+        )
     ledger = where / "ledger.sqlite3"
     r.ledger.Ledger(ledger).init("algorithm")
     return ledger, key
@@ -115,14 +146,21 @@ def _git(cwd: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def _export(sha: str, target: Path) -> str:
+def _show(commit: str, path: str) -> bytes:
+    return subprocess.run(
+        ["git", "-C", str(REPO), "show", f"{commit}:{path}"],
+        check=True,
+        capture_output=True,
+    ).stdout
+
+
+def _export(full: str, tree: str, target: Path) -> None:
     """The commit's files in ``target``, a repository of their own with one commit, so that EI's
     state check describes the measured tree and not the checkout around ``LEVI_RI_HOME``. Its tree
-    hash must equal the commit's: the measured files are exactly that commit. Returns the full sha."""
-    full = _git(ROOT, "rev-parse", "--verify", f"{sha}^{{commit}}")
+    hash must equal the commit's: the measured files are exactly that commit."""
     target.mkdir(parents=True)
     archive = subprocess.run(
-        ["git", "-C", str(ROOT), "archive", "--format=tar", full],
+        ["git", "-C", str(REPO), "archive", "--format=tar", full],
         check=True,
         capture_output=True,
     ).stdout
@@ -130,25 +168,124 @@ def _export(sha: str, target: Path) -> str:
         tar.extractall(target, filter="data")
     _git(target, "init", "-q")
     _git(target, "add", "-A", "-f", ".")
-    _git(
-        target,
-        "-c",
-        "user.name=ri",
-        "-c",
-        "user.email=ri@localhost",
-        "commit",
-        "-q",
-        "--no-verify",
-        "-m",
-        full,
-    )
-    if _git(target, "rev-parse", "HEAD^{tree}") != _git(
-        ROOT, "rev-parse", f"{full}^{{tree}}"
-    ):
+    _git(target, "-c", "user.name=ri", "-c", "user.email=ri@localhost", "commit", "-q",
+         "--no-verify", "-m", full)  # fmt: skip
+    if _git(target, "rev-parse", "HEAD^{tree}") != tree:
         raise SystemExit(
             f"the exported tree of {full[:8]} differs from the commit's tree"
         )
-    return full
+
+
+def _environment(where: Path) -> Path:
+    """An interpreter with this checkout's installed dependencies but not the LEVI project. Its one
+    .pth line adds the dependency directories as plain paths; .pth files found there, the editable
+    install's among them, are not processed, so ``levi``, ``scripts`` and ``tests`` come only from
+    ``PYTHONPATH`` (the export), and an isolated (-I) or clean-environment child fails to import
+    them instead of importing the checkout's."""
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(where)],
+        check=True,
+        capture_output=True,
+    )
+    python = where / "bin" / "python"
+    site = subprocess.run(
+        [
+            str(python),
+            "-I",
+            "-c",
+            "import sysconfig; print(sysconfig.get_path('purelib'))",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    dirs = dict.fromkeys(sysconfig.get_path(n) for n in ("purelib", "platlib"))
+    Path(site, "levi-ri-dependencies.pth").write_text("".join(f"{d}\n" for d in dirs))
+    return python
+
+
+def _arm_env(tree: Path, python: Path) -> dict[str, str]:
+    env = dict(os.environ, PYTHONPATH=str(tree), VIRTUAL_ENV=str(python.parent.parent))
+    env["PATH"] = f"{python.parent}{os.pathsep}{env.get('PATH', '')}"
+    return env
+
+
+def _check_imports(python: Path, trees: dict[str, Path]) -> None:
+    """Every top-level package or namespace of either export must resolve inside the arm's own
+    export (or nowhere): a name that resolves elsewhere would measure other code under this commit's
+    name."""
+    names = sorted(
+        {
+            p.name
+            for tree in trees.values()
+            for p in tree.iterdir()
+            if p.is_dir()
+            and p.name.isidentifier()
+            and ((p / "__init__.py").exists() or any(p.glob("*.py")))
+        }
+    )
+    for arm, tree in trees.items():
+        out = subprocess.run(
+            [str(python), "-c", PROBE, *names],
+            cwd=tree,
+            env=_arm_env(tree, python),
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        if out.returncode:
+            raise SystemExit(f"{arm}: the import probe failed: {out.stderr[-500:]}")
+        root = os.path.realpath(tree) + os.sep
+        leaks = {
+            name: outside
+            for name, places in json.loads(out.stdout).items()
+            if (
+                outside := [
+                    p for p in places if p and not os.path.realpath(p).startswith(root)
+                ]
+            )
+        }
+        if leaks:
+            raise SystemExit(
+                f"{arm}: imports resolve outside the exported commit: {leaks}"
+            )
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    """ewk runs the command in a session of its own and leaves it running when ewk itself is
+    stopped: stop the sessions of ewk's children (read from /proc of our own child), then ewk's."""
+    try:
+        children = (
+            Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()
+        )
+    except OSError:
+        children = []
+    for pid in [*map(int, children), proc.pid]:
+        with contextlib.suppress(OSError):
+            os.killpg(pid, signal.SIGKILL)
+    proc.wait()
+
+
+def _run(argv: list[str], env: dict[str, str]) -> None:
+    proc = subprocess.Popen(
+        argv, env=env, stdout=subprocess.DEVNULL, start_new_session=True
+    )
+    try:
+        proc.wait()
+    except BaseException:
+        _stop(proc)
+        raise
+
+
+def _why(rec: dict | None) -> str:
+    if rec is None:
+        return "ewk wrote no record"
+    tail = " | ".join(rec.get("output_tail", "").strip().splitlines()[-3:])
+    note = f", {rec['note']}" if rec.get("note") else ""
+    return f"exit {rec['exit_code']}, {rec['status']}{note}" + (
+        f": {tail}" if tail else ""
+    )
 
 
 def measure(
@@ -157,69 +294,108 @@ def measure(
     pairs: int,
     evidence: Path,
     *,
+    python: Path,
     regex: str | None,
     timeout: int,
     warmup: int,
 ) -> dict[str, dict[str, float]]:
-    """Run ``argv`` in each tree through ``ewk.py run``, alternating which arm goes first; returns
-    {pair: {arm: value}} read back from the evidence file."""
+    """Run ``argv`` in each tree through ``ewk.py run``, alternating which arm goes first, and stop
+    at the first run that does not pass; returns {pair: {arm: value}} read back from the evidence."""
     pattern = re.compile(regex) if regex else None
-    order = []
-    for n in range(warmup):
-        order += [(f"warmup{n}", arm) for arm in trees]
+    order = [(f"warmup{n}", arm) for n in range(warmup) for arm in trees]
     for n in range(pairs):
-        arms = list(trees) if n % 2 == 0 else list(trees)[::-1]
-        order += [(str(n), arm) for arm in arms]
-    for pair, arm in order:
-        tree = trees[arm]
-        cmd = [
-            part.replace("{tree}", str(tree)).replace("{python}", sys.executable)
-            for part in argv
+        order += [
+            (str(n), arm) for arm in (list(trees) if n % 2 == 0 else list(trees)[::-1])
         ]
-        env = dict(os.environ, PYTHONPATH=str(tree))
-        subprocess.run(
-            [
-                sys.executable,
-                str(EWK),
-                "run",
-                "--evidence",
-                str(evidence),
-                "--id",
-                f"{arm}-{pair}",
-                "--repo",
-                str(tree),
-                "--timeout",
-                str(timeout),
-                "--",
-                *cmd,
-            ],
-            env=env,
-            stdout=subprocess.DEVNULL,
-            check=False,
-        )
-    runs = {
-        rec["id"]: rec
-        for rec in json.loads(evidence.read_text(encoding="utf-8"))["records"]
-    }
     values: dict[str, dict[str, float]] = {}
-    for n in range(pairs):
-        for arm in trees:
-            rec = runs.get(f"{arm}-{n}")
-            if rec is None or rec["status"] != "PASS":
+    for pair, arm in order:
+        tree, run_id = trees[arm], f"{arm}-{pair}"
+        cmd = [
+            p.replace("{tree}", str(tree)).replace("{python}", str(python))
+            for p in argv
+        ]
+        _run([sys.executable, str(EWK), "run", "--evidence", str(evidence), "--id", run_id,
+              "--repo", str(tree), "--timeout", str(timeout), "--", *cmd],
+             _arm_env(tree, python))  # fmt: skip
+        records = json.loads(evidence.read_text(encoding="utf-8"))["records"]
+        rec = next((r for r in reversed(records) if r["id"] == run_id), None)
+        if rec is None or rec["status"] != "PASS":
+            raise SystemExit(f"{arm} run {pair} did not pass: {_why(rec)}")
+        if pair.startswith("warmup"):
+            continue
+        if pattern is None:
+            value = float(rec["duration_s"])
+        else:
+            found = pattern.search(rec["output_tail"])
+            if found is None:
                 raise SystemExit(
-                    f"{arm} run {n} did not pass: {rec and rec['note'] or 'no record'}"
+                    f"{arm} run {pair}: --value-regex found nothing in the output tail"
                 )
-            if pattern is None:
-                value = float(rec["duration_s"])
-            else:
-                found = pattern.search(rec["output_tail"])
-                if found is None:
-                    raise SystemExit(
-                        f"{arm} run {n}: --value-regex found nothing in the output tail"
-                    )
-                value = float(found.group(1))
-            values.setdefault(str(n), {})[arm] = value
+            value = float(found.group(1))
+        values.setdefault(pair, {})[arm] = value
     return values
+
+
+def _method_files(command: list[str], extra: list[str]) -> dict[str, str]:
+    """sha256 of the method's files outside the measured commits: absolute paths in the command and
+    every ``--method-file``. A relative path runs inside the export, where the tree hash binds it."""
+    files = {}
+    for part in [*command, *extra]:
+        path = Path(part)
+        if "{" not in part and path.is_absolute() and path.is_file():
+            files[part] = _sha256(path.read_bytes())
+    missing = [f for f in extra if f not in files]
+    if missing:
+        raise SystemExit(
+            f"--method-file needs absolute paths of existing files: {missing}"
+        )
+    return files
+
+
+def _dependencies() -> str:
+    names = sorted(
+        {
+            f"{d.metadata['Name']}=={d.version}"
+            for d in importlib.metadata.distributions()
+        }
+    )
+    return _sha256("\n".join(names).encode())
+
+
+def plans(discovery, question: str) -> list[dict]:
+    """Every plan of a question with its state, its verdict and, for claims, the two trees."""
+    verdicts = {
+        r["plan"]: r["verdict"]
+        for r in discovery.records(question)
+        if r["kind"] == "assessment"
+    }
+    out = []
+    for p in discovery.plan_states(question):
+        spec = SPEC_RX.search(p["discriminator"])
+        out.append({"plan": p["id"], "hypothesis": p["hypothesis"], "task": p["task"],
+                    "state": p["state"], "verdict": verdicts.get(p["id"]),
+                    "trees": [spec[2], spec[3]] if spec else None})  # fmt: skip
+    return out
+
+
+def verdict(observation: dict, aggregate: str, support: float, oppose: float) -> str:
+    """RI's verdict, computed independently (``assess`` refuses any other): with ``min`` every pair
+    must reach ``support`` to support and every pair must sit at or below ``oppose`` to oppose."""
+    effects = observation["signed_effect"]
+    if observation["disposition"] not in SCORED or not effects:
+        return "INVALID"
+    low, high = (
+        (effects["min"], effects["max"])
+        if aggregate == "min"
+        else (effects[aggregate],) * 2
+    )
+    return (
+        "SUPPORTS"
+        if low >= support
+        else "OPPOSES"
+        if high <= oppose
+        else "INCONCLUSIVE"
+    )
 
 
 def claim(a: argparse.Namespace) -> dict:
@@ -232,20 +408,56 @@ def claim(a: argparse.Namespace) -> dict:
     question = ledger.question(a.question)
     hypothesis = ledger.hypothesis(question, a.prediction, a.falsifier, a.alternative)
     aggregation = AGGREGATE[a.aggregate]
-    # Every claim is its own preregistration and its own data: the same claim made again is a new
-    # plan and a new split (RI keys both by content, and refuses overlapping splits of one family).
+    canonical = r.contracts.canonical
+    shas = {arm: _git(REPO, "rev-parse", "--verify", f"{ref}^{{commit}}")
+            for arm, ref in (("base", a.base), ("candidate", a.candidate))}  # fmt: skip
+    trees = {
+        arm: _git(REPO, "rev-parse", f"{full}^{{tree}}") for arm, full in shas.items()
+    }
+    method = _method_files(a.command, a.method_file)
+    spec = {
+        "commits": shas,
+        "trees": trees,
+        "command": a.command,
+        "pairs": a.pairs,
+        "warmup": a.warmup,
+        "timeout": a.timeout,
+        "aggregate": a.aggregate,
+        "value_regex": a.value_regex,
+        "metric": [a.metric, a.unit, a.direction, a.support, a.oppose],
+        "method_files": method,
+        "ewk_sha256": _sha256(EWK.read_bytes()),
+        "python": [sys.version, _dependencies()],
+    }
+    spec_sha = _sha256(canonical(spec).encode())
+    pair = [trees["base"], trees["candidate"]]
+    earlier = [p for p in plans(discovery, question) if p["hypothesis"] == hypothesis]
+    same = [p["plan"] for p in earlier if p["trees"] == pair]
+    if same and not a.again:
+        raise SystemExit(
+            f"this hypothesis was already tested on these two trees (plans {same}); "
+            "a new attempt needs --again '<reason>' and is listed with the earlier ones"
+        )
     stamp = time.strftime("%Y%m%dT%H%M%S") + f"-{secrets.token_hex(3)}"
-    # The plan and its thresholds are in the ledger before anything is measured.
+    stale = sorted(p.name for p in (where / "work").glob("*"))
+    if stale:
+        print(
+            f"ri_levi: work directories of unfinished claims: {stale}", file=sys.stderr
+        )
+    task = (
+        f"{a.task or a.metric}: {shas['base'][:12]}..{shas['candidate'][:12]} @ {stamp}"
+    )
+    # The plan, its thresholds and the specification's digest are in the ledger before anything runs.
     plan = discovery.plan(
         question,
         r.discovery.ResearchPlan(
             hypothesis,
-            f"{a.task or a.metric} @ {stamp}",
-            a.discriminator or f"paired {a.metric}",
+            task + (f"; again: {a.again}" if a.again else ""),
+            f"{a.discriminator or 'paired ' + a.metric} [levi-spec {spec_sha}; trees {pair[0]}..{pair[1]}]",
             "validation",
             0.5,
             0.5,
-            max(1, a.pairs * a.timeout * 2000),
+            max(30_000, (2 * a.pairs + 2 * a.warmup) * a.timeout * 1000),
         ),
         validation=r.discovery.ValidationContract(
             a.metric,
@@ -260,44 +472,33 @@ def claim(a: argparse.Namespace) -> dict:
     evidence = where / "evidence" / f"{stamp}-{plan[:12]}.json"
     evidence.parent.mkdir(parents=True, exist_ok=True)
     try:
-        trees = {"base": work / "base", "candidate": work / "candidate"}
-        shas = {
-            arm: _export(sha, trees[arm])
-            for arm, sha in (("base", a.base), ("candidate", a.candidate))
-        }
-        values = measure(
-            a.command,
-            trees,
-            a.pairs,
-            evidence,
-            regex=a.value_regex,
-            timeout=a.timeout,
-            warmup=a.warmup,
-        )
+        exports = {"base": work / "base", "candidate": work / "candidate"}
+        for arm, target in exports.items():
+            _export(shas[arm], trees[arm], target)
+        python = _environment(work / "env")
+        _check_imports(python, exports)
+        values = measure(a.command, exports, a.pairs, evidence, python=python,
+                         regex=a.value_regex, timeout=a.timeout, warmup=a.warmup)  # fmt: skip
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    canonical, digest = r.contracts.canonical, r.contracts.digest
+    if _method_files(a.command, a.method_file) != method:
+        raise SystemExit("a method file changed during the measurement")
     dataset = canonical(
         {
             "values": values,
-            "commits": shas,
-            "command": a.command,
-            "metric": a.metric,
-            "value_regex": a.value_regex,
-            # A measuring script outside the trees is part of the method: bind its bytes too.
-            "command_files": {
-                part: hashlib.sha256(Path(part).read_bytes()).hexdigest()
-                for part in a.command
-                if "{tree}" not in part and Path(part).is_file()
-            },
-            "evidence_sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
+            "spec": spec,
+            "spec_sha256": spec_sha,
+            "evidence_sha256": _sha256(evidence.read_bytes()),
             "evidence_file": evidence.name,
         }
     ).encode()
     seeds = tuple(range(a.pairs))
+    # One family per hypothesis and pair of trees: RI refuses an overlapping split in a family, so a
+    # repetition without --again is refused by RI as well as above.
+    family = f"levi-claim-{hypothesis[:16]}-{pair[0][:12]}-{pair[1][:12]}"
     split = campaigns.register_split(
         key,
-        family=f"levi-claim-{stamp}",
+        family=family + (f"-again-{stamp}" if a.again else ""),
         split_name=f"{stamp}-{plan[:12]}",
         dataset=dataset,
         seeds=seeds,
@@ -305,8 +506,7 @@ def claim(a: argparse.Namespace) -> dict:
         exposure_mode="OPEN_REPLAY",
     )
     initial, candidate = (
-        canonical({"arm": "base"}).encode(),
-        canonical({"arm": "candidate"}).encode(),
+        canonical({"arm": arm}).encode() for arm in ("base", "candidate")
     )
     campaign = campaigns.create(
         hypothesis,
@@ -324,38 +524,43 @@ def claim(a: argparse.Namespace) -> dict:
         reason=f"LEVI claim {shas['base'][:8]}..{shas['candidate'][:8]}",
     )
     trial = campaigns.propose(
-        campaign, candidate, a.prediction, expected=digest(initial), expected_revision=0
+        campaign,
+        candidate,
+        a.prediction,
+        expected=r.contracts.digest(initial),
+        expected_revision=0,
     )
     discovery.bind_trial(question, plan, trial)
-    run = r.runner.execute(campaigns, trial, "levi-ri-claim", key, digest(LOOKUP))[
-        "run"
-    ]
+    run = r.runner.execute(
+        campaigns, trial, "levi-ri-claim", key, r.contracts.digest(LOOKUP)
+    )["run"]
     observation = discovery.observe_run(
         question, trial, run, key, f"{a.metric}: {a.pairs} paired runs via ewk"
     )
-    effects = next(x for x in discovery.records(question) if x["id"] == observation)[
-        "signed_effect"
-    ]
-    effect = effects[a.aggregate]
-    verdict = (
-        "SUPPORTS"
-        if effect >= a.support
-        else "OPPOSES"
-        if effect <= a.oppose
-        else "INCONCLUSIVE"
+    observed = next(x for x in discovery.records(question) if x["id"] == observation)
+    decided = verdict(observed, a.aggregate, a.support, a.oppose)
+    effects = observed["signed_effect"] or {}
+    history = ", ".join(
+        f"{p['plan'][:12]} {p['verdict'] or p['state']}" for p in earlier[-10:]
     )
     assessment = discovery.assess(
         question,
         plan,
-        verdict,
-        f"{a.aggregate} paired signed effect = {effect}",
+        decided,
+        f"{a.aggregate} paired signed effect = {effects.get(a.aggregate)}; attempt "
+        f"{len(earlier) + 1} of this hypothesis"
+        + (f" (earlier: {history})" if history else "")
+        + (f"; again: {a.again}" if a.again else ""),
         [observation],
     )
     return {
-        "verdict": verdict,
+        "verdict": decided,
         "effect": effects,
+        "attempt": len(earlier) + 1,
+        "earlier": earlier,
         "question": question,
         "plan": plan,
+        "spec_sha256": spec_sha,
         "trial": trial,
         "run": run,
         "observation": observation,
@@ -367,19 +572,32 @@ def claim(a: argparse.Namespace) -> dict:
 
 
 def attest(a: argparse.Namespace) -> dict:
+    """Bind the record to the commit and its tree, the artifact's bytes there, every ``--covers``
+    file's bytes there and every ``--log`` file's bytes; ``--supersedes`` names the record it
+    corrects (the ledger only appends)."""
     r = _ri()
     ledger_path, _ = init(home())
     ledger = r.ledger.Ledger(ledger_path)
-    sha, _, path = a.artifact.partition(":")
-    blob = subprocess.run(
-        ["git", "-C", str(ROOT), "show", f"{sha}:{path}"],
-        check=True,
-        capture_output=True,
-    ).stdout
+    discovery = r.discovery.Discovery(ledger)
+    ref, _, path = a.artifact.partition(":")
+    full = _git(REPO, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    parts = [f"commit {full} tree {_git(REPO, 'rev-parse', f'{full}^{{tree}}')}"]
+    parts += [f"covers {p} {_sha256(_show(full, p))}" for p in a.covers]
+    parts += [f"log {Path(f).name} {_sha256(Path(f).read_bytes())}" for f in a.log]
     question = ledger.question(a.question)
+    if a.supersedes:
+        kinds = {x["id"]: x["kind"] for x in discovery.records(question)}
+        if kinds.get(a.supersedes) != "verification_attestation":
+            raise SystemExit(f"{a.supersedes} is not an attestation of this question")
+        parts.append(f"supersedes {a.supersedes}")
+    note = "; ".join([*parts, a.note] if a.note else parts)
+    if len(note) > 1024:
+        raise SystemExit(
+            f"the note would be {len(note)} characters; RI keeps at most 1024"
+        )
     record = r.contracts.VerificationAttestation(
         a.subject,
-        hashlib.sha256(blob).hexdigest(),
+        _sha256(_show(full, path)),
         a.kind,
         tuple(a.verifier),
         tuple(a.assumption),
@@ -387,16 +605,33 @@ def attest(a: argparse.Namespace) -> dict:
         r.contracts.EngineeringTier(a.engineering),
         r.contracts.ValidityTier(a.validity),
         r.contracts.NoveltyTier(a.novelty),
-        a.note,
+        note,
     )
     return {
-        "attestation": r.discovery.Discovery(ledger).record_attestation(
-            question, record
-        ),
+        "attestation": discovery.record_attestation(question, record),
         "question": question,
-        "artifact": a.artifact,
+        "artifact": f"{full}:{path}",
         "artifact_sha256": record.artifact_sha256,
+        "note": note,
     }
+
+
+def status() -> dict:
+    r = _ri()
+    where = home()
+    ledger_path, _ = init(where)
+    ledger = r.ledger.Ledger(ledger_path)
+    discovery = r.discovery.Discovery(ledger)
+    out = (
+        ledger.status()
+    )  # its "trials" are RI campaign trials; a claim's state is in "plans"
+    out["plans"] = {q["id"]: plans(discovery, q["id"]) for q in out["questions"]}
+    out["unfinished_work"] = sorted(p.name for p in (where / "work").glob("*"))
+    return out
+
+
+def _stopped(signum: int, _frame: object) -> None:
+    raise SystemExit(f"stopped by signal {signum}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -408,21 +643,15 @@ def main(argv: list[str] | None = None) -> int:
         "init",
         help="make the ledger and the operator key in LEVI_RI_HOME (kept if present)",
     )
-    sub.add_parser("status", help="questions, hypotheses and trials in the ledger")
+    sub.add_parser(
+        "status", help="questions, hypotheses, every plan with its state and verdict"
+    )
     c = sub.add_parser(
         "claim",
         help="preregister a threshold, measure two commits through EI, let RI decide",
     )
-    for name in (
-        "question",
-        "prediction",
-        "falsifier",
-        "alternative",
-        "metric",
-        "unit",
-        "base",
-        "candidate",
-    ):
+    for name in ("question", "prediction", "falsifier", "alternative", "metric", "unit", "base",
+                 "candidate"):  # fmt: skip
         c.add_argument(f"--{name}", required=True)
     c.add_argument("--direction", choices=("min", "max"), required=True)
     c.add_argument(
@@ -438,12 +667,17 @@ def main(argv: list[str] | None = None) -> int:
         help="effect at or below it opposes (< 0)",
     )
     c.add_argument("--aggregate", choices=tuple(AGGREGATE), default="min")
-    c.add_argument("--pairs", type=int, default=6)
+    c.add_argument("--pairs", type=int, default=6, help="2 to 64")
     c.add_argument("--warmup", type=int, default=1)
     c.add_argument("--timeout", type=int, default=300, help="seconds per run")
     c.add_argument(
         "--value-regex",
         help="take the value from the output tail (first group) instead of time",
+    )
+    c.add_argument("--method-file", action="append", default=[],
+                   help="absolute path of a file the method reads besides the command (repeatable)")  # fmt: skip
+    c.add_argument(
+        "--again", help="why the same hypothesis is tested on the same two trees again"
     )
     c.add_argument("--task")
     c.add_argument("--discriminator")
@@ -455,6 +689,19 @@ def main(argv: list[str] | None = None) -> int:
         t.add_argument(f"--{name}", required=True)
     t.add_argument("--verifier", action="append", required=True)
     t.add_argument("--assumption", action="append", default=[])
+    t.add_argument(
+        "--covers",
+        action="append",
+        default=[],
+        help="implementation file the check covers",
+    )
+    t.add_argument(
+        "--log",
+        action="append",
+        default=[],
+        help="run log of the verifier (its sha256 is kept)",
+    )
+    t.add_argument("--supersedes", help="id of the attestation this one corrects")
     t.add_argument("--novelty", default="N0_UNREVIEWED")
     t.add_argument("--semantic-bridge-complete", action="store_true")
     t.add_argument("--note", default="")
@@ -463,16 +710,24 @@ def main(argv: list[str] | None = None) -> int:
         ledger, key = init(home())
         out = {"ledger": str(ledger), "key": str(key)}
     elif a.op == "status":
-        r = _ri()
-        ledger, _ = init(home())
-        out = r.ledger.Ledger(ledger).status()
+        out = status()
     elif a.op == "claim":
         a.command = a.command[1:] if a.command[:1] == ["--"] else a.command
-        if not a.command or a.pairs < 2 or not (a.support > 0 > a.oppose):
-            ap.error(
-                "claim needs a command after --, --pairs >= 2, --support > 0 > --oppose"
-            )
-        out = claim(a)
+        if (
+            not a.command
+            or not 2 <= a.pairs <= 64
+            or a.warmup < 0
+            or a.timeout < 1
+            or (2 * a.pairs + 2 * a.warmup) * a.timeout > 86_400
+            or not a.support > 0 > a.oppose
+        ):
+            ap.error("claim needs a command after --, 2 <= --pairs <= 64, --warmup >= 0, "
+                     "(2 pairs + 2 warmup) x --timeout <= 86400 s, --support > 0 > --oppose")  # fmt: skip
+        previous = signal.signal(signal.SIGTERM, _stopped)
+        try:
+            out = claim(a)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
     else:
         out = attest(a)
     print(json.dumps(out, indent=2, ensure_ascii=False, default=str))
