@@ -44,7 +44,7 @@ async function withModalSupport(run: () => Promise<void>) {
     if (selector === ":modal")
       return this instanceof HTMLDialogElement && this.open;
     return original.call(this, selector);
-  };
+  } as typeof Element.prototype.matches;
   try {
     await run();
   } finally {
