@@ -35,7 +35,6 @@ COPIED = (
     "backend",
     "docs/SUPERVISION.md",
     "src/components/marvel0/autonomy-logic.ts",
-    "src/components/marvel0/__tests__/marvel0-aeri.samples.json",
     "pyproject.toml",
 )
 ROBOT = re.compile(

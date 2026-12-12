@@ -3,10 +3,8 @@
 // A1, `GET .../aeri/run`, one view per state and notable variant) and
 // aeri_ready.sample.json (package A2, `GET .../aeri`, the prepare, live-stop and
 // leftovers answers and refusals), so a change of the backend's format fails
-// the page's tests and not only the backend's. When the backend's regeneration
-// scripts have written their copies next to the other samples
-// (`marvel0-aeri-run.samples.json`, `marvel0-aeri.samples.json`) those are read
-// instead. A test changes parts of a copy.
+// the page's tests and not only the backend's. They are the only copies (one
+// file per fact); a test changes parts of a copy in memory.
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import type { AutonomyApi } from "../autonomy-api";
@@ -26,13 +24,9 @@ function load(candidates: string[]): { path: string; value: Doc } {
 }
 
 const RUN_FILE = load([
-  join(here, "marvel0-autonomy-run.samples.json"),
-  join(here, "marvel0-aeri-run.samples.json"),
   join(root, "tests/marvel0/fixtures/aeri_run.sample.json"),
 ]);
 const READY_FILE = load([
-  join(here, "marvel0-autonomy.samples.json"),
-  join(here, "marvel0-aeri.samples.json"),
   join(root, "tests/marvel0/fixtures/aeri_ready.sample.json"),
 ]);
 const ANSWERS_FILE = load([join(here, "marvel0-aeri-run.answers.json")]);

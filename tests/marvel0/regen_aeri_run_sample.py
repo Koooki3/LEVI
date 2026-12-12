@@ -1,8 +1,8 @@
 """Regenerates the samples of the hosted AERI terminal D that the frontend and the
 other backend modules parse as the server's real shape:
 
-* ``src/components/marvel0/__tests__/marvel0-aeri-run.samples.json`` (and its
-  twin ``tests/marvel0/fixtures/aeri_run.sample.json``): the exact
+* ``tests/marvel0/fixtures/aeri_run.sample.json`` (the page's tests read it
+  too, through ``src/components/marvel0/__tests__/autonomy-fixtures.ts``): the exact
   ``levi.marvel0.aeri_run.v1`` documents of ``GET /aeri/run`` in every state the
   page shows (keys, ``why_not``, tokens, Stop, End, notices);
 * ``src/components/marvel0/__tests__/marvel0-aeri-run.answers.json``: the answers of
@@ -37,9 +37,8 @@ from levi.marvel0 import aeri_journal as jr
 from levi.marvel0 import aeri_screen as sc
 from levi.marvel0 import aeri_state as st
 
-SAMPLE = FOLDER / "marvel0-aeri-run.samples.json"
+SAMPLE = ROOT / "tests" / "marvel0" / "fixtures" / "aeri_run.sample.json"
 ANSWERS = FOLDER / "marvel0-aeri-run.answers.json"
-TWIN = ROOT / "tests" / "marvel0" / "fixtures" / "aeri_run.sample.json"
 CODES = ROOT / "tests" / "marvel0" / "fixtures" / "aeri_codes.json"
 FIX = ROOT / "tests" / "marvel0" / "fixtures" / "aeri_r08"
 NOW = 1_792_549_865.0  # 2026-10-21 02:31:05 UTC = 10:31:05 +08:00
@@ -997,10 +996,9 @@ def build_codes() -> str:
 def main() -> None:
     text = build()
     SAMPLE.write_text(text)
-    TWIN.write_text(text)
     ANSWERS.write_text(build_answers())
     CODES.write_text(build_codes())
-    names = (SAMPLE, TWIN, ANSWERS, CODES)
+    names = (SAMPLE, ANSWERS, CODES)
     print("wrote " + ", ".join(str(p.relative_to(ROOT)) for p in names))
 
 
