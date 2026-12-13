@@ -2,6 +2,7 @@
 """The checks of LEVI's CI, defined once: one table of legs, run by CI and by the merge tier.
 
     python3 scripts/ci_legs.py run JOB      # run the legs of JOB in order; stop at the first failure
+    python3 scripts/ci_legs.py run JOB --fresh-clone   # the same in a fresh clone of HEAD, as a runner sees it
     python3 scripts/ci_legs.py list [JOB]   # the table, or the legs of one job
     python3 scripts/ci_legs.py partition-check   # run in the python-base job's environment
 
@@ -11,7 +12,8 @@ fails the job instead of passing it. .github/workflows/test.yml keeps checkout, 
 artifact steps and calls `ci_legs.py run JOB` for the checks; scripts/merge_tier.py reads the same
 table (legs marked local_only are the checks CI does not run). CI runs origin/main's copy of this
 file when main has one (the same rule as check_norms.py), so a branch cannot loosen the checks it is
-held to: a new or changed leg takes effect after it is merged. Standard library only: it runs with
+held to: a new or changed leg takes effect after it is merged. --fresh-clone checks what a green run on
+this machine can hide: files that exist here and not in git, a HOME with a warm cache, nvidia-smi. Standard library only: it runs with
 the runner's system Python, before the venv exists.
 """
 
@@ -19,9 +21,11 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -137,8 +141,12 @@ def jobs() -> list[str]:
     return seen
 
 
+def legs_in(table: tuple[Leg, ...], job: str) -> list[Leg]:
+    return [leg for leg in table if job in leg.jobs and not leg.local_only]
+
+
 def legs_of(job: str) -> list[Leg]:
-    return [leg for leg in LEGS if job in leg.jobs and not leg.local_only]
+    return legs_in(LEGS, job)
 
 
 def rerun_junit_path(junit: str) -> str:
@@ -314,10 +322,10 @@ def set_output(name: str, value: str) -> None:
             handle.write(f"{name}={value}\n")
 
 
-def run_legs(chosen: list[Leg], expected: list[str], root: Path, tools: Path) -> int:
+def run_legs(chosen: list[Leg], expected: list[str], root: Path, tools: Path, overrides: dict[str, str]) -> int:
     ran: list[str] = []
     for leg in chosen:
-        env = {**os.environ, **dict(leg.env)}
+        env = {**os.environ, **dict(leg.env), **overrides}
         print(f"== {leg.name}: {' '.join(leg.argv)}", flush=True)
         started = time.monotonic()
         code = run_leg(leg, root, env, tools)
@@ -343,12 +351,64 @@ def repo_root() -> Path:
     return Path(top.stdout.strip() if top.returncode == 0 else os.getcwd())
 
 
-def run_job(job: str, base: str) -> int:
-    root = repo_root()
+def run_job(job: str, base: str, table: tuple[Leg, ...], root: Path, overrides: dict[str, str]) -> int:
     chosen = [resolve(leg, root, base, "bun", ".state/tmp/build/junit.xml", ".state/tmp/build/pytest")
-              for leg in legs_of(job)]  # fmt: skip
+              for leg in legs_in(table, job)]  # fmt: skip
     (root / ".state" / "tmp" / "build").mkdir(parents=True, exist_ok=True)
-    return run_legs(chosen, [leg.name for leg in legs_of(job)], root, trusted_tools(root, base))
+    return run_legs(chosen, [leg.name for leg in legs_in(table, job)], root, trusted_tools(root, base), overrides)
+
+
+# PATH with the directories that hold nvidia-* tools replaced by symlink copies without them (nothing in
+# the real directories changes), so `nvidia-smi` is not found, as on the runner. The copies live in bindir,
+# which is outside the clone: inside it, ruff and the norms scan would read them.
+def without_nvidia(path: str, bindir: Path) -> str:
+    kept: list[str] = []
+    for entry in path.split(os.pathsep):
+        names = sorted(Path(entry).iterdir()) if Path(entry).is_dir() else []
+        if not any(name.name.startswith(("nvidia-", "nvidia_")) for name in names):
+            kept.append(entry)
+            continue
+        mirror = bindir / str(len(kept))
+        mirror.mkdir()
+        for name in names:
+            if not name.name.startswith(("nvidia-", "nvidia_")):
+                (mirror / name.name).symlink_to(name)
+        kept.append(str(mirror))
+    return os.pathsep.join(kept)
+
+
+def git_out(root: Path, *args: str) -> str:
+    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def run_fresh(job: str, base: str, table: tuple[Leg, ...], root: Path, extra_env: dict[str, str], keep: bool) -> int:
+    sha = git_out(root, "rev-parse", "HEAD")
+    if not sha:
+        print(f"ci_legs: {root} has no commit to clone", flush=True)
+        return 2
+    if git_out(root, "status", "--porcelain"):
+        print("ci_legs: uncommitted changes are not in the clone: it holds the commit HEAD only", flush=True)
+    scratch = root / ".state" / "tmp"
+    scratch.mkdir(parents=True, exist_ok=True)
+    clone = Path(tempfile.mkdtemp(prefix=f"fresh-clone-{sha[:8]}-", dir=scratch))
+    bindir = Path(tempfile.mkdtemp(prefix="fresh-bin-", dir=scratch))
+    try:
+        steps = (["git", "clone", "-q", "--no-hardlinks", str(root), str(clone)],
+                 ["git", "-C", str(clone), "-c", "advice.detachedHead=false", "checkout", "-q", sha])  # fmt: skip
+        if any(subprocess.run(step, check=False).returncode != 0 for step in steps):
+            print("ci_legs: cannot clone the commit", flush=True)
+            return 2
+        home = clone / ".state" / "home"
+        home.mkdir(parents=True)
+        overrides = {"HOME": str(home), "PATH": without_nvidia(os.environ.get("PATH", ""), bindir),
+                     "CI": "true", "GITHUB_ACTIONS": "true", **extra_env}  # fmt: skip
+        print(f"ci_legs: fresh clone of {sha[:12]} in {clone}, HOME {home}", flush=True)
+        return run_job(job, base, table, clone, overrides)
+    finally:
+        for path in (() if keep else (clone, bindir)):
+            if path.parent == scratch:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def main(argv: list[str]) -> int:
@@ -357,6 +417,9 @@ def main(argv: list[str]) -> int:
     run = sub.add_parser("run", help="run the legs of one job")
     run.add_argument("job", choices=jobs())
     run.add_argument("--base", default=CI_BASE)
+    run.add_argument("--fresh-clone", action="store_true", help="run in a fresh clone of HEAD with its own HOME and no nvidia-* on PATH")
+    run.add_argument("--keep-clone", action="store_true", help="with --fresh-clone: leave the clone for reading")
+    run.add_argument("--env", action="append", default=[], metavar="NAME=VALUE", help="with --fresh-clone: set a variable (a uv cache or Python directory outside the clone)")
     sub.add_parser("partition-check", help="the unit and system jobs collect what one full collection finds")
     show = sub.add_parser("list", help="print the table")
     show.add_argument("job", nargs="?", choices=[*jobs(), *LOCAL])
@@ -368,7 +431,11 @@ def main(argv: list[str]) -> int:
         return 0
     if a.command == "partition-check":
         return partition_check(repo_root(), ["uv", "run", "--no-sync", "pytest"], dict(os.environ))
-    return run_job(a.job, a.base)
+    root = repo_root()
+    if a.fresh_clone:
+        extra = dict(item.split("=", 1) for item in a.env)
+        return run_fresh(a.job, a.base, LEGS, root, extra, a.keep_clone)
+    return run_job(a.job, a.base, LEGS, root, {})
 
 
 if __name__ == "__main__":

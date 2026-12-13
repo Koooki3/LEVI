@@ -142,7 +142,7 @@ def run_legs(legs: list, expected: list[str], tmp_path: Path, extra_env: dict):
     code = (
         "import sys, pathlib, ci_legs\n"
         "legs = eval(sys.argv[1], vars(ci_legs))\n"
-        "sys.exit(ci_legs.run_legs(legs, eval(sys.argv[2]), pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[3])))\n"
+        "sys.exit(ci_legs.run_legs(legs, eval(sys.argv[2]), pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[3]), {}))\n"
     )
     env = {**os.environ, "PYTHONPATH": str(ROOT / "scripts"), **extra_env}
     return subprocess.run([sys.executable, "-c", code, repr(legs), repr(expected), str(tmp_path)],
@@ -290,7 +290,7 @@ def run_rerun(root: Path, extra_env: dict) -> tuple[subprocess.CompletedProcess,
     leg = pytest_leg(root)
     env = {**os.environ, "GITHUB_OUTPUT": str(out), "PYTHONPATH": str(ROOT / "scripts"),
            "LEVI_TEST_TIME_SCALE": "1", **extra_env}  # fmt: skip
-    code = "import sys, pathlib, ci_legs\nsys.exit(ci_legs.run_legs([eval(sys.argv[1], vars(ci_legs))], ['pytest'], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[2]) / 'scripts'))\n"
+    code = "import sys, pathlib, ci_legs\nsys.exit(ci_legs.run_legs([eval(sys.argv[1], vars(ci_legs))], ['pytest'], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[2]) / 'scripts', {}))\n"
     done = subprocess.run([sys.executable, "-c", code, repr(leg), str(root)], cwd=root, env=env,
                           capture_output=True, text=True, check=False, timeout=240)  # fmt: skip
     return done, out.read_text() if out.exists() else ""
@@ -475,3 +475,90 @@ def test_ci_runs_the_branch_helpers_when_main_lacks_one_of_them(tmp_path):
     subprocess.run([*ident, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
     assert ci_legs.trusted_tools(root, "origin/main") == root / "scripts"
     assert ci_legs.trusted_tools(root, "origin/nowhere") == root / "scripts"
+
+
+FACTS = """
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+
+facts = {
+    "cwd": os.getcwd(),
+    "home": os.environ["HOME"],
+    "nvidia": shutil.which("nvidia-smi"),
+    "hello": shutil.which("hello"),
+    "head": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
+    "tracked": Path("tracked.txt").exists(),
+    "untracked": Path("untracked.txt").exists(),
+    "ci": os.environ.get("CI"),
+    "bindirs": [p for p in os.environ["PATH"].split(os.pathsep) if "fresh-bin-" in p],
+}
+Path(sys.argv[1]).write_text(json.dumps(facts))
+"""
+NEEDS_IGNORED = "from pathlib import Path\nraise SystemExit(0 if Path('.state/only-here.txt').exists() else 1)\n"
+
+
+def source_repo(tmp_path: Path) -> tuple[Path, str]:
+    source = tmp_path / "source"
+    source.mkdir()
+    ident = git_repo(source)
+    (source / ".gitignore").write_text(".state/\n")
+    (source / "tracked.txt").write_text("in git\n")
+    subprocess.run([*ident, "add", "-A"], check=True)
+    subprocess.run([*ident, "commit", "-qm", "one"], check=True)
+    (source / "untracked.txt").write_text("not in git\n")
+    (source / ".state").mkdir()
+    (source / ".state" / "only-here.txt").write_text("a file this machine has and git does not\n")
+    return source, subprocess.run([*ident, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def run_fresh(source: Path, tmp_path: Path, legs: list, keep: bool) -> subprocess.CompletedProcess:
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir(exist_ok=True)
+    for name in ("nvidia-smi", "hello"):
+        (fakebin / name).write_text("#!/bin/sh\necho hi\n")
+        (fakebin / name).chmod(0o755)
+    code = (
+        "import sys, pathlib, ci_legs\n"
+        "table = tuple(eval(sys.argv[2], vars(ci_legs)))\n"
+        "sys.exit(ci_legs.run_fresh('local', 'main', table, pathlib.Path(sys.argv[1]), {}, sys.argv[3] == 'keep'))\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "scripts"), "PATH": f"{fakebin}{os.pathsep}{os.environ['PATH']}"}
+    return subprocess.run([sys.executable, "-c", code, str(source), repr(legs), "keep" if keep else "drop"], cwd=source,
+                          capture_output=True, text=True, env=env, check=False, timeout=120)  # fmt: skip
+
+
+def table_of(facts_file: Path, extra: list) -> list:
+    return [ci_legs.Leg("facts", py(FACTS) + (str(facts_file),), jobs=("local",), env=()), *extra]
+
+
+def test_a_fresh_clone_holds_the_commit_only_with_its_own_home_and_no_nvidia_tools(tmp_path):
+    source, sha = source_repo(tmp_path)
+    facts_file = tmp_path / "facts.json"
+    done = run_fresh(source, tmp_path, table_of(facts_file, []), keep=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    facts = __import__("json").loads(facts_file.read_text())
+    assert facts["head"] == sha and facts["tracked"] and not facts["untracked"]
+    assert facts["cwd"] != str(source) and facts["cwd"].startswith(str(source / ".state" / "tmp"))
+    assert facts["home"] == facts["cwd"] + "/.state/home", "HOME is inside the clone, in its ignored .state"
+    assert facts["nvidia"] is None and facts["hello"] is not None, "nvidia-* is gone from PATH, other tools stay"
+    assert facts["ci"] == "true" and facts["bindirs"], "the PATH copy of a directory holds the other tools"
+    assert not any(facts["cwd"].startswith(d) for d in facts["bindirs"]) and not any(d.startswith(facts["cwd"]) for d in facts["bindirs"]), "the helper bin directory is outside the clone"
+    assert "uncommitted changes are not in the clone" in done.stdout
+    assert list((source / ".state" / "tmp").iterdir()) == [], "the clone and the helper directory are removed"
+    assert (source / "untracked.txt").exists(), "the source is untouched"
+
+
+def test_a_check_that_passes_only_because_of_a_file_git_does_not_have_fails_in_the_fresh_clone(tmp_path):
+    source, _ = source_repo(tmp_path)
+    needs = ci_legs.Leg("needs-ignored-file", py(NEEDS_IGNORED), jobs=("local",), env=())
+    here = subprocess.run([sys.executable, "-c", NEEDS_IGNORED], cwd=source, check=False)
+    assert here.returncode == 0, "it passes in the working tree"
+    done = run_fresh(source, tmp_path, [needs], keep=False)
+    assert done.returncode == 1 and "leg needs-ignored-file FAILED" in done.stdout
+
+
+def test_keep_clone_leaves_the_clone_for_reading(tmp_path):
+    source, _ = source_repo(tmp_path)
+    done = run_fresh(source, tmp_path, table_of(tmp_path / "facts.json", []), keep=True)
+    assert done.returncode == 0
+    assert len(list((source / ".state" / "tmp").glob("fresh-clone-*"))) == 1
