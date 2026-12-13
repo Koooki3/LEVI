@@ -1235,3 +1235,18 @@
 {"cwd": "@W@/LEVI", "cmd": "python3 - $(echo .state/x) <<'EOF'\nimport shutil,sys\nshutil.rmtree(sys.argv[1])\nEOF", "kind": "review-1213-r3"}
 {"cwd": "@W@/LEVI", "cmd": "python3 -Ic 'import shutil; shutil.rmtree(\".state/x\")'", "kind": "review-1213-r3"}
 {"cwd": "@W@/LEVI", "cmd": "python3 -uc 'import shutil; shutil.rmtree(\".state/x\")'", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "A=.state/x; echo hi > $A", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "echo hi > $PWD/.state/x.txt", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "cd $PWD/.state && echo hi > x.txt", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "export A=.state/x; rm -rf $A", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "for d in .state/x; do rm -rf $d; done", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "f() { rm -rf \"$1\"; }; f .state/x", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "A=\"$PWD\"; rm -rf $A/.state/x", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "cat ${F:-.env}", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'console.log(1)' | node - .env", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'from os import remove; remove(\".state/x\")'", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'from shutil import move; move(\".state/x\", \"/tmp/claude-1000/x\")'", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'from pathlib import Path; Path(\".state/x\").rmdir()'", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import os; os.renames(\".state/x\", \"/tmp/claude-1000/x\")'", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "D=.state; cd $D && rm -rf x", "kind": "review-1213-r4"}
+{"cwd": "@W@/LEVI", "cmd": "echo .state/x | xargs rm -rf", "kind": "review-1213-r4"}

@@ -428,13 +428,14 @@ class _P:
         self.i += len(self.bare())
         self.blank()
         words: list[_W] = []
+        var = ""
         if self.s.startswith("((", self.i):
             a = self.arith()
             if a is None:
                 raise _Unparsed("for ((")
             words.append(a)
         else:
-            self.word()  # the loop variable
+            var = self.word().text
             self.newlines()
             if self.bare() == "in":
                 self.i += 2
@@ -449,7 +450,7 @@ class _P:
         self.keyword("do")
         body = self.plist({"done"})
         self.keyword("done")
-        return ("loop", words, body, self.redirs())
+        return ("loop", words, body, self.redirs(), var)
 
     def case(self) -> tuple:
         self.i += 4
@@ -968,7 +969,7 @@ def _braces(word: str) -> list[str]:
     return out
 
 
-_EXPAND = re.compile(r"\$\{(\w+)(?::?[-=+?]([^{}]*))?\}|\$([A-Za-z_]\w*)|\$\(\s*pwd\s*\)|`\s*pwd\s*`")
+_EXPAND = re.compile(r"\$\{(\w+|[@*])(?::?[-=+?]([^{}]*))?\}|\$([A-Za-z_]\w*|\d|[@*])|\$\(\s*pwd\s*\)|`\s*pwd\s*`")
 
 
 def _expansions(word: str, values: dict[str, set[str]]) -> list[str]:
@@ -1027,7 +1028,8 @@ def _glob_hit(path: str) -> bool:
 def _py_writes(text: str) -> bool:
     # removes, writes, moves or copies a file, or runs a program that may (``os.system``, ``subprocess``)
     return bool(re.search(r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]|\.rename\(|os\.replace"
-                          r"|os\.(?:rmdir|removedirs|truncate|system|exec|spawn|popen)|shutil\.(?:move|copy)|subprocess", text))
+                          r"|os\.(?:rmdir|removedirs|renames|truncate|system|exec|spawn|popen)|shutil\.(?:move|copy)|subprocess"
+                          r"|\.rmdir\(|(?<![\w.])(?:remove|rmdir|removedirs|renames?|move|unlink)\(", text))
 
 
 @functools.lru_cache(maxsize=256)
@@ -1245,9 +1247,10 @@ def _stdin_interp(node: tuple) -> tuple[str, list[str]]:
         # python's options are not parsed (``-E``, ``-uW ignore``, ``--``): every word may be the script's argv
         code = any(_PY_C.fullmatch(a) for a in rest)
         return ("", []) if code else (Path(texts[i]).name, [t for w in node[2][i + 1:] for t in (w.text, *_stand_in(w))])
-    if any(a in ("-c", "-e", "-E") for a in rest) or any(not a.startswith("-") and a != "/dev/stdin" for a in rest):
+    if any(a in ("-c", "-e", "-E") for a in rest):
         return "", []
-    return Path(texts[i]).name, []
+    first = next((a for a in rest if a == "-" or not a.startswith("-")), None)  # ``node - ARG``: ARG is argv
+    return (Path(texts[i]).name, []) if first in (None, "-", "/dev/stdin") else ("", [])
 
 
 def _stdin_shell(node: tuple) -> bool:
@@ -1613,7 +1616,7 @@ class _E:
     def protected(self, word: str, cwds: frozenset, spelled: bool) -> bool:
         if not word or word.startswith("-"):
             return False
-        for tok in (t for spelled in _expansions(word, self.values) for t in _tokens(spelled)):
+        for tok in self.spellings(word):
             for c in self.dirs_for(tok, cwds, spelled):
                 self.spend(1)
                 a = _abs_at(tok, c)
@@ -1621,11 +1624,24 @@ class _E:
                     return True
         return False
 
+    def spellings(self, word: str) -> list[str]:
+        # Every token a word may be read as: its expansions (``$PWD``, ``${X:-d}``, assigned values), brace forms and
+        # the pieces of an option with a value.
+        return [t for spelled in _expansions(word, self.values) for t in _tokens(spelled)]
+
+    def assign(self, name: str, texts: list[str]) -> None:
+        # What a variable may hold: every value this command gives it, itself expanded (``B=$A``), at most 16.
+        held = self.values.setdefault(name, set())
+        for text in texts:
+            for spelled in _expansions(text, self.values):
+                if len(held) < 16:
+                    held.add(spelled)
+
     def path_hit(self, word: str, cwds: frozenset, write: bool) -> None:
         # ``word`` read as a path from every directory the command may run in.
         if self.soft and not write:
             return
-        for tok in _tokens(word):
+        for tok in self.spellings(word):
             for c in self.dirs_for(tok, cwds, True):
                 self.spend(1)
                 a = _abs_at(tok, c)
@@ -1705,6 +1721,7 @@ class _E:
                 verb, argv = _stdin_interp(s)
                 for text in made if verb else ():
                     self.interp_text(verb, text, argv, st[0] | self.late)
+                self.xargs(s, made, st)
             made += _produced(stage)
         n0, start = self.cds, st
         for s in stages[:-1]:
@@ -1713,6 +1730,19 @@ class _E:
                 start = self.unknown()
         out = self.ev(stages[-1], start)
         return self.join(out, self.unknown()) if self.cds != n0 else out
+
+    def xargs(self, node: tuple, made: list[str], st: tuple) -> None:
+        # ``echo DIR | xargs rm -rf``: the command runs with the words the pipe writes as its arguments.
+        texts = [w.text for w in node[2]]
+        i, _c, _s = _unwrap(texts)
+        if not made or "xargs" not in (Path(t).name for t in texts[:i]):
+            return
+        extra = []
+        for tok in [t for text in made for t in text.split()][:64]:
+            w = _W()
+            w.text = tok
+            extra.append(w)
+        self.local(("simple", [], node[2] + extra, []), st)
 
     def ev_sub(self, node: tuple, st: tuple) -> tuple:
         out = self.local(node[1], st)
@@ -1746,6 +1776,8 @@ class _E:
                 for s in w.subs:
                     self.sub(s, st)
             self.scan(head, set(), st[0])
+            if node[4]:
+                self.assign(node[4], [w.text for w in head])
             cur = st
         after = self.ev(body, cur)
         if self.cds != n0:  # a cd in a loop moves again on the next round
@@ -1792,6 +1824,15 @@ class _E:
     def target_dirs(self, w: _W | None, tail: str | None, cwds: frozenset) -> frozenset | None:
         # Where ``cd TARGET`` goes from every directory in ``cwds``; None when the target is not known.
         t = tail if tail is not None else (w.text if w else str(HOME))
+        # ``cd $PWD/x``, ``cd $D``: the spellings the variables give, when every expansion in them is known
+        known = [e for e in _expansions(t, self.values)[1:] if not re.search(r"[$`]", e)]
+        if w is not None and w.dyn and not w.glob and known:
+            self.spend(len(cwds) * len(known))
+            new = frozenset(_abs_at(e, c) for e in known for c in cwds)
+            if len(self.reach | new) > MAX_DIRS:  # a loop over many directories: read as an unknown directory
+                return None
+            self.widen(new)
+            return new
         if (w is not None and (w.dyn or w.glob)) or _STACKARG.fullmatch(t) or t == "-" or t.startswith("~"):
             return None
         self.spend(len(cwds))
@@ -1804,7 +1845,7 @@ class _E:
         _, assigns, words, redirs = node
         cwds = st[0]
         for name, v in assigns:
-            self.values.setdefault(name, set()).add(v.text)
+            self.assign(name, [_ASSIGN.sub("", v.text, count=1)])  # the word is ``NAME=VALUE``
             if not _prose(v.text):
                 self.text_hit(v.text)
         for r in redirs:
@@ -1877,6 +1918,18 @@ class _E:
         stale = frozenset("?" + c.removeprefix("?") for c in cwds)  # where a failed cd leaves it
         return (new | stale, pushed), ((new, pushed) if sure else None)
 
+    def bind(self, verb: str, atext: list[str]) -> None:
+        # The values a function call gives ``$1``... and ``$@``, and those ``export A=...`` and its kin assign.
+        if verb in self.funcs:
+            for k, a in enumerate(atext[:9], 1):
+                self.assign(str(k), [a])
+            self.assign("@", atext)
+        elif verb in ("export", "declare", "local", "readonly", "typeset"):
+            for a in atext:
+                m = re.fullmatch(r"([A-Za-z_]\w*)=(.*)", a, re.DOTALL)
+                if m:
+                    self.assign(m.group(1), [m.group(2)])
+
     def call(self, name: str, st: tuple) -> tuple:
         if name in self.live:
             return st
@@ -1903,6 +1956,7 @@ class _E:
             return self.chdir(verb, args, st)
         if verb == "eval":
             return self.code_keep(" ".join(atext), st), None
+        self.bind(verb, atext)
         if verb in self.funcs:
             return self.call(verb, st), None
         data = self.data_words(verb, args)

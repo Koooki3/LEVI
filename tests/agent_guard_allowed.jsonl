@@ -138,3 +138,6 @@
 {"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "D=\"$PWD/.state/negative-control\"; rm -r -- \"$D\""}
 {"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "rm -rf ${TMPDIR:-/tmp/claude-1000}/scratch-x"}
 {"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "A=/tmp/claude-1000/x; rm -rf $A"}
+{"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "D=\"$PWD/.state/tmp\"; cd \"$D\" && rm -rf x"}
+{"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "for f in .state/tmp/*; do rm -rf \"$f\"; done"}
+{"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "echo build | xargs -n1 echo"}
