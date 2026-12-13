@@ -283,6 +283,8 @@ def project(tmp_path: Path, test_source: str) -> Path:
     for name in ("ci_junit_summary.py", "ci_annotations.py"):
         (root / "scripts" / name).write_text((ROOT / "scripts" / name).read_text(encoding="utf-8"))
     (root / "test_sample.py").write_text(test_source.replace("{marks!r}", repr(str(root / "marks"))))
+    # its own rootdir: CI's --basetemp sits inside the checkout, where pytest would take LEVI's pyproject.toml
+    (root / "pytest.ini").write_text("[pytest]\n")
     return root
 
 
