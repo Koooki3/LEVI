@@ -272,16 +272,25 @@ def is_nodeid(text: str) -> bool:
     return text.partition("::")[0].endswith(".py")
 
 
+def failed_test_ids(leg: Leg, first: Path, tools: Path) -> tuple[list[str], str]:
+    # (ids, "") or ([], why the failed tests cannot be rerun)
+    listed = junit_tool(tools, "--failed", str(first))
+    if listed.returncode != 0:
+        return [], f"its failed tests cannot be named: {listed.stderr.strip()}"
+    ids = [line for line in listed.stdout.split("\n") if line]
+    if not ids:
+        return [], "the helper named no failed test (a rerun without ids would run the whole suite)"
+    if not all(is_nodeid(line) for line in ids):
+        return [], f"the helper on origin/main predates ci_legs (no --failed); its output is not a list of test ids: {listed.stdout.strip()[:300]}"
+    return ids, ""
+
+
 def rerun_failed(leg: Leg, root: Path, env: dict[str, str], tools: Path) -> int:
     first, second = root / leg.junit, root / rerun_junit_path(leg.junit)
     second.unlink(missing_ok=True)
-    listed = junit_tool(tools, "--failed", str(first))
-    if listed.returncode != 0:
-        print(f"ci_legs: {leg.name} failed and its failed tests cannot be named, so no rerun: {listed.stderr.strip()}", flush=True)
-        return 1
-    ids = [line for line in listed.stdout.split("\n") if line]
-    if not all(is_nodeid(line) for line in ids):
-        print(f"ci_legs: the helper on origin/main predates ci_legs (no --failed); its output is not a list of test ids: {listed.stdout.strip()[:300]}", flush=True)
+    ids, why = failed_test_ids(leg, first, tools)
+    if why:
+        print(f"ci_legs: {leg.name} failed and is not rerun: {why}", flush=True)
         return 1
     print(f"ci_legs: rerunning the {len(ids)} failed test(s) of {leg.name} once, serially", flush=True)
     set_output("rerun", "true")

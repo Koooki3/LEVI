@@ -603,3 +603,14 @@ def test_ci_uses_the_branch_helpers_while_main_has_the_old_ones(tmp_path):
     subprocess.run([*ident, "commit", "-qm", "main"], check=True)
     subprocess.run([*ident, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
     assert ci_legs.trusted_tools(root, "origin/main") == root / "scripts"
+
+
+def test_a_helper_that_names_no_failed_test_never_leads_to_a_rerun_of_everything(tmp_path):
+    root = project(tmp_path, ALWAYS_FAILS)
+    tools = tmp_path / "emptytools"
+    tools.mkdir()
+    (tools / "ci_junit_summary.py").write_text("")  # exit 0, no output
+    done, output = run_rerun_with(root, {}, tools)
+    assert done.returncode == 1
+    assert "helper named no failed test" in done.stdout
+    assert not (root / "junit-rerun.xml").exists() and output == "failed=pytest\n"
