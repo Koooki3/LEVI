@@ -567,6 +567,9 @@ P2_REFUSED = [
     ("ruby -e 'ARGV.each { |f| system \"rm\", \"-rf\", f }' .state/x", "read-only"),
     ("perl -e '$r = system qw(rm -rf .state/x)'", "read-only"),
     ("perl -e 'exec \"rm\", \"-rf\", \".state/x\"'", "read-only"),
+    # round 5 P1': a ! before a parenthesised prune group prints what the group names
+    ("find . ! \\( -name '.env*' -prune \\) -o -type f -print | xargs cat", "secrets"),
+    ("find . -not \\( -path './.state/*' -prune \\) -o -type f -print | xargs rm -f", "secrets"),
 ]
 # Review B5 and its follow-ups: read-only scripts, listings and copies out of a protected place stay allowed.
 P2_ALLOWED = [
@@ -589,7 +592,6 @@ P2_ALLOWED = [
     ("find . -name '*.py' ! -name '.env*' | xargs wc -l", "LEVI"),
     ("find . -path ./.state -prune -o -name '*.md' -print | xargs wc -l", "LEVI"),
     ("find . -path ./.state -prune -o -name '*.tmp' -print | xargs rm -f", "LEVI"),
-    ("find . \\( -name '.env*' -prune \\) -o -type f -print | xargs wc -l", "LEVI"),
     ("python3 - <<'EOF'\nprint(open('.state/x').read().count('system('))\nEOF", "LEVI"),
     ("find . -name __pycache__ -prune -exec rm -rf {} +", ""),
     ("python3 - <<'EOF'\nprint('operating system (Linux)')\nprint(open('.state/x.json').read())\nEOF", "LEVI"),

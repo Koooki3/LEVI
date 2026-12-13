@@ -1389,10 +1389,8 @@ def _find_excluded(rest: list[str], j: int) -> bool:
     k = j
     while k > 0 and rest[k - 1] in ("!", "-not"):
         k -= 1
-    after = j + 3  # past ``-prune``, and past the ``)`` of ``\( -path P -prune \) -o``
-    while after < len(rest) and rest[after] == ")":
-        after += 1
-    return (j - k) % 2 == 1 or (rest[j + 2:j + 3] == ["-prune"] and rest[after:after + 1] in (["-o"], ["-or"]))
+    # a parenthesised ``\( -path P -prune \) -o`` is not read as an exclusion: a ``!`` before the group turns it around
+    return (j - k) % 2 == 1 or (rest[j + 2:j + 3] == ["-prune"] and rest[j + 3:j + 4] in (["-o"], ["-or"]))
 
 
 def _find_names(rest: list[str]) -> list[str]:
