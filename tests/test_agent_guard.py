@@ -657,6 +657,17 @@ NAMES_REFUSED = [
     "cat \"$(echo ~/.codex)/$(ls ~/.codex | grep auth)\"",
     "xargs -a lab/ri/$(ls lab/ri) echo",
     "ls -f | xargs cat",
+    # re-review 20261214 r3: fd -g with -i (B1), find alternatives and groups that do not filter (B2), fd clusters
+    # ending in -x / -X (B3)
+    "fdfind -Hgi 'RI-OP*' lab -x cat",
+    "fdfind -H --glob --ignore-case 'RI-OP*' lab -x cat",
+    "find ~/.codex -name '*.py' -o -type f | xargs cat",
+    "find ~/.codex ! \\( -name '*.py' \\) | xargs cat",
+    "find ~/.codex ! -name x -o -name y | xargs cat",
+    "find ~ -maxdepth 2 \\( -name node_modules -o -name .git \\) -prune -o -type f -print | xargs cat",
+    "find ~/.codex -name zzz -o -path '/*' | xargs cat",
+    "fdfind -Hx cat",
+    "fdfind . lab -uX cat",
 ]
 NAMES_ALLOWED = [
     "find . -name '*.py' | xargs grep -n foo",
@@ -679,6 +690,13 @@ NAMES_ALLOWED = [
     "cat docs/$(ls docs | head -1)",
     "xargs wc -l < <(git ls-files scripts)",
     "while read f; do wc -l \"$f\"; done <<< \"$(ls docs)\"",
+    "find . \\( -name node_modules -o -name .git \\) -prune -o -name '*.py' -print | xargs wc -l",
+    "find . -name '*.py' -o -name '*.sh' | xargs wc -l",
+    "find . -type f -name '*.py' ! -path '*/tests/*' | xargs wc -l",
+    "find . -name '* *' | xargs ls",
+    "find scripts -type f \\( -name '*.py' -o -name '*.sh' \\) -exec grep -l agent {} \\;",
+    "find . \\( -path ./.git -o -path ./node_modules \\) -prune -o -type f -print | xargs wc -l",
+    "fd --changed-after 1d -e py | xargs wc -l",
 ]
 
 

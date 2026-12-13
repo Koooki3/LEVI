@@ -1384,17 +1384,23 @@ _SECRET_TAILS = tuple(sorted({*_RELATIVE_SECRETS, *("/".join(f.split("/")[k:]) f
 _FD_VALUE = {"-t", "--type", "-e", "--extension", "-E", "--exclude", "-d", "--max-depth", "--min-depth", "--exact-depth",
              "-S", "--size", "-c", "--color", "-j", "--threads", "--changed-within", "--changed-before", "-o", "--owner",
              "--base-directory", "--path-separator", "--search-path", "--max-results", "--ignore-file", "--newer",
-             "--older", "--batch-size", "--format", "--and", "--max-buffer-time", "--hyperlink"}
+             "--older", "--batch-size", "--format", "--and", "--max-buffer-time", "--changed-after",
+             "--change-newer-than", "--change-older-than"}
 _FD_FLAGS = {"--hidden", "--no-ignore", "--unrestricted", "--case-sensitive", "--ignore-case", "--glob", "--regex",
              "--fixed-strings", "--absolute-path", "--relative-path", "--list-details", "--follow", "--full-path",
              "--print0", "--no-ignore-vcs", "--no-ignore-parent", "--one-file-system", "--prune", "--show-errors",
              "--quiet", "--strip-cwd-prefix", "--no-require-git", "--no-follow", "--no-hidden", "--no-global-ignore-file"}
-# patterns the guard reads exactly: a glob without ``[ ] \ { }`` (fnmatch reads it as find and fd do), a regex of
+# patterns the guard reads exactly: a glob without ``[ ] \ { }`` (fnmatch reads it as find does), a regex of
 # plain characters and anchors; any other pattern may let every name through
-_PLAIN_GLOB = re.compile(r"[\w.*?/-]*")
+_PLAIN_GLOB = re.compile(r"[^\[\]\\{}]*")
 _PLAIN_RE = re.compile(r"\^?(?:[\w-]|\\?\.)*\$?")
 _FD_KEEP = {"-e": "ext", "--extension": "ext", "--search-path": "dir", "--base-directory": "base"}
 _FD_EXEC = {"-x", "--exec", "-X", "--exec-batch"}
+
+
+def _fd_exec_at(a: str) -> bool:
+    # ``-x``, ``--exec``, or a cluster that ends in one (``-Hx``)
+    return a in _FD_EXEC or re.fullmatch(r"-[a-zA-Z0-9]*[xX]", a) is not None
 _ALL_FLAG = re.compile(r"-[a-zA-Z0-9]*[aA][a-zA-Z0-9]*|--all|--almost-all")  # ls -1a, tree -a
 _FD_HIDDEN = re.compile(r"-[a-zA-Z0-9]*[Hu][a-zA-Z0-9]*|--hidden|--unrestricted")
 
@@ -1426,8 +1432,11 @@ def _fd_args(rest: list[str]) -> tuple[list[str], dict[str, list[str]], set[str]
     pos: list[str] = []
     got: dict[str, list[str]] = {"ext": [], "dir": [], "base": []}
     flags, k = set(), 0
-    while k < len(rest) and rest[k] not in _FD_EXEC:
+    while k < len(rest):
         a = rest[k]
+        if _fd_exec_at(a):
+            flags.update("-" + c for c in a[1:-1] if not a.startswith("--"))
+            break
         opt, eq, val = a.partition("=") if a.startswith("--") else (a, "", "")
         if re.fullmatch(r"-[a-zA-Z0-9]{2,}", a):  # a cluster (``-Hg``): each flag, the last may take a value
             flags.update("-" + c for c in a[1:])
@@ -1455,7 +1464,7 @@ def _fd_match(path: str, pattern: str, flags: set[str], exts: list[str]) -> bool
     if not pattern or flags & {"?", "-p", "--full-path"}:  # -p matches the absolute path
         return True
     if flags & {"-g", "--glob"}:
-        return _glob_keeps(name, pattern, False)
+        return _glob_keeps(name, pattern, True)  # -i / --ignore-case: read as ignoring case
     return not _PLAIN_RE.fullmatch(pattern) or re.search(pattern, name, re.IGNORECASE) is not None
 
 
@@ -1521,13 +1530,72 @@ def _glob_keeps(name: str, pattern: str, icase: bool) -> bool:
     return not _PLAIN_GLOB.fullmatch(pattern) or _find_match(name, pattern, icase)
 
 
-def _find_keeps(path: str, names: list, paths: list, regexes: list, union: bool) -> bool:
-    # A path passes a find whose tests of each kind let it through (tests of one kind are read as alternatives, all
-    # of them with a ``-o``); a -regex (emacs syntax by default) is not read and lets everything through.
-    base = path.rpartition("/")[2]
-    kinds = [[_glob_keeps(base, t, i) for t, i in names], [_glob_keeps(path, t, i) for t, i in paths],
-             [True for _ in regexes]]
-    return any(any(k) for k in kinds) if union else all(any(k) for k in kinds if k)
+_FIND_ACTIONS = {"-print", "-print0", "-printf", "-fprint", "-fprint0", "-fprintf", "-ls", "-fls", "-exec", "-execdir",
+                 "-ok", "-okdir", "-delete"}
+
+
+def _find_branches(expr: list[str]) -> list[list[str]]:
+    # The alternatives of a find expression: its words split at the ``-o`` outside parentheses.
+    out, depth = [[]], 0
+    for a in expr:
+        depth += {"(": 1, ")": -1}.get(a, 0)
+        if depth == 0 and a in ("-o", "-or"):
+            out.append([])
+        else:
+            out[-1].append(a)
+    return out
+
+
+def _group_end(expr: list[str], j: int) -> int:
+    depth = 0
+    for k in range(j, len(expr)):
+        depth += {"(": 1, ")": -1}.get(expr[k], 0)
+        if depth == 0:
+            return k
+    return len(expr)
+
+
+def _test_drops(test: str, pat: str, path: str, negated: bool) -> bool:
+    # a -name / -path test the path fails (or, negated, passes); read only when the pattern is plain
+    if not _PLAIN_GLOB.fullmatch(pat) or not re.sub(r"[*?./]", "", pat):
+        return False
+    subject = path.rpartition("/")[2] if test in _FIND_NAME else path
+    return _find_match(subject, pat, test.startswith("-i")) == negated
+
+
+def _branch_drops(branch: list[str], path: str, printing: bool) -> bool:
+    # A branch leaves the path out: a test or a group at its top level the path fails, or it is a ``-prune`` branch
+    # while another one prints.
+    if printing and "-prune" in branch and not _FIND_ACTIONS & set(branch):
+        return True
+    j = 0
+    while j < len(branch) - 1:
+        k = j
+        while k > 0 and branch[k - 1] in ("!", "-not"):
+            k -= 1
+        negated = bool((j - k) % 2)
+        if branch[j] == "(":
+            end = _group_end(branch, j)
+            if not negated and _expr_drops(branch[j + 1:end], path, printing):
+                return True
+            j = end
+        elif branch[j] in _FIND_NAME | _FIND_PATH and _test_drops(branch[j], branch[j + 1], path, negated):
+            return True
+        j += 1
+    return False
+
+
+def _expr_drops(expr: list[str], path: str, printing: bool) -> bool:
+    return all(_branch_drops(b, path, printing) for b in _find_branches(expr))
+
+
+def _find_keeps(path: str, expr: list[str], relative: bool) -> bool:
+    # A path passes a find unless every alternative of its expression leaves it out; a -regex (emacs syntax by
+    # default), a negated group and a pattern that is not plain leave nothing out. Below a relative folder an
+    # alternative without a name test is not read as reaching a project secret (``find . -type f``, as without -o).
+    printing = bool(_FIND_ACTIONS & set(expr))
+    tests = _FIND_NAME | _FIND_PATH | _FIND_REGEX
+    return not all(_branch_drops(b, path, printing) or (relative and not tests & set(b)) for b in _find_branches(expr))
 
 
 def _find_names(rest: list[str]) -> list[str]:
@@ -1542,7 +1610,6 @@ def _find_names(rest: list[str]) -> list[str]:
     names = [rest[j + 1] for j in kept if rest[j] in _FIND_NAME]
     paths = [rest[j + 1] for j in kept if rest[j] in _FIND_PATH]
     tests = [_find_tests(rest, kept, kinds) for kinds in (_FIND_NAME, _FIND_PATH, _FIND_REGEX)]
-    union = any(a in ("-o", "-or") for a in rest[end:])
     out = []
     for start in starts:
         top = start.rstrip("/") + "/"
@@ -1553,7 +1620,8 @@ def _find_names(rest: list[str]) -> list[str]:
         # '*env*'`` reaches ``./.env``, ``find lab -path '*ri-op*'`` lab/ri/ri-operator.key); without a test those of
         # this machine below it
         reach = _secret_reach(start) if any(tests) else _secret_under(start)
-        out += [start, *under, *(f for f in reach if _find_keeps(f, *tests, union))]
+        relative = not start.startswith(("~", "/"))
+        out += [start, *under, *(f for f in reach if _find_keeps(f, rest[end:], relative))]
     return out
 
 
@@ -2592,10 +2660,10 @@ class _E:
 
     def fd_exec(self, args: list[_W], run_st: tuple) -> None:
         # ``fd ... -x CMD``: CMD runs on each name, in place of ``{}`` (and its ``{/}`` ``{.}`` kin) or after it.
-        k = next((j for j, a in enumerate(args) if a.text in _FD_EXEC), None)
+        k = next((j for j, a in enumerate(args) if _fd_exec_at(a.text)), None)
         if k is None or k + 1 >= len(args):
             return
-        names = [_word(t) for t in _lister_names("fd", [a.text for a in args[:k]])]
+        names = [_word(t) for t in _lister_names("fd", [a.text for a in args[:k + 1]])]
         self.spend(_joined(args[k + 1:], names, "{"))
         cmd = [x for a in args[k + 1:] if a.text != ";" for x in _placed(a, names, "{")]
         if not any("{" in a.text for a in args[k + 1:]):
