@@ -642,7 +642,9 @@ def test_a_new_episode_cancels_the_request_in_flight_and_the_batch_resumes_after
         )
         sent = e.fake.started
         supervisor_passes(ctl, 3)  # three more passes while the policy infers
-        assert e.fake.started == sent  # nothing goes out while the policy infers
+        # The worker is its own process and reads the gate every 0.2 s: watch the wall clock as long as the old
+        # 3 s sleep did, or a worker that ignores a closed gate after a moment goes unseen (slow-tests review F1).
+        assert not wait_for(lambda: e.fake.started != sent, 3), "a model request went out while the policy inferred"
         assert not [c for c in e.records("changes") if c["status"] == "committed"]
         e.fake.delay = 0  # the request in flight is checked; the rest need not wait
         e.rollouts.session("finished")  # the evaluation ends
