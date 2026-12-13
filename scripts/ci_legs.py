@@ -99,7 +99,7 @@ RERUN = (
 # fmt: off
 LEGS = (
     # python-base: CI's job without the agent extra
-    Leg("base-env", ("uv", "sync", "--locked", "--group", "dev"), BASE, timeout=1200),
+    Leg("base-env", ("uv", "sync", "--locked", "--group", "dev"), BASE, timeout=600),  # the step it replaces had 10 min
     # Compare the AERI schemas with main's (needs the full history).
     Leg("contracts", (*UV, "levi", "dev", "check-contracts", "--base", "{base}"), BASE),
     Leg("ruff", (*UV, "ruff", "check", "."), BASE),
@@ -119,7 +119,7 @@ LEGS = (
     # module-level state. The unit job has four workers; the system tests, which start processes and
     # wait on them, get two so they do not compete for the runner's four cpus.
     Leg("venv", ("uv", "sync", "--locked", "--group", "dev", "--group", "research", "--extra", "agent"),
-        BOTH, timeout=1200),
+        BOTH, timeout=600),
     # tests/test_ri_levi.py skips itself when ri is missing: fail here if the research group is
     # dropped from the sync above, instead of the tests silently not running.
     Leg("research-import", (*UV, "python", "-c", "import ri"), BOTH),

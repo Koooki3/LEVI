@@ -654,3 +654,8 @@ def test_in_a_fresh_clone_the_collect_leg_runs_the_clones_own_ci_legs(tmp_path):
 def git_repo_at(root: Path) -> list[str]:
     return ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com"]
 
+
+def test_the_uv_sync_legs_time_out_after_the_ten_minutes_the_workflow_step_had():
+    syncs = [leg for leg in ci_legs.LEGS if leg.argv[:2] == ("uv", "sync")]
+    assert [leg.name for leg in syncs] == ["base-env", "venv"]
+    assert all(leg.timeout == 600 for leg in syncs)
