@@ -611,7 +611,7 @@ def test_a_cd_the_guard_cannot_follow_widens_the_directory_to_where_it_has_been(
 # command whose only protected path sits in a data position (prose in an echo, a heredoc given to cat, a sed script, a
 # commit message, a free-text option): the parser reads those as the data they are.
 OLD_GUARD_COMMIT = "660459fa"
-OTHER_USER = "/home/someone-else/x"
+OTHER_USER = "/home/someone/x"  # .ewk.json lets "someone" through its local-path check
 RO_PATHS = [
     "LEVI/.state/x", f"{W}/LEVI/.state/x", "data_robot/x", f"{W}/data_robot/x", f"{W}/online_rollout_data_1/x",
     "~/.claude/settings.json", "~/.codex/config.toml", ".state/x", "../data_robot/x",
