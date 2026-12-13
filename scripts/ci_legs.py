@@ -12,7 +12,9 @@ fails the job instead of passing it. .github/workflows/test.yml keeps checkout, 
 artifact steps and calls `ci_legs.py run JOB` for the checks; scripts/merge_tier.py reads the same
 table (legs marked local_only are the checks CI does not run). CI runs origin/main's copy of this
 file when main has one (the same rule as check_norms.py), so a branch cannot loosen the checks it is
-held to: a new or changed leg takes effect after it is merged. --fresh-clone checks what a green run on
+held to: a new or changed leg takes effect after it is merged. Landing order: a new job or a changed `run`
+command line goes into main (with its table) first and the workflow follows, because main's copy rejects a
+job name or an option it does not know and the job fails until main has it. --fresh-clone checks what a green run on
 this machine can hide: files that exist here and not in git, a HOME with a warm cache, nvidia-smi. Standard library only: it runs with
 the runner's system Python, before the venv exists.
 """
