@@ -9,6 +9,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -202,6 +203,88 @@ def test_project_settings_wire_the_guard_for_every_tool_it_checks():
     assert wired, ".claude/settings.json must run scripts/agent_guard.py before tool calls"
     tools = set(wired[0]["matcher"].split("|"))
     assert {"Bash", "Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Grep", "Glob", "WebFetch"} <= tools
+
+
+def _nested(depth: int, opener: str) -> str:
+    return "echo " + opener * depth + "x" + ")" * depth
+
+
+def _gold3000() -> str:
+    # the slow input of review rr4: ~3000 repeats of `gold/*/` between `cd` lines
+    return "cd a; cd b\necho " + "gold/*/" * 3000 + f"\ncd {W}/LEVI; rm -rf .state/x"
+
+
+def _nest12000() -> str:
+    # the slow input of review rr4: 12000 nested `$(echo`
+    return "rm -rf " + "$(echo " * 12000 + ")" * 12000
+
+
+def _check_cpu_seconds(cmd: str) -> tuple[float, tuple[str, str] | None]:
+    start = time.process_time()  # CPU time: the host load must not decide the test
+    hit = guard.check_bash(cmd, ENV)
+    return time.process_time() - start, hit
+
+
+def test_the_input_size_limit_is_exact_and_covers_every_parsed_string():
+    at_limit = "echo " + "a" * (guard.MAX_INPUT_BYTES - len("echo "))
+    assert len(at_limit.encode()) == guard.MAX_INPUT_BYTES
+    assert guard.check_bash(at_limit, ENV) is None
+    hit = guard.check_bash(at_limit + "a", ENV)
+    assert hit is not None and hit[0] == "input-limit" and "script file" in hit[1]
+    multibyte = "echo " + "é" * (guard.MAX_INPUT_BYTES // 2)  # bytes count, not characters
+    assert guard.check_bash(multibyte, ENV)[0] == "input-limit"
+    long = "/" + "a" * guard.MAX_INPUT_BYTES
+    for tool, key in (("Bash", "command"), ("Read", "file_path"), ("Write", "file_path"), ("NotebookEdit", "notebook_path"),
+                      ("Grep", "path"), ("Glob", "pattern"), ("WebFetch", "url")):
+        hit = guard.decide({"tool_name": tool, "tool_input": {key: long}, "cwd": ENV["PWD"]}, {})
+        assert hit is not None and hit[0] == "input-limit", tool
+    # a long text the guard does not parse (a file's content) is not limited
+    body = {"tool_name": "Write", "tool_input": {"file_path": f"{W}/LEVI/lab/worktrees/x/a.sh", "content": "x" * 99999}}
+    assert guard.decide(body, {}) is None
+
+
+@pytest.mark.parametrize("opener", ["$(echo ", "<(echo "])
+def test_the_nesting_limit_refuses_one_level_past_the_limit(opener):
+    assert guard.check_bash(_nested(guard.MAX_NESTING, opener), ENV) is None
+    hit = guard.check_bash(_nested(guard.MAX_NESTING + 1, opener), ENV)
+    assert hit is not None and hit[0] == "input-limit" and "script file" in hit[1]
+
+
+def test_backticks_count_as_one_level_and_nest_only_when_escaped():
+    assert guard._nesting("echo `date` `date`") == 1
+    assert guard._nesting("echo `echo \\`date\\``") == 2
+    assert guard._nesting("echo $(echo `date`)") == 2
+
+
+def test_ordinary_nesting_and_plain_subshells_are_not_limited():
+    assert guard._nesting('echo "$(dirname "$(readlink -f "$0")")" `date`') == 2
+    assert guard._nesting("(" * 50 + "ls" + ")" * 50) == 0  # a subshell is no substitution
+    assert guard.check_bash("x=$(cd $(dirname $0) && pwd)", ENV) is None
+    assert guard.check_bash(_nested(guard.MAX_NESTING, "$(echo "), ENV) is None
+
+
+def test_the_slow_inputs_of_review_rr4_are_decided_in_under_a_second():
+    for build in (_gold3000, _nest12000):
+        cmd = build()
+        assert len(cmd.encode()) > guard.MAX_INPUT_BYTES
+        seconds, hit = _check_cpu_seconds(cmd)
+        assert seconds < 1.0, build.__name__
+        assert hit is not None and hit[0] == "input-limit"
+
+
+def test_the_slowest_input_under_the_limit_is_decided_in_under_a_second():
+    # `a.a.a.` made the port pattern scan quadratic: ~12 s at 48 KB on main before the limit, ~0.4 s at 8 KB
+    cmd = "echo " + "a." * ((guard.MAX_INPUT_BYTES - 5) // 2)
+    assert len(cmd.encode()) <= guard.MAX_INPUT_BYTES
+    assert _check_cpu_seconds(cmd)[0] < 1.0
+    assert _check_cpu_seconds(_nested(guard.MAX_NESTING, "$(echo "))[0] < 1.0
+
+
+def test_the_hook_refuses_an_oversized_command_with_the_script_file_hint():
+    event = {"tool_name": "Bash", "tool_input": {"command": _nest12000()}, "cwd": ENV["PWD"]}
+    done = subprocess.run([sys.executable, str(ROOT / "scripts" / "agent_guard.py")], input=json.dumps(event),
+                          capture_output=True, text=True, check=False, timeout=10)
+    assert done.returncode == 2 and "[input-limit]" in done.stderr and "script file" in done.stderr
 
 
 def test_robot_ports_match_the_test_network_guard():

@@ -14,10 +14,15 @@ the reason on stderr to refuse, 0 to allow. Each refusal names the rule it repla
 * blind        - frozen and held-out gold sets (R11); a gold annotator sets ``LEVI_BLIND_ACCESS=1`` in its own session
 * others       - nothing in another person's folder beside the workspace, ``/root`` or another home
 * read-only    - no write into source data, the product ``LEVI/.state`` or user-level agent config
+* input-limit  - a command or path over the byte limit, or with ``$(`` / backtick / ``<(`` nested over the depth limit
+
+An input longer than ``MAX_INPUT_BYTES`` or nested deeper than ``MAX_NESTING`` is refused at once (rule ``input-limit``):
+the hook has a 10 s timeout that lets the call through, and the parsing cost grows faster than the input.
 
 Commands are split into segments at ``;`` ``&&`` ``||`` ``|`` ``&`` and read word by word (``shlex``), so a quoted
-message that mentions ``git push`` is not a push, and one allowed segment does not excuse the next. It is a tripwire for
-honest mistakes, not a sandbox: a determined command can evade it. An error inside the guard refuses (fail closed).
+message that mentions ``git push`` is not a push, and one allowed segment does not excuse the next. It stops honest
+mistakes; a deliberately constructed command can get past it. Such shapes are registered as P3 issues, not merge
+blockers. An error inside the guard refuses (fail closed).
 Tests: ``tests/test_agent_guard.py``; ``python3 scripts/agent_guard.py --selftest <command>`` prints one decision.
 """
 
@@ -31,6 +36,12 @@ import sys
 from pathlib import Path
 
 ROBOT_PORTS = (5000, 5001, 5100, 7470, 8000, 8010)
+# Fixed limits. The hook times out at 10 s and a timeout lets the call through, while the regex scans in
+# PORT_RX and the segment reader grow faster than the input (about 12 s at 48 KB of ``a.a.a.``, 0.4 s at 8 KB). A longer
+# or deeper-nested input is refused at once instead; the longest command in tests/test_agent_guard.py is 79 bytes and
+# the deepest nesting in it is 1, so a real command stays far below both.
+MAX_INPUT_BYTES = 8192
+MAX_NESTING = 8
 SHARED = ("franka_control",)  # shared infrastructure beside the workspace that may be read (workspace AGENTS.md)
 
 
@@ -99,6 +110,33 @@ WALKERS = {"find", "grep", "rg", "du", "tree", "tar", "cp", "rsync", "fd", "zip"
 
 def _refuse(rule: str, why: str) -> tuple[str, str]:
     return rule, f"agent_guard [{rule}]: {why}"
+
+
+def _nesting(text: str) -> int:
+    # quotes are ignored, so a quoted `$(` counts too: over-counting only refuses an input that deep
+    stack: list[bool] = []  # True for a substitution, False for a plain subshell or group
+    subs = bt = esc = deepest = 0  # open substitutions, an open backtick, an open escaped backtick inside it
+    for i, ch in enumerate(text):
+        if ch == "(":
+            stack.append(i > 0 and text[i - 1] in "$<>")
+            subs += stack[-1]
+        elif ch == ")" and stack:
+            subs -= stack.pop()
+        elif ch == "`":
+            if i > 0 and text[i - 1] == "\\":
+                esc = (1 - esc) if bt else 0
+            else:
+                bt, esc = 1 - bt, 0
+        deepest = max(deepest, subs + bt + esc)
+    return deepest
+
+
+def _input_limit(text: str) -> tuple[str, str] | None:
+    if len(text.encode("utf-8", "replace")) > MAX_INPUT_BYTES or _nesting(text) > MAX_NESTING:
+        return _refuse("input-limit", f"input over {MAX_INPUT_BYTES} bytes or nested over {MAX_NESTING} levels of "
+                       "$( ) / backticks / <( ): the guard cannot check it in time. Put the command in a script "
+                       "file (Write tool) and run that file")
+    return None
 
 
 def _segments(cmd: str) -> list[list[str]]:
@@ -252,6 +290,10 @@ def _check_segment(seg: list[str], raw: str, env: dict[str, str]) -> tuple[str, 
 
 
 def check_bash(cmd: str, env: dict[str, str]) -> tuple[str, str] | None:
+    return _input_limit(cmd) or _scan_bash(cmd, env)
+
+
+def _scan_bash(cmd: str, env: dict[str, str]) -> tuple[str, str] | None:
     if PORT_RX.search(cmd):
         return _refuse("robot-ports", PORT_WHY)
     if DEV_RX.search(cmd):
@@ -311,6 +353,14 @@ def _check_ri_search(tool: str, path: str, env: dict[str, str]) -> tuple[str, st
 
 
 def decide(event: dict, env: dict[str, str] | None = None) -> tuple[str, str] | None:
+    data = event.get("tool_input") or {}
+    for key in ("command", "file_path", "notebook_path", "path", "pattern", "url"):  # every string parsed below
+        if hit := _input_limit(str(data.get(key, ""))):
+            return hit
+    return _decide(event, env)
+
+
+def _decide(event: dict, env: dict[str, str] | None) -> tuple[str, str] | None:
     env = dict(os.environ if env is None else env)
     if event.get("cwd"):
         env["PWD"] = event["cwd"]
