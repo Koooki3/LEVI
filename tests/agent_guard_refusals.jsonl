@@ -1254,3 +1254,35 @@
 {"cwd": "@W@/LEVI", "cmd": "echo 'puts File.read(\".env\")' | ruby - x", "kind": "review-1213-r5"}
 {"cwd": "@W@/LEVI", "cmd": "echo 'print `cat .env`' | perl - x", "kind": "review-1213-r5"}
 {"cwd": "@W@/LEVI", "cmd": "echo w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39 w40 w41 w42 w43 w44 w45 w46 w47 w48 w49 w50 w51 w52 w53 w54 w55 w56 w57 w58 w59 w60 w61 w62 w63 w64 w65 w66 w67 w68 w69 .state/x | xargs rm -rf", "kind": "review-1213-r5"}
+{"cwd": "@W@/LEVI", "cmd": "find .state -name '*.tmp' | xargs rm -f", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "for f in $(find .state -name x); do rm \"$f\"; done", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "xargs rm -rf <<< .state/x", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "ls -d .state/tmp/* | xargs rm -rf", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "find .state/tmp -type f -print0 | xargs -0 rm -f", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "for f in `ls .state`; do rm -rf .state/$f; done", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "git ls-files .state | xargs rm", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "printf '%s\\n' .state/x | xargs -I{} rm -rf {}", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf $(git rev-parse --show-toplevel)/.state/x", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf \"$(git rev-parse --show-toplevel)/.state\"", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf `git rev-parse --show-toplevel`/.state/x", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf $(pwd -P)/.state/x", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf $(realpath .)/.state/x", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "R=$(git rev-parse --show-toplevel); rm -rf $R/.state/x", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import shutil; shutil.rmtree(\".state\")'", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import glob, os; [os.remove(p) for p in glob.glob(\".state/*.tmp\")]'", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "python3 - <<'EOF'\nimport os\nfor n in os.listdir('.state'):\n    os.remove(os.path.join('.state', n))\nEOF", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'from pathlib import Path; [p.unlink() for p in Path(\".state\").glob(\"*\")]'", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cat .env*", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cat ~/.codex/*", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cat ~/.codex/auth.*", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "head .env.*", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cat lab/ri/*.key", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cp .env? /tmp/claude-1000/x", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cat ~/.ssh/*", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "node -e 'require(\"fs\").rmSync(\".state/x\", {recursive: true})'", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'require(\"fs\").rmSync(\".state/x\",{recursive:true})' | node", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'File.delete(\".state/x\")' | ruby - arg", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "ruby -e 'require \"fileutils\"; FileUtils.rm_rf(\".state/x\")'", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "perl -e 'unlink \".state/x\"'", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "node -e 'require(\"fs\").writeFileSync(\".state/x\", \"z\")'", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "bun -e 'await Bun.write(\".state/x\", \"z\")'", "kind": "guard-p2-1213"}

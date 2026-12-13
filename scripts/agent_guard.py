@@ -947,10 +947,23 @@ class _Refused(Exception):
         self.hit = hit
 
 
+TOP = "\0top"  # what ``$(git rev-parse --show-toplevel)`` gives: the checkout the directory is in (``_toplevel``)
+
+
+def _toplevel(cwd: str) -> str:
+    # The checkout root of a directory: a LEVI worktree, the LEVI main checkout, or the workspace project it is in.
+    m = re.match(rf"{re.escape(str(PRODUCT))}/lab/worktrees/[^/]+|{re.escape(str(PRODUCT))}(?=/|$)"
+                 rf"|{re.escape(str(WORKSPACE))}/[^/]+", cwd)
+    return m.group() if m else cwd
+
+
 @functools.lru_cache(maxsize=1 << 16)
 def _abs_at(word: str, cwd: str) -> str:
     # a leading ``?`` marks a directory the guard only suspects (see ``_E.unknown``): the path is read from the rest
-    return os.path.normpath(os.path.join(cwd.removeprefix("?"), os.path.expanduser(word)))
+    cwd = cwd.removeprefix("?")
+    if word.startswith(TOP):
+        word = _toplevel(cwd) + word[len(TOP):]
+    return os.path.normpath(os.path.join(cwd, os.path.expanduser(word)))
 
 
 def _braces(word: str) -> list[str]:
@@ -969,18 +982,23 @@ def _braces(word: str) -> list[str]:
     return out
 
 
-_EXPAND = re.compile(r"\$\{(\w+|[@*])(?::?[-=+?]([^{}]*))?\}|\$([A-Za-z_]\w*|\d|[@*])|\$\(\s*pwd\s*\)|`\s*pwd\s*`")
+_HERE = r"pwd(?:\s+-[LP])?|realpath(?:\s+\.)?|readlink\s+-f\s+\.|(?P<top>git\s+rev-parse\s+--show-toplevel)"
+_EXPAND = re.compile(rf"\$\{{(\w+|[@*])(?::?[-=+?]([^{{}}]*))?\}}|\$([A-Za-z_]\w*|\d|[@*])|\$\(\s*(?:{_HERE})\s*\)"
+                     rf"|`\s*(?:{_HERE.replace('?P<top>', '')})\s*`")
 
 
 def _expansions(word: str, values: dict[str, set[str]]) -> list[str]:
-    # The word with its parameter expansions replaced by what they may be: ``$PWD`` and ``$(pwd)`` the directory the
-    # command runs in, ``${X:-d}`` its default, a name the values this command assigned it (at most 16 spellings).
+    # The word with its parameter expansions replaced by what they may be: ``$PWD``, ``$(pwd)``, ``$(realpath .)`` the
+    # directory the command runs in, ``$(git rev-parse --show-toplevel)`` its checkout (``TOP``), ``${X:-d}`` its
+    # default, a name the values this command assigned it (at most 16 spellings).
     found = list(_EXPAND.finditer(word))
     if not found:
         return [word]
 
     def options(m: re.Match) -> list[str]:
         name = m.group(1) or m.group(3)
+        if m.group("top") or "rev-parse" in m.group():
+            return [TOP]
         if name is None or name == "PWD":
             return ["."]
         known = sorted(values.get(name, ()))
@@ -1018,6 +1036,28 @@ def _glob_part(pat: str, name: str) -> bool:
     return fnmatch.fnmatchcase(name, pat) or fnmatch.fnmatchcase(name + "x", pat)
 
 
+# Secret files by where they are (``SECRET`` names them when they are spelled out): a glob is checked against these.
+_SECRET_FILES = tuple(str(p) for p in (
+    HOME / ".codex" / "auth.json", HOME / ".netrc", HOME / ".git-credentials", HOME / ".ssh" / "id_rsa",
+    HOME / ".ssh" / "id_ed25519", HOME / ".config" / "gh" / "hosts.yml", HOME / ".cache" / "huggingface" / "token",
+    HOME / ".cache" / "huggingface" / "stored_tokens", PRODUCT / "lab" / "ri" / "ri-operator.key",
+    PRODUCT / ".state" / "human.key"))
+_SECRET_NAMES = (".env", ".env.local", ".env.production", ".credentials.json", ".git-credentials", ".netrc")
+
+
+def _secret_glob(path: str) -> bool:
+    # A glob (`.env*`, `~/.codex/*`, `lab/ri/*.key`) that can name a secret file: a dot-file glob that can be one of
+    # the secret dot files in any directory, or one of the secret files of this machine.
+    head, _, last = path.rpartition("/")
+    if not _GLOB.search(path):
+        return False
+    if last.startswith(".") and not _GLOB.search(head) and any(_glob_part(last, n) for n in _SECRET_NAMES):
+        return True
+    parts = path.split("/")
+    return any(len(f.split("/")) == len(parts) and all(_glob_part(p, n) for p, n in zip(parts, f.split("/"), strict=True))
+               for f in _SECRET_FILES)
+
+
 def _glob_hit(path: str) -> bool:
     # a glob (`LEVI/.sta*`, `~/.cl*/x`) that can name a read-only root or something inside it
     parts = path.split("/")
@@ -1025,26 +1065,38 @@ def _glob_hit(path: str) -> bool:
                for root in _RO_ROOTS)
 
 
-def _py_writes(text: str) -> bool:
-    # removes, writes, moves or copies a file, or runs a program that may (``os.system``, ``subprocess``)
-    return bool(re.search(r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]|\.rename\(|os\.replace"
-                          r"|os\.(?:rmdir|removedirs|renames|truncate|system|exec|spawn|popen)|shutil\.(?:move|copy)|subprocess"
-                          r"|\.rmdir\(|(?<![\w.])(?:remove|rmdir|removedirs|renames?|move|unlink)\(", text))
+# A script (python, node, bun, deno, ruby, perl) that removes, writes, moves or copies a file, or runs a program that may.
+_CODE_WRITES = re.compile(
+    r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]|\.rename\(|os\.replace"
+    r"|os\.(?:rmdir|removedirs|renames|truncate|system|exec|spawn|popen)|shutil\.(?:move|copy)|subprocess"
+    r"|\.rmdir\(|(?<![\w.])(?:remove|rmdir|removedirs|renames?|move|unlink)\("
+    r"|\.(?:rm|rmdir|unlink|writeFile|appendFile|rename|copyFile|cp|truncate)(?:Sync)?\(|createWriteStream"
+    r"|child_process|execSync|spawnSync|Bun\.(?:write|spawn)|Deno\.(?:remove|write\w*|rename|copyFile|run)"
+    r"|File\.(?:delete|unlink|write|rename)|FileUtils|Dir\.(?:rmdir|delete|unlink)|IO\.write"
+    r"|\brmdir\b|\brename\b|remove_tree|File::Path|open\s*\(?\s*[\w$]*\s*,?\s*['\"][>+]|\bsystem\b"
+)
+_STRINGS = re.compile(r"""(['"])([^'"\s]{1,200})\1""")  # a string with a space or a newline is prose, not a path
 
 
 @functools.lru_cache(maxsize=256)
-def _py_paths(text: str) -> tuple[str, ...]:
-    # The path-like tokens of a python text that removes or writes something (empty when it does not).
-    return tuple(dict.fromkeys(PY_PATHS.findall(text))) if _py_writes(text) else ()
+def _code_paths(text: str) -> tuple[str, ...]:
+    # The path-like tokens and string literals of a script that removes or writes something (empty when it does
+    # not): ``shutil.rmtree('.state')`` and ``glob('.state/*.tmp')`` name their paths in strings.
+    if not _CODE_WRITES.search(text):
+        return ()
+    return tuple(dict.fromkeys([*PY_PATHS.findall(text), *(m.group(2) for m in _STRINGS.finditer(text))]))
 
 
 _PY_C = re.compile(r"-[a-zA-Z]*c")  # ``-c``, or flags that end in it (``-Ic``, ``-uc``)
+_E_FLAG = re.compile(r"-[a-zA-Z]*e|--eval|-E|-p|--print")  # node/bun -e/-p, perl -e/-ne/-E, ruby -e
 
 
-def _py_code(atext: list[str], data: set[int]) -> list[str]:
-    # The words a python command runs as code: the ``-c`` string; with a script file or module the rest is its arguments.
+def _inline_code(verb: str, atext: list[str], data: set[int]) -> list[str]:
+    # The words an interpreter runs as code: python's ``-c`` string, the ``-e`` string of the others, deno's ``eval``;
+    # with a script file or module the rest is its arguments.
+    flag = _PY_C if verb.startswith("python") else _E_FLAG
     for k, a in enumerate(atext[:-1]):
-        if _PY_C.fullmatch(a):
+        if flag.fullmatch(a) or (k == 0 and verb == "deno" and a == "eval"):
             return [atext[k + 1]]
     if any(not a.startswith("-") for a in atext):
         return []
@@ -1282,6 +1334,24 @@ def _produced(node: tuple) -> list[str]:
                 out.append(r.body or "")
             elif r.op == "<<<":
                 out.append(r.target.text)
+    return out
+
+
+LISTERS = {"find", "ls", "fd", "fdfind", "tree", "du", "realpath", "readlink"}
+
+
+def _listed(node: tuple) -> list[str]:
+    # The paths a listing command writes into a pipe come from under its operands: ``find DIR | xargs rm`` removes
+    # what is in DIR, so DIR stands for them (``git ls-files DIR`` too).
+    out = []
+    for s in _simples(node):
+        texts = [w.text for w in s[2]]
+        i, _c, _s = _unwrap(texts)
+        if i >= len(texts):
+            continue
+        verb, rest = Path(texts[i]).name, texts[i + 1:]
+        if verb in LISTERS or (verb == "git" and "ls-files" in rest):
+            out += [a for a in rest if not a.startswith("-") and a != "ls-files"]
     return out
 
 
@@ -1645,7 +1715,7 @@ class _E:
             for c in self.dirs_for(tok, cwds, True):
                 self.spend(1)
                 a = _abs_at(tok, c)
-                if write and READ_ONLY.search(a):
+                if write and (READ_ONLY.search(a) or (_GLOB.search(tok) and _glob_hit(a))):
                     why = ("read-only", RO_WHY)
                 elif SECRET.search(a):
                     why = ("secrets", SECRET_WHY)
@@ -1658,6 +1728,13 @@ class _E:
                 note = f" (read from {c.removeprefix('?')}, where a cd in this command may leave it)" if c != self.pwd else ""
                 raise _Refused(_refuse(why[0], why[1] + note))
 
+    def secret_glob(self, word: str, cwds: frozenset) -> None:
+        for tok in self.spellings(word):
+            for c in self.dirs_for(tok, cwds, True):
+                self.spend(1)
+                if _secret_glob(_abs_at(tok, c)):
+                    raise _Refused(_refuse("secrets", SECRET_WHY))
+
     def scan(self, ws: list[_W], data: set[int], cwds: frozenset) -> None:
         if self.soft:
             return
@@ -1667,6 +1744,8 @@ class _E:
             self.text_hit(w.text)
             if not (w.text.startswith("-") and "=" not in w.text):
                 self.path_hit(w.text, cwds, False)
+                if w.glob:  # only an unquoted glob is expanded by the shell (a quoted `-k "a/.*"` is a pattern)
+                    self.secret_glob(w.text, cwds)
 
     # -- the tree ------------------------------------------------------------------------------------------------
     def ev(self, node: tuple, st: tuple) -> tuple:
@@ -1722,7 +1801,7 @@ class _E:
                 for text in made if verb else ():
                     self.interp_text(verb, text, argv, st[0] | self.late)
                 self.xargs(s, made, st)
-            made += _produced(stage)
+            made += [*_produced(stage), *_listed(stage)]
         n0, start = self.cds, st
         for s in stages[:-1]:
             self.ev(s, start)
@@ -1779,8 +1858,8 @@ class _E:
                 for s in w.subs:
                     self.sub(s, st)
             self.scan(head, set(), st[0])
-            if node[4]:
-                self.assign(node[4], [w.text for w in head])
+            if node[4]:  # ``for f in $(find DIR)``: f may be DIR or anything in it
+                self.assign(node[4], [t for w in head for t in (w.text, *_stand_in(w))])
             cur = st
         after = self.ev(body, cur)
         if self.cds != n0:  # a cd in a loop moves again on the next round
@@ -1855,6 +1934,8 @@ class _E:
             self.redir_path(r, cwds)
         if not words:
             return st, None
+        self.xargs(node, [r.body or "" if r.op != "<<<" else r.target.text for r in redirs
+                          if r.op in ("<<", "<<-", "<<<")], st)
         texts = [w.text for w in words]
         i, chdir, split = _unwrap(texts)
         for s in split:
@@ -2020,16 +2101,16 @@ class _E:
         return docs
 
     def interp_text(self, verb: str, text: str, argv: list[str], run: frozenset) -> None:
-        # A script an interpreter reads from stdin: its words are read as text and, for python, its writes as paths.
+        # A script an interpreter reads from stdin: its words are read as text and its writes as paths.
         self.text_hit(text)
-        if verb.startswith("python") and self.py_writes_protected(text, argv, run):
+        if self.code_writes_protected(text, argv, run):
             raise _Refused(_refuse("read-only", RO_WHY))
 
-    def py_writes_protected(self, text: str, argv: list[str], run: frozenset) -> bool:
-        # One decision for every python script given inline, by heredoc, here-string or pipe: it writes or removes a
-        # read-only path it names, or one of the command's words (which may be its sys.argv).
-        return any(self.protected(t, run, False) for t in _py_paths(text)) or (
-            _py_writes(text) and any(self.protected(t, run, True) for t in argv))
+    def code_writes_protected(self, text: str, argv: list[str], run: frozenset) -> bool:
+        # One decision for every script given inline, by heredoc, here-string or pipe, in any interpreter: it writes or
+        # removes a read-only path it names, or one of the command's words (which may be its argv).
+        return any(self.protected(t, run, False) for t in _code_paths(text)) or (
+            bool(_CODE_WRITES.search(text)) and any(self.protected(t, run, True) for t in argv))
 
     def feed_docs(self, docs: list[str], kind: str, script_file: str, run_st: tuple) -> None:
         run = run_st[0]
@@ -2043,7 +2124,7 @@ class _E:
                     self.code(text, run_st)
                 except _Unparsed:
                     pass
-            elif script_file == "py" and any(self.protected(t, run, False) for t in _py_paths(text)):
+            elif script_file == "py" and any(self.protected(t, run, False) for t in _code_paths(text)):
                 raise _Refused(_refuse("read-only", RO_WHY))
             else:
                 self.soft_text(text, run_st)
@@ -2093,9 +2174,9 @@ class _E:
             return True
         if verb == "find" and any(a in ("-delete", "-exec", "-execdir") for a in atext) and any_protected(every):
             return True
-        if INTERP.fullmatch(verb) and verb.startswith("python"):
+        if INTERP.fullmatch(verb):
             argv = [t for w in args for t in (w.text, *_stand_in(w))]
-            return self.py_writes_protected("\n".join([*_py_code(atext, data), *docs]), argv, run)
+            return self.code_writes_protected("\n".join([*_inline_code(verb, atext, data), *docs]), argv, run)
         return False
 
     def blind_walk(self, verb: str, args: list[_W], atext: list[str], data: set[int], run: frozenset) -> None:

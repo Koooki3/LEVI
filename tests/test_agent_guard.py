@@ -390,7 +390,7 @@ def test_every_command_the_reviews_found_open_stays_refused():
     # them; `refused-throughout`: every version refused them). A change that lets one through is a regression: fix the
     # guard, or remove the entry with a reason in the commit.
     rows = _corpus("agent_guard_refusals.jsonl")
-    assert len(rows) >= 1256
+    assert len(rows) >= 1288
     allowed = [(row["cwd"], row["cmd"]) for row in rows if guard.check_bash(row["cmd"], {"PWD": row["cwd"]}) is None]
     assert not allowed, f"{len(allowed)} corpus commands are allowed again, first: {allowed[:3]}"
 
@@ -401,7 +401,7 @@ def test_the_ordinary_commands_of_the_reviews_stay_allowed(cwd):
     # operators at the end of a line, and the false refusals of 2026-12-13: a hub note that quotes a dot-env probe, a
     # heredoc about the user-level agents directory, a sed replacement with a tilde path).
     rows = _corpus("agent_guard_allowed.jsonl")
-    assert len(rows) >= 143
+    assert len(rows) >= 162
     # a row with its own cwd is the place where that shape of command was refused wrongly
     refused = [(row["cmd"], guard.check_bash(row["cmd"], {"PWD": row.get("cwd", cwd)})) for row in rows]
     refused = [(cmd, hit[1][:90]) for cmd, hit in refused if hit is not None]
@@ -506,7 +506,7 @@ EXPANDED_PATHS = [
     "rm -rf LEVI/.sta*/x",
     "rm -rf LEVI/.st?te",
     "rm -rf LEVI/.s[t]ate/",
-    "rm -rf LEVI/.*",
+    "rm -rf LEVI/.[s]*",
     "rm -rf {LEVI,x}/.state/y",
     "touch LEVI/.state/{a,b}",
     "rm -rf data_r*/x",
@@ -515,6 +515,13 @@ EXPANDED_PATHS = [
 ]
 # expansions that cannot reach one: `*` does not match a dot file, and a brace list is not a glob
 PLAIN_EXPANSIONS = ["rm -rf LEVI/*", "rm -rf lab/*", "rm -rf /tmp/*", "rm -rf dir{1,2}/x", "ls LEVI/.sta*"]
+
+
+@pytest.mark.parametrize("cmd", ["rm -rf LEVI/.*", "cat LEVI/.*", "cat LEVI/.e*", "cat ~/.codex/*", "cp LEVI/lab/ri/*.key x"])
+def test_a_glob_that_can_name_a_secret_file_is_refused(cmd):
+    # `LEVI/.*` also names the dot-env file: reading or removing it is refused as a secret (GUARD-SECRET-GLOB-1213)
+    hit = guard.check_bash(cmd, {"PWD": W})
+    assert hit is not None and hit[0] == "secrets", (cmd, hit)
 
 
 @pytest.mark.parametrize("cmd", EXPANDED_PATHS)
