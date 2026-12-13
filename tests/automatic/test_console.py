@@ -828,6 +828,38 @@ def test_terminal_transport_stops_reading_when_stopped():
     assert keys.depth == 0
 
 
+class HungUpKeys:
+    # console.Keys.poll returns "\\x04" on every call once the terminal went away
+
+    def __init__(self, limit):
+        self.calls = 0
+        self.limit = limit
+
+    def poll(self, timeout):
+        self.calls += 1
+        if self.calls > self.limit:
+            raise AssertionError("the transport keeps polling a hung-up terminal")
+        return "\x04"
+
+    def flush(self):
+        pass
+
+    @contextlib.contextmanager
+    def cbreak(self):
+        yield
+
+
+def test_terminal_transport_stops_reading_a_hung_up_terminal():
+    # HUMAN-ADAPTER-HANGUP-BUSYLOOP-1213: a hang-up while a question waited made _poll spin on EOF for ever
+    keys = HungUpKeys(limit=50)
+    transport = human.TerminalTransport(keys, lambda t: None)
+    transport.ask(question(("a",)))
+    assert transport.take_answers() == []
+    assert keys.calls == 1
+    assert transport.take_answers() == [] and keys.calls == 1  # never read again
+    assert transport.waiting()
+
+
 def test_terminal_transport_warns_once_per_status_change():
     said = []
     status = ["red"]

@@ -404,6 +404,7 @@ class TerminalTransport:
         self._ready: list = []
         self._delivered: set = set()
         self._last_status = None
+        self._hung_up = False
 
     def reachable(self):
         return True
@@ -487,7 +488,7 @@ class TerminalTransport:
             self.say(self.t("scene_withdrawn_other", reason=reason))
 
     def take_answers(self) -> list:
-        if self._pending is not None and not self.stopped():
+        if self._pending is not None and not self.stopped() and not self._hung_up:
             self._poll()
         warning = self.status()
         if warning != self._last_status:
@@ -502,6 +503,11 @@ class TerminalTransport:
         while self._pending is not None:
             key = self.keys.poll(0)
             if key is None:
+                return
+            if key == "\x04":
+                # The terminal went away (console.poll returns EOF as \x04 on every call from then on): stop reading
+                # it, or this loop spins a CPU on the robot host. The question stays open for its timeout or the page.
+                self._hung_up = True
                 return
             self._handle(key)
 
