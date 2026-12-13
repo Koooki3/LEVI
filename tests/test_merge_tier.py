@@ -25,7 +25,7 @@ SCRIPT = ROOT / "scripts" / "merge_tier.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
 # CI steps that prepare the runner or report on it rather than check the code (exact command starts).
 SETUP = (
-    "sudo apt-get ",
+    "scripts/ci_install_ffmpeg.sh",
     "mkdir -p .state/tmp/build",
     "python3 scripts/ci_junit_summary.py ",
 )
@@ -36,7 +36,7 @@ def norm(command: str) -> str:
     return " ".join(command.split())
 
 
-def ci_commands() -> list[str]:
+def ci_commands(text: str) -> list[str]:
     """The shell commands of every `run:` step: a `|` block line by line, a `>` block folded into one,
     a line ending in a backslash joined with the next, and `a && b` split into a and b."""
     commands: list[str] = []
@@ -56,7 +56,7 @@ def ci_commands() -> list[str]:
             norm(part) for x in joined for part in x.split("&&") if part.strip()
         )
 
-    for line in WORKFLOW.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         if block is not None:
             if not line.strip() or len(line) - len(line.lstrip()) > indent:
                 if line.strip():
@@ -83,7 +83,7 @@ def all_legs():
 
 
 def test_the_parser_reads_every_kind_of_step():
-    cmds = ci_commands()
+    cmds = ci_commands(WORKFLOW.read_text(encoding="utf-8"))
     assert "bun run validate" in cmds
     assert any(
         c.startswith("uv run --no-sync pytest -n 4 --dist loadfile --basetemp")
@@ -95,13 +95,18 @@ def test_the_parser_reads_every_kind_of_step():
     assert any(
         c.startswith("uv run --no-sync pytest $files --basetemp") for c in cmds
     )  # backslash
-    assert any(
-        c.startswith("sudo apt-get") and "install" in c for c in cmds
-    )  # && split
+    assert "scripts/ci_install_ffmpeg.sh" in cmds  # plain step
+
+
+def test_the_parser_splits_a_chain_into_its_commands():
+    # The workflow has no `a && b` step since the ffmpeg install moved into a script; the split
+    # stays covered on a step of the shape it had (.github/workflows/test.yml before ci-diag).
+    text = "    steps:\n      - run: sudo apt-get update && sudo apt-get install -y ffmpeg\n"
+    assert ci_commands(text) == ["sudo apt-get update", "sudo apt-get install -y ffmpeg"]
 
 
 @pytest.mark.parametrize(
-    "command", [c for c in ci_commands() if not c.startswith(SETUP)]
+    "command", [c for c in ci_commands(WORKFLOW.read_text(encoding="utf-8")) if not c.startswith(SETUP)]
 )
 def test_every_ci_command_has_a_leg(command):
     mirrors = [leg.id for leg in all_legs() if command in {norm(c) for c in leg.ci}]
@@ -113,7 +118,7 @@ def test_every_ci_command_has_a_leg(command):
 
 
 def test_every_ci_text_of_a_leg_is_a_ci_command():
-    cmds = set(ci_commands())
+    cmds = set(ci_commands(WORKFLOW.read_text(encoding="utf-8")))
     stale = [
         (leg.id, ci) for leg in all_legs() for ci in leg.ci if norm(ci) not in cmds
     ]
