@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import scaled
 
 TOOL = Path(__file__).resolve().parent.parent / "scripts" / "negative_control.py"
 CHECK = "import lib, sys; sys.exit(0 if lib.VALUE == 2 else 1)"
@@ -122,7 +123,7 @@ def sleeping(repo: Path, tmp_path: Path):
             stderr=subprocess.PIPE,
             text=True,
         )
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + scaled(30)
         while not pidfile.exists() or not pidfile.read_text():
             assert tool.poll() is None
             assert time.monotonic() < deadline
