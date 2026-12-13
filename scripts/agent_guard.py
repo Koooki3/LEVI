@@ -1073,8 +1073,12 @@ _CODE_WRITES = re.compile(
     r"|\.(?:rm|rmdir|unlink|writeFile|appendFile|rename|copyFile|cp|truncate)(?:Sync)?\(|createWriteStream"
     r"|child_process|execSync|spawnSync|Bun\.(?:write|spawn)|Deno\.(?:remove|write\w*|rename|copyFile|run)"
     r"|File\.(?:delete|unlink|write|rename)|FileUtils|Dir\.(?:rmdir|delete|unlink)|IO\.write"
-    r"|(?<![\w.'\"$])(?:rmdir|rename|system)(?!\(\))\s{0,40}(?:[\"'$(@*]|q[wqx]?\W)|Kernel\.system|remove_tree|File::Path"
-    r"|\bopen\s{0,8}\(?\s{0,8}(?:my\s{1,8})?[$\w]{0,40}\s{0,8},\s{0,8}['\"]\s{0,8}[>+]"
+    # perl/ruby call forms: ``system(`` anywhere, ``system "..."`` / ``qw(...)`` / ``@ARGV`` where a statement starts
+    # (not "the file system (ext4)" in a string)
+    r"|(?<![\w.'\"$])(?:rmdir|rename|system)\((?!\))|(?:^|[;{])[ \t]*(?:rmdir|rename|system)\s{1,40}(?:[\"'$@*]|q[wqx]?\W)"
+    r"|Kernel\.system|remove_tree|File::Path"
+    r"|\bopen\s{0,8}\(?\s{0,8}(?:my\s{1,8})?[$\w]{0,40}\s{0,8},\s{0,8}['\"]\s{0,8}[>+]",
+    re.MULTILINE,
 )
 _STRINGS = re.compile(r"""(['"])([^'"\s]{1,200})\1""")  # a string with a space or a newline is prose, not a path
 
@@ -1376,6 +1380,15 @@ _FIND_NAME = {"-name", "-iname"}
 _FIND_PATH = {"-path", "-ipath", "-wholename", "-iwholename"}
 
 
+def _find_excluded(rest: list[str], j: int) -> bool:
+    # The test at ``j`` names what the find leaves out: it is negated an odd number of times (``! -path P``), or it
+    # is ``-path P -prune -o ...`` (without ``-o`` a pruned match is itself printed).
+    k = j
+    while k > 0 and rest[k - 1] in ("!", "-not"):
+        k -= 1
+    return (j - k) % 2 == 1 or (rest[j + 2:j + 3] == ["-prune"] and rest[j + 3:j + 4] in (["-o"], ["-or"]))
+
+
 def _find_names(rest: list[str]) -> list[str]:
     # What a find names: its start folders, anything in them, and what its -name and -path patterns match there
     # (``find . -name '.env*'`` names ``./.env*``).
@@ -1384,9 +1397,7 @@ def _find_names(rest: list[str]) -> list[str]:
         k += 1
     end = next((j for j in range(k, len(rest)) if rest[j].startswith("-") or rest[j] in ("(", "!")), len(rest))
     starts = rest[k:end] or ["."]
-    # a test after ``!`` / ``-not``, or before ``-prune``, names what the find leaves out
-    kept = [j for j in range(end, len(rest) - 1)
-            if rest[max(j - 1, 0):j] not in (["!"], ["-not"]) and rest[j + 2:j + 3] != ["-prune"]]
+    kept = [j for j in range(end, len(rest) - 1) if not _find_excluded(rest, j)]
     names = [rest[j + 1] for j in kept if rest[j] in _FIND_NAME]
     paths = [rest[j + 1] for j in kept if rest[j] in _FIND_PATH]
     out = []

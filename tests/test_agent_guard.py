@@ -550,6 +550,14 @@ P2_REFUSED = [
     ("ruby -e 'Kernel.system(\"rm\", \"-rf\", \".state/x\")'", "read-only"),
     ("perl -e 'system qw(rm -rf .state/x)'", "read-only"),
     ("perl -e 'system @ARGV' rm -rf .state/x", "read-only"),
+    # re-review ed19ee8f M1: without -o a pruned match is itself printed; an even number of ! cancels out
+    ("find . -name '.env*' -prune | xargs cat", "secrets"),
+    ("find . -name '.env*' -prune -exec cat {} +", "secrets"),
+    ("find . -path './.state/*' -prune | xargs rm -rf", "secrets"),  # `.state/*` also names the human key
+    ("find . -name .state -prune -print | xargs rm -rf", "read-only"),
+    ("for f in $(find . -name .state -prune); do rm -rf $f; done", "read-only"),
+    ("find . ! ! -name '.env*' | xargs cat", "secrets"),
+    ("find . -not -not -path './.state/*' | xargs rm", "secrets"),
 ]
 # Review B5 and its follow-ups: read-only scripts, listings and copies out of a protected place stay allowed.
 P2_ALLOWED = [
@@ -571,6 +579,11 @@ P2_ALLOWED = [
     ("find . -name '*.tmp' -not -path '*/.state/*' | xargs rm -f", "LEVI"),
     ("find . -name '*.py' ! -name '.env*' | xargs wc -l", "LEVI"),
     ("find . -path ./.state -prune -o -name '*.md' -print | xargs wc -l", "LEVI"),
+    ("find . -path ./.state -prune -o -name '*.tmp' -print | xargs rm -f", "LEVI"),
+    ("find . -name __pycache__ -prune -exec rm -rf {} +", ""),
+    ("python3 - <<'EOF'\nprint('operating system (Linux)')\nprint(open('.state/x.json').read())\nEOF", "LEVI"),
+    ("python3 - <<'EOF'\n# system *\nprint(\"the system \\\"x\\\"\", open('.state/x.json').read())\nEOF", "LEVI"),
+    ("find . -name node_modules -prune -print | xargs rm -rf", ""),
     # H1: python's open(...) followed by a '>' string is a read
     ("python3 -c \"import sys; print(open(sys.argv[1]).read().split('>')[0])\" .state/x.html", "LEVI"),
 ]
