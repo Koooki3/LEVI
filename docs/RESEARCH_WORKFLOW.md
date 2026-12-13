@@ -21,7 +21,7 @@ LEVI is developed with two pinned, unmodified upstream tools:
 | You are about to | Use |
 |---|---|
 | change code, docs or configuration | EI (the `engineering-workflow` skill, `ewk.py run` evidence, the merge tier) |
-| write that a change is faster, smaller or better by some number | `scripts/ri_levi.py claim` first, then cite its verdict |
+| write that a change is faster, smaller or better by some number in a decision, a commit message, a report or outside text | `scripts/ri_levi.py claim` first, then cite its verdict (a temporary timing taken while debugging needs no claim) |
 | state that an invariant holds, with a proof or exhaustive check | `scripts/ri_levi.py attest` |
 | evaluate on a frozen or held-out set | not through RI yet: the existing rules for those sets apply |
 
@@ -91,6 +91,14 @@ Timings on a shared machine are noisy: use at least six pairs, run under `nice -
 prefer `--aggregate min` (every pair must clear the threshold) for a claim others will rely on. A
 comparison with a control arm (for example a direct call without LEVI) is a claim whose base is the
 control.
+
+For an evaluation round of LEVI itself (moved from `LEVI/lab/AGENTS.md` R10 and R13): every round
+has a control arm that does not go through LEVI (same model, decoding, episodes and scoring, never
+on the GPU at the same time), recorded as the base of the claim; quality, wall-clock, local and
+external tokens (separately) and blocking problems are recorded; the target is labelling quality per
+unit time. When a change comes from error analysis on the test set and the gain of the last rounds
+is below about 0.02, no further round is opened: wrap up and report. The round procedure is in
+`LEVI/lab/levi-hub/manual/experiment-record.md`.
 
 ## An attestation
 

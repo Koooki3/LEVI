@@ -18,7 +18,7 @@ LEVI 的开发使用两个钉住版本、不做修改的上游工具：
 | 你要做的事 | 用 |
 |---|---|
 | 改代码、文档或配置 | EI（`engineering-workflow` 技能、`ewk.py run` 证据、合并档位） |
-| 写“某改动更快、更小或更好多少” | 先跑 `scripts/ri_levi.py claim`，再引用它的结论 |
+| 在决策、提交说明、报告或对外文字里写“某改动更快、更小或更好多少” | 先跑 `scripts/ri_levi.py claim`，再引用它的结论（调试过程中的临时计时不需要） |
 | 说明某个不变量成立，并附证明或穷举检查 | `scripts/ri_levi.py attest` |
 | 在冻结集或留出集上评测 | 暂不经过 RI：仍按这些集合现有的规则 |
 
@@ -75,6 +75,8 @@ scripts/dev-env.sh                      # uv sync --group dev --group research�
 
 共享机器上的计时有噪声：至少六对，在 `nice -n 19 taskset` 下运行；别人要依赖的结论优先用
 `--aggregate min`（每一对都要过阈值）。和对照组比较（例如不经 LEVI 的直接调用）就是以对照组为基线的一条结论。
+
+LEVI 自身的评测轮（原 `LEVI/lab/AGENTS.md` R10、R13）：每轮配一个不经 LEVI 的对照组（同模型、解码、片段、评分，不同时占 GPU），作为结论的基线；记录质量、墙钟、本地 token 与外部 token（分开记）和阻塞问题；目标是每单位时间的标注质量。改动来自测试集错误分析、且近几轮增益低于约 0.02 时，不开下一轮，收束并报告。轮次流程见 `LEVI/lab/levi-hub/manual/experiment-record.md`。
 
 ## 一条验证记录（attest）
 
