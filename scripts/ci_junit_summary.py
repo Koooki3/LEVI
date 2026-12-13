@@ -8,7 +8,10 @@ message is often only ``assert False``, so each failed test also carries its
 pytest ``E`` lines (with the ``where`` lines of the assertion rewrite), its
 crash location, its duration and the runner's load average (a failure that
 only happens on a loaded runner shows up as a high load). No ``--showlocals``:
-the repository is public and local variables can hold paths or secrets.
+the repository is public and local variables can hold paths or secrets, and
+home directories and token-shaped strings are scrubbed from what is published.
+A missing, empty or truncated junit (pytest killed) gives an "unreadable"
+summary and one annotation, and exit status 0: the pytest step already failed.
 Standard library only: it runs with the runner's system Python, before or
 without the venv.
 """
@@ -31,6 +34,15 @@ MAX_DETAIL_CHARS = 1500
 _E_LINE = re.compile(r"^E(\s|$)")
 _WHERE_LINE = re.compile(r"^\s*\+\s+(where|and)\s")
 _LOCATION = re.compile(r"^[^\s:]+\.py:\d+: ")
+# The repository is public and an ``E`` line can show a path or the value of a
+# variable (assertion rewriting prints both sides), so home directories and
+# token-shaped strings are scrubbed before anything is published.
+_HOME = re.compile(r"(?:/home|/Users)/[^/\s]+/")
+_TOKEN = re.compile(r"(?<!\w)(?:ghp_|gho_|github_pat_|sk-|hf_)[\w-]{16,}")
+
+
+def scrub(text: str) -> str:
+    return _TOKEN.sub("<redacted>", _HOME.sub("~/", text))
 
 
 def _annotations_module():
@@ -87,16 +99,29 @@ def failures(path: Path) -> tuple[dict[str, int], list[dict[str, str]]]:
                     continue
                 message = (node.get("message") or node.text or "").strip()
                 first = message.splitlines()[0] if message else ""
+                name = f"{case.get('classname', '')}::{case.get('name', '')}"
                 bad.append(
                     {
                         "kind": kind,
-                        "name": f"{case.get('classname', '')}::{case.get('name', '')}",
-                        "first": first[:MAX_MESSAGE],
-                        "detail": detail(node.text or ""),
+                        "name": scrub(name),
+                        "first": scrub(first[:MAX_MESSAGE]),
+                        "detail": scrub(detail(node.text or "")),
                         "seconds": case.get("time", "?"),
                     }
                 )
     return totals, bad
+
+
+def read(path: Path) -> tuple[dict[str, int], list[dict[str, str]]] | str:
+    """The totals and failed cases, or the reason the file cannot be used."""
+    if not path.is_file():
+        return "file missing (pytest did not finish)"
+    try:
+        return failures(path)
+    except OSError as error:
+        return scrub(f"{type(error).__name__}: {error.strerror or error}")
+    except ET.ParseError as error:
+        return f"not valid XML, pytest was probably killed ({error})"
 
 
 def facts(case: dict[str, str], load: str) -> str:
@@ -110,10 +135,11 @@ def fence(text: str) -> str:
 
 
 def summary(path: Path, load: str | None = None) -> str:
-    if not path.is_file():
-        return f"### pytest\n\nNo JUnit file at `{path}` (pytest did not finish).\n"
+    got = read(path)
+    if isinstance(got, str):
+        return f"### pytest\n\nJUnit file unreadable: {cell(got)}\n\n`{cell(scrub(str(path)), code=True)}`\n"
+    totals, bad = got
     load = load_average() if load is None else load
-    totals, bad = failures(path)
     lines = [
         "### pytest",
         "",
@@ -144,12 +170,15 @@ def summary(path: Path, load: str | None = None) -> str:
 
 def annotations(path: Path, load: str | None = None) -> list[str]:
     """One ``::error`` line per failed test (GitHub keeps 10 per step)."""
-    if not path.is_file():
-        return []
     ann = _annotations_module()
+    got = read(path)
+    if isinstance(got, str):
+        return [
+            f"::error title={ann.escape_prop('pytest: no usable junit.xml')}::{ann.escape_data(got)}"
+        ]
     load = load_average() if load is None else load
     out = []
-    for case in failures(path)[1][: ann.MAX_ANNOTATIONS]:
+    for case in got[1][: ann.MAX_ANNOTATIONS]:
         body = "\n".join(
             part for part in (case["first"], case["detail"], facts(case, load)) if part
         )

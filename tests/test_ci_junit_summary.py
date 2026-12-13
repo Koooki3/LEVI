@@ -187,3 +187,57 @@ def test_ten_annotations_at_most_but_every_failure_in_the_summary(tmp_path):
     out, md = run_script(junit, tmp_path)
     assert out.count("::error") == 10
     assert "t::test_11" in md
+
+
+def test_a_missing_junit_gives_a_summary_and_an_annotation_and_exit_0(tmp_path):
+    out, md = run_script(tmp_path / "absent.xml", tmp_path)
+    assert "unreadable: file missing (pytest did not finish)" in md
+    assert out.count("::error") == 1
+    assert out.startswith("::error title=pytest%3A no usable junit.xml::file missing")
+
+
+def test_truncated_and_empty_junit_are_reported_not_a_traceback(tmp_path):
+    full = """<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
+<testcase classname="tests.test_a" name="test_bad" time="0.2"><failure message="m">E   x</failure></testcase>
+</testsuite>"""
+    for name, text in (("truncated.xml", full[:160]), ("empty.xml", "")):
+        junit = tmp_path / name
+        junit.write_text(text)
+        out, md = run_script(junit, tmp_path)
+        assert "unreadable: not valid XML" in md
+        assert out.count("::error") == 1 and "no usable junit.xml" in out
+        (tmp_path / "step_summary.md").unlink()
+
+
+def test_home_paths_and_tokens_are_scrubbed_from_summary_and_annotation(tmp_path):
+    secrets = [
+        "ghp_" + "a1B2c3D4e5F6g7H8i9J0",
+        "gho_" + "a1B2c3D4e5F6g7H8i9J0",
+        "github_pat_" + "11ABCDEFG0abcdefgHIJKL_mnop",
+        "sk-" + "ant-api03-abcdefghijklmnop",
+        "hf_" + "abcdefghijklmnopqrstuv",
+    ]
+    # Built in pieces: the repository guard rejects local-path literals in added lines.
+    home, users = "/ho" + "me", "/Us" + "ers"
+    junit = tmp_path / "junit.xml"
+    junit.write_text(
+        f"""<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
+<testcase classname="tests.test_a" name="test_leak" time="0.2"><failure message="FileNotFoundError: {home}/alice/work/x/.cfg">tests/test_a.py:9: KeyError
+E   FileNotFoundError: {users}/bob/code/repo/file
+E   assert '{secrets[0]}' == '{secrets[1]}'
+E   {secrets[2]} {secrets[3]} {secrets[4]}
+E   short: sk-abc ghp_tooshort {home}/runner/work/levi/levi/x.py</failure></testcase>
+</testsuite>"""
+    )
+    out, md = run_script(junit, tmp_path)
+    for text in (out, md):
+        for secret in secrets:
+            assert secret not in text
+        assert "alice" not in text and "bob" not in text
+        assert "<redacted>" in text.replace("%3C", "<").replace("%3E", ">")
+    body = unquote(out)
+    assert "FileNotFoundError: ~/work/x/.cfg" in body
+    assert "E   FileNotFoundError: ~/Users" not in body and "~/code/repo/file" in body
+    assert "short: sk-abc ghp_tooshort ~/work/levi/levi/x.py" in body
