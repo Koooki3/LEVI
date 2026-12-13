@@ -224,11 +224,11 @@ def test_home_paths_and_tokens_are_scrubbed_from_summary_and_annotation(tmp_path
     junit.write_text(
         f"""<?xml version="1.0" encoding="utf-8"?>
 <testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
-<testcase classname="tests.test_a" name="test_leak" time="0.2"><failure message="FileNotFoundError: {home}/alice/work/x/.cfg">tests/test_a.py:9: KeyError
+<testcase classname="tests.test_a" name="test_leak" time="0.2"><failure message="FileNotFoundError: {home}/alice/policy/x/.cfg">tests/test_a.py:9: KeyError
 E   FileNotFoundError: {users}/bob/code/repo/file
 E   assert '{secrets[0]}' == '{secrets[1]}'
 E   {secrets[2]} {secrets[3]} {secrets[4]}
-E   short: sk-abc ghp_tooshort {home}/runner/work/levi/levi/x.py</failure></testcase>
+E   short: sk-abc ghp_tooshort {home}/runner/policy/levi/x.py</failure></testcase>
 </testsuite>"""
     )
     out, md = run_script(junit, tmp_path)
@@ -238,6 +238,6 @@ E   short: sk-abc ghp_tooshort {home}/runner/work/levi/levi/x.py</failure></test
         assert "alice" not in text and "bob" not in text
         assert "<redacted>" in text.replace("%3C", "<").replace("%3E", ">")
     body = unquote(out)
-    assert "FileNotFoundError: ~/work/x/.cfg" in body
+    assert "FileNotFoundError: ~/policy/x/.cfg" in body
     assert "E   FileNotFoundError: ~/Users" not in body and "~/code/repo/file" in body
-    assert "short: sk-abc ghp_tooshort ~/work/levi/levi/x.py" in body
+    assert "short: sk-abc ghp_tooshort ~/policy/levi/x.py" in body
