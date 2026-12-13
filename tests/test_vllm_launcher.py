@@ -35,13 +35,24 @@ def venv(tmp_path, monkeypatch):
     root = tmp_path / "venv-vllm"
     (root / "bin").mkdir(parents=True)
     record = tmp_path / "called.json"
+    # The server runs from a file whose name holds "vllm" (serve.sh --stop
+    # signals only such a command line). Renaming argv[0] with `exec -a vllm`
+    # made Python resolve itself through PATH to this bash script: it lost the
+    # venv and its exec_prefix, and on CI it died importing datetime.
+    server = root / "bin/vllm_fake_server.py"
+    server.write_text(
+        "import json, sys\n"
+        f"json.dump({{'prefix': sys.prefix}}, open({str(tmp_path / 'server.json')!r}, 'w'))\n"
+        "from levi.live.fakevlm import main\n"
+        "main(sys.argv[1:])\n"
+    )
     fake = root / "bin/vllm"
     fake.write_text(
         f"""#!/usr/bin/env bash
 port=""; prev=""
 for a in "$@"; do [[ "$prev" == "--port" ]] && port="$a"; prev="$a"; done
 "{sys.executable}" -c 'import json,os,sys; json.dump({{"argv": sys.argv[1:], "env": {{k: v for k, v in os.environ.items() if k.startswith(("LEVI_VLLM", "VLLM_SERVER", "GPU_UTIL", "PORT"))}}}}, open("{record}", "w"))' "$@"
-exec -a vllm "{sys.executable}" -m levi.live.fakevlm --port "$port"
+exec "{sys.executable}" "{server}" --port "$port"
 """
     )
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
@@ -97,6 +108,8 @@ def test_the_shipped_launcher_keeps_the_contract_levi_live_relies_on(
         while time.time() < deadline and not gpumgr.healthy(c.vllm.port):
             time.sleep(0.1)
         assert gpumgr.healthy(c.vllm.port)
+        # The fake server runs in the interpreter environment of this test.
+        assert json.loads((tmp_path / "server.json").read_text()) == {"prefix": sys.prefix}
         called = json.loads(record.read_text())
         argv, env = called["argv"], called["env"]
         assert argv[:2] == ["serve", c.vllm.model]
