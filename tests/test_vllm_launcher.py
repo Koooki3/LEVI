@@ -107,7 +107,13 @@ def test_the_shipped_launcher_keeps_the_contract_levi_live_relies_on(
         deadline = time.monotonic() + scaled(20)
         while time.monotonic() < deadline and not gpumgr.healthy(c.vllm.port):
             time.sleep(0.1)
-        assert gpumgr.healthy(c.vllm.port), (c.vllm.port, vllm.state, vllm.error)
+        log = Path(c.vllm.pid_dir) / f"vllm_{c.vllm.port}.log"
+        assert gpumgr.healthy(c.vllm.port), (
+            c.vllm.port,
+            vllm.state,
+            vllm.error,
+            log.read_text()[-1500:] if log.exists() else "no log",
+        )
         # The fake server runs in the interpreter environment of this test.
         assert json.loads((tmp_path / "server.json").read_text()) == {"prefix": sys.prefix}
         called = json.loads(record.read_text())
