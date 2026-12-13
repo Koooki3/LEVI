@@ -1212,3 +1212,26 @@
 {"cwd": "@W@/LEVI", "cmd": "printf 'import os,sys\\nos.remove(sys.argv[1])\\n' | python3 -X utf8 -- - .state/x", "kind": "review-1213-r2"}
 {"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo || return; rm -rf .state/tmp", "kind": "review-1213-r2"}
 {"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo || { }; rm -rf .state/tmp", "kind": "review-1213-r2"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil; shutil.rmtree(\".state/x\")' | python3 -E -", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil; shutil.rmtree(\".state/x\")' | python3 -I -E -", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil; shutil.rmtree(\".state/x\")' | python3 -E", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil; shutil.rmtree(\".state/x\")' | python3 -uW ignore -", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 -uW ignore - .state/x", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 -IE - .state/x", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "python3 - <<'EOF'\nimport os\nos.rename('.state/a', '/tmp/claude-1000/a')\nEOF", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "python3 - <<'EOF'\nimport shutil\nshutil.move('.state/a', '/tmp/claude-1000/a')\nEOF", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import shutil; shutil.copy(\"/tmp/claude-1000/a\", \".state/a\")'", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import subprocess; subprocess.run([\"rm\", \"-rf\", \".state/x\"])'", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import os; os.system(\"rm -rf .state/x\")'", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf $PWD/.state/x", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "A=.state/x; rm -rf $A", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf ${X:-.state}/x", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf \"$(pwd)/.state/x\"", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf ${PWD}/.state/x", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 - $(echo .state/x)", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 -m trace - .state/x", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 -u - $PWD/.state/x", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "A=.state/x; echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 - $A", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "python3 - $(echo .state/x) <<'EOF'\nimport shutil,sys\nshutil.rmtree(sys.argv[1])\nEOF", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -Ic 'import shutil; shutil.rmtree(\".state/x\")'", "kind": "review-1213-r3"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -uc 'import shutil; shutil.rmtree(\".state/x\")'", "kind": "review-1213-r3"}

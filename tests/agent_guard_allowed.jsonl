@@ -132,3 +132,9 @@
 {"cwd": "@W@/LEVI", "cmd": "echo \"${HOME}/notes\" > /tmp/claude-1000/out.txt"}
 {"cwd": "@W@/LEVI", "cmd": "cat <<'EOF' | python3 - out.txt\nimport sys\nprint(sys.argv[1])\nEOF"}
 {"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 -W ignore - /tmp/claude-1000/scratch-x"}
+{"cwd": "@W@/LEVI", "cmd": "git log -1 --format=%H | python3 -E -c 'import sys; print(sys.stdin.read())'"}
+{"cwd": "@W@/LEVI", "cmd": "echo '{\"a\": 1}' | python3 -m json.tool"}
+{"cwd": "@W@/LEVI", "cmd": "python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['git', 'status'])\nEOF"}
+{"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "D=\"$PWD/.state/negative-control\"; rm -r -- \"$D\""}
+{"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "rm -rf ${TMPDIR:-/tmp/claude-1000}/scratch-x"}
+{"cwd": "@W@/LEVI/lab/worktrees/topic", "cmd": "A=/tmp/claude-1000/x; rm -rf $A"}

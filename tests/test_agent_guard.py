@@ -390,7 +390,7 @@ def test_every_command_the_reviews_found_open_stays_refused():
     # them; `refused-throughout`: every version refused them). A change that lets one through is a regression: fix the
     # guard, or remove the entry with a reason in the commit.
     rows = _corpus("agent_guard_refusals.jsonl")
-    assert len(rows) >= 1214
+    assert len(rows) >= 1237
     allowed = [(row["cwd"], row["cmd"]) for row in rows if guard.check_bash(row["cmd"], {"PWD": row["cwd"]}) is None]
     assert not allowed, f"{len(allowed)} corpus commands are allowed again, first: {allowed[:3]}"
 
@@ -401,7 +401,7 @@ def test_the_ordinary_commands_of_the_reviews_stay_allowed(cwd):
     # operators at the end of a line, and the false refusals of 2026-12-13: a hub note that quotes a dot-env probe, a
     # heredoc about the user-level agents directory, a sed replacement with a tilde path).
     rows = _corpus("agent_guard_allowed.jsonl")
-    assert len(rows) >= 134
+    assert len(rows) >= 140
     # a row with its own cwd is the place where that shape of command was refused wrongly
     refused = [(row["cmd"], guard.check_bash(row["cmd"], {"PWD": row.get("cwd", cwd)})) for row in rows]
     refused = [(cmd, hit[1][:90]) for cmd, hit in refused if hit is not None]

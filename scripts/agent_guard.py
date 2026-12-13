@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import fnmatch
 import functools
+import itertools
 import json
 import os
 import re
@@ -967,6 +968,33 @@ def _braces(word: str) -> list[str]:
     return out
 
 
+_EXPAND = re.compile(r"\$\{(\w+)(?::?[-=+?]([^{}]*))?\}|\$([A-Za-z_]\w*)|\$\(\s*pwd\s*\)|`\s*pwd\s*`")
+
+
+def _expansions(word: str, values: dict[str, set[str]]) -> list[str]:
+    # The word with its parameter expansions replaced by what they may be: ``$PWD`` and ``$(pwd)`` the directory the
+    # command runs in, ``${X:-d}`` its default, a name the values this command assigned it (at most 16 spellings).
+    found = list(_EXPAND.finditer(word))
+    if not found:
+        return [word]
+
+    def options(m: re.Match) -> list[str]:
+        name = m.group(1) or m.group(3)
+        if name is None or name == "PWD":
+            return ["."]
+        known = sorted(values.get(name, ()))
+        return [*([m.group(2)] if m.group(2) else []), *known] or [m.group()]
+
+    out = [word]
+    for choice in itertools.islice(itertools.product(*map(options, found)), 16):
+        parts, at = [], 0
+        for m, text in zip(found, choice, strict=True):
+            parts += [word[at:m.start()], text]
+            at = m.end()
+        out.append("".join(parts) + word[at:])
+    return out
+
+
 @functools.lru_cache(maxsize=1 << 14)
 def _tokens(word: str) -> tuple[str, ...]:
     # the word, its brace expansions and the pieces of an option with a value (`--file=a:b,c`): each is read as a path
@@ -997,7 +1025,9 @@ def _glob_hit(path: str) -> bool:
 
 
 def _py_writes(text: str) -> bool:
-    return bool(re.search(r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]", text))
+    # removes, writes, moves or copies a file, or runs a program that may (``os.system``, ``subprocess``)
+    return bool(re.search(r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]|\.rename\(|os\.replace"
+                          r"|os\.(?:rmdir|removedirs|truncate|system|exec|spawn|popen)|shutil\.(?:move|copy)|subprocess", text))
 
 
 @functools.lru_cache(maxsize=256)
@@ -1006,20 +1036,13 @@ def _py_paths(text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(PY_PATHS.findall(text))) if _py_writes(text) else ()
 
 
-def _py_argv(atext: list[str]) -> list[str]:
-    # The operands an inline python script (``-c CODE``, or ``-`` / ``/dev/stdin`` and stdin) is given in sys.argv.
-    for k, a in enumerate(atext):
-        if a == "-c":
-            return [x for x in atext[k + 2:] if not x.startswith("-")]
-        if a in ("-", "/dev/stdin"):
-            return [x for x in atext[k + 1:] if not x.startswith("-")]
-    return []
+_PY_C = re.compile(r"-[a-zA-Z]*c")  # ``-c``, or flags that end in it (``-Ic``, ``-uc``)
 
 
 def _py_code(atext: list[str], data: set[int]) -> list[str]:
     # The words a python command runs as code: the ``-c`` string; with a script file or module the rest is its arguments.
     for k, a in enumerate(atext[:-1]):
-        if a == "-c":
+        if _PY_C.fullmatch(a):
             return [atext[k + 1]]
     if any(not a.startswith("-") for a in atext):
         return []
@@ -1211,24 +1234,20 @@ def _exits(node: tuple) -> bool:
 
 
 def _stdin_interp(node: tuple) -> tuple[str, list[str]]:
-    # The interpreter (python, node ...) a simple command runs on a script it reads from stdin and the words after
-    # it (python's sys.argv), else the empty string: ``python3 -W ignore - out.txt`` reads its script from stdin.
+    # The interpreter (python, node ...) a simple command runs on a script it reads from stdin and, for python, the
+    # words that may be its sys.argv, else the empty string.
     texts = [w.text for w in node[2]]
     i, _c, _s = _unwrap(texts)
     if i >= len(texts) or not INTERP.fullmatch(Path(texts[i]).name):
         return "", []
     rest = texts[i + 1:]
-    k = 0
-    while k < len(rest) and rest[k].startswith("-") and rest[k] != "-":
-        if rest[k] in ("-c", "-e", "-E", "-m"):
-            return "", []
-        if rest[k] == "--":
-            k += 1
-            break
-        k += 2 if rest[k] in ("-W", "-X") else 1
-    if k < len(rest) and rest[k] not in ("-", "/dev/stdin"):
+    if Path(texts[i]).name.startswith("python"):
+        # python's options are not parsed (``-E``, ``-uW ignore``, ``--``): every word may be the script's argv
+        code = any(_PY_C.fullmatch(a) for a in rest)
+        return ("", []) if code else (Path(texts[i]).name, [t for w in node[2][i + 1:] for t in (w.text, *_stand_in(w))])
+    if any(a in ("-c", "-e", "-E") for a in rest) or any(not a.startswith("-") and a != "/dev/stdin" for a in rest):
         return "", []
-    return Path(texts[i]).name, rest[k + 1:]
+    return Path(texts[i]).name, []
 
 
 def _stdin_shell(node: tuple) -> bool:
@@ -1472,6 +1491,7 @@ class _E:
 
     def __init__(self, env: dict[str, str]) -> None:
         self.env = env
+        self.values: dict[str, set[str]] = {}  # what this command assigns each shell variable, wherever
         self.pwd = env.get("PWD", os.getcwd())
         self.blind = env.get("LEVI_BLIND_ACCESS") == "1"
         self.reach = {self.pwd}
@@ -1593,7 +1613,7 @@ class _E:
     def protected(self, word: str, cwds: frozenset, spelled: bool) -> bool:
         if not word or word.startswith("-"):
             return False
-        for tok in _tokens(word):
+        for tok in (t for spelled in _expansions(word, self.values) for t in _tokens(spelled)):
             for c in self.dirs_for(tok, cwds, spelled):
                 self.spend(1)
                 a = _abs_at(tok, c)
@@ -1783,7 +1803,8 @@ class _E:
         # The state after the command, and the one a ``&&`` successor starts from when that differs (a ``cd``).
         _, assigns, words, redirs = node
         cwds = st[0]
-        for _name, v in assigns:
+        for name, v in assigns:
+            self.values.setdefault(name, set()).add(v.text)
             if not _prose(v.text):
                 self.text_hit(v.text)
         for r in redirs:
@@ -1949,7 +1970,7 @@ class _E:
 
     def py_writes_protected(self, text: str, argv: list[str], run: frozenset) -> bool:
         # One decision for every python script given inline, by heredoc, here-string or pipe: it writes or removes a
-        # read-only path it names, or one it is given in sys.argv.
+        # read-only path it names, or one of the command's words (which may be its sys.argv).
         return any(self.protected(t, run, False) for t in _py_paths(text)) or (
             _py_writes(text) and any(self.protected(t, run, True) for t in argv))
 
@@ -2016,7 +2037,8 @@ class _E:
         if verb == "find" and any(a in ("-delete", "-exec", "-execdir") for a in atext) and any_protected(every):
             return True
         if INTERP.fullmatch(verb) and verb.startswith("python"):
-            return self.py_writes_protected("\n".join([*_py_code(atext, data), *docs]), _py_argv(atext), run)
+            argv = [t for w in args for t in (w.text, *_stand_in(w))]
+            return self.py_writes_protected("\n".join([*_py_code(atext, data), *docs]), argv, run)
         return False
 
     def blind_walk(self, verb: str, args: list[_W], atext: list[str], data: set[int], run: frozenset) -> None:
