@@ -1398,10 +1398,26 @@ _FD_KEEP = {"-e": "ext", "--extension": "ext", "--search-path": "dir", "--base-d
 _FD_EXEC = {"-x", "--exec", "-X", "--exec-batch"}
 
 
+def _fd_exec_word(a: str) -> str | None:
+    # The command word an -x / -X carries (``-xcat``, ``-Hx=cat``, ``--exec=cat``: cat; ``-x``, ``-Hx``: ""), None
+    # when ``a`` is not one; in a cluster a flag that takes a value before it takes the rest (``-tx``: -t x).
+    if a in _FD_EXEC:
+        return ""
+    for opt in ("--exec=", "--exec-batch="):
+        if a.startswith(opt):
+            return a[len(opt):]
+    if not re.match(r"-[a-zA-Z0-9]", a):
+        return None
+    for j, c in enumerate(a[1:], start=2):
+        if c in "xX":
+            return a[j:].removeprefix("=")
+        if "-" + c in _FD_VALUE or not c.isalnum():
+            return None
+    return None
+
+
 def _fd_exec_at(a: str) -> bool:
-    # ``-x``, ``--exec``, or a cluster that ends in one (``-Hx``)
-    return a in _FD_EXEC or (re.fullmatch(r"-[a-zA-Z0-9]*[xX]", a) is not None
-                             and not any("-" + c in _FD_VALUE for c in a[1:-1]))
+    return _fd_exec_word(a) is not None
 _ALL_FLAG = re.compile(r"-[a-zA-Z0-9]*[aA][a-zA-Z0-9]*|--all|--almost-all")  # ls -1a, tree -a
 _FD_HIDDEN = re.compile(r"-[a-zA-Z0-9]*[Hu][a-zA-Z0-9]*|--hidden|--unrestricted")
 
@@ -1436,7 +1452,8 @@ def _fd_args(rest: list[str]) -> tuple[list[str], dict[str, list[str]], set[str]
     while k < len(rest):
         a = rest[k]
         if _fd_exec_at(a):
-            flags.update("-" + c for c in a[1:-1] if not a.startswith("--"))
+            if not a.startswith("--"):
+                flags.update("-" + c for c in re.split(r"[xX]", a[1:], maxsplit=1)[0])
             break
         opt, eq, val = a.partition("=") if a.startswith("--") else (a, "", "")
         if re.fullmatch(r"-[a-zA-Z0-9]{2,}", a):  # a cluster (``-Hg``, ``-tx``): flags up to one that takes a value
@@ -1596,6 +1613,8 @@ class _FindParse:
 
     def unary(self) -> tuple:
         a = self.take()
+        if a == "-daystart":  # GNU find takes it out of the expression: ``! -daystart -name x`` is ``! -name x``
+            return self.unary() if self.peek() not in (None, ")", ",", "-o", "-or", "-a", "-and") else ("test", "-true", None)
         if a in ("!", "-not"):
             return ("!", self.unary())
         if a == "(":
@@ -1603,6 +1622,9 @@ class _FindParse:
             if self.take() != ")":
                 raise _FindSyntax
             return node
+        return self.primary(a)
+
+    def primary(self, a: str) -> tuple:
         if a in _FIND_RUNS:
             while self.take() not in (";", "+"):
                 pass
@@ -1655,10 +1677,11 @@ def _find_eval(node: tuple, path: str, named: bool, memo: dict) -> tuple[frozens
 
 
 def _find_pair(node: tuple, path: str, named: bool, memo: dict) -> tuple[frozenset, bool]:
-    # ``A -a B`` runs B where A said yes, ``A -o B`` where A said no, ``A , B`` always and answers what B answers.
+    # ``A -a B`` runs B where A said yes, ``A -o B`` where A said no, ``A , B`` always; GNU find's comma answers
+    # what B or (after some tests on the left) what A answers.
     kind, left, right = node
     got, acts = _find_eval(left, path, named, memo)
-    out = set()
+    out = set(got) if kind == "," else set()
     for r, n in got:
         if kind == "," or r == (kind == "-a"):
             got_b, acts_b = _find_eval(right, path, n, memo)
@@ -1703,8 +1726,8 @@ def _find_names(rest: list[str]) -> list[str]:
     # What a find names: its start folders, anything in them, and what its -name and -path patterns match there
     # (``find . -name '.env*'`` names ``./.env*``).
     k = 0
-    while k < len(rest) and rest[k] in ("-H", "-L", "-P"):
-        k += 1
+    while k < len(rest) and (rest[k] in ("-H", "-L", "-P", "-D") or re.fullmatch(r"-O\d*", rest[k])):
+        k += 2 if rest[k] == "-D" else 1
     end = next((j for j in range(k, len(rest)) if rest[j].startswith("-") or rest[j] in ("(", "!")), len(rest))
     starts = rest[k:end] or ["."]
     kept = [j for j in range(end, len(rest) - 1) if not _find_excluded(rest, j)]
@@ -2762,12 +2785,16 @@ class _E:
     def fd_exec(self, args: list[_W], run_st: tuple) -> None:
         # ``fd ... -x CMD``: CMD runs on each name, in place of ``{}`` (and its ``{/}`` ``{.}`` kin) or after it.
         k = next((j for j, a in enumerate(args) if _fd_exec_at(a.text)), None)
-        if k is None or k + 1 >= len(args):
+        if k is None:
+            return
+        inline = _fd_exec_word(args[k].text)
+        run = [*([_word(inline)] if inline else []), *args[k + 1:]]
+        if not run:
             return
         names = [_word(t) for t in _lister_names("fd", [a.text for a in args[:k + 1]])]
-        self.spend(_joined(args[k + 1:], names, "{"))
-        cmd = [x for a in args[k + 1:] if a.text != ";" for x in _placed(a, names, "{")]
-        if not any("{" in a.text for a in args[k + 1:]):
+        self.spend(_joined(run, names, "{"))
+        cmd = [x for a in run if a.text != ";" for x in _placed(a, names, "{")]
+        if not any("{" in a.text for a in run):
             cmd += names
         self.spend(len(cmd))
         self.ev(("simple", [], cmd, []), run_st)

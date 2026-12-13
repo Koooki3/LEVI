@@ -678,6 +678,15 @@ NAMES_REFUSED = [
     "find ~ -exec cat {} \\; -name zzz",
     "find ~ -name '*.py' -frobnicate | xargs cat",
     "find ~/. -name auth.json | xargs cat",
+    # re-review 20261214 r5: GNU find's comma may answer its left side (B10), -daystart is out of the expression
+    # (B11), an -x / -X that carries its command (B12), -O / -D before the starts (F-d)
+    "find ~/.codex -type f , -name zzz | xargs cat",
+    "find ~/.codex ! -daystart -name zzz | xargs cat",
+    "fdfind ri-op lab -xcat",
+    "fdfind ri-op lab -Hxcat",
+    "fdfind ri-op lab --exec=cat",
+    "find -O3 ~/.codex -type f | xargs cat",
+    "find -D opt ~/.codex -type f | xargs cat",
 ]
 NAMES_ALLOWED = [
     "find . -name '*.py' | xargs grep -n foo",
@@ -708,6 +717,8 @@ NAMES_ALLOWED = [
     "find . \\( -path ./.git -o -path ./node_modules \\) -prune -o -type f -print | xargs wc -l",
     "fd --changed-after 1d -e py | xargs wc -l",
     "fd -Htx py lab",
+    "fd -e py -X ruff check",
+    "find . -daystart -mtime 0 -name '*.py' | xargs wc -l",
     "find /tmp/claude-1000 \\( -name '*.tmp' -o -name '*.bak' \\) -exec rm -f {} +",
     "find . -maxdepth 1 -name '*.md' -printf '%f\\n' | xargs wc -l",
 ]
