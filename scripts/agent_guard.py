@@ -1416,8 +1416,26 @@ def _fd_exec_word(a: str) -> str | None:
     return None
 
 
-def _fd_exec_at(a: str) -> bool:
-    return _fd_exec_word(a) is not None
+def _fd_split(texts: list[str]) -> tuple[list[str], list[tuple[str, int, int]]]:
+    # fd's own words and its -x / -X commands: a carried command (``-xcat``, ``--exec=cat``) is that one word, a
+    # separate one runs to a lone ``;`` (or the end), and fd reads on after either (``fd -xcat -HI``: -HI is fd's).
+    # A command is (its carried word, the span of its other words); the flags of ``-Hx`` before the x stay fd's.
+    own: list[str] = []
+    runs: list[tuple[str, int, int]] = []
+    k = 0
+    while k < len(texts):
+        a = texts[k]
+        word = _fd_exec_word(a)
+        if word is None:
+            own.append(a)
+            k += 1
+            continue
+        pre = "" if a.startswith("--") else re.split(r"[xX]", a[1:], maxsplit=1)[0]
+        own += ["-" + pre] if pre else []
+        end = k + 1 if word else next((j for j in range(k + 1, len(texts)) if texts[j] == ";"), len(texts))
+        runs.append((word, k + 1, end))
+        k = end + 1 if not word else end
+    return own, runs
 _ALL_FLAG = re.compile(r"-[a-zA-Z0-9]*[aA][a-zA-Z0-9]*|--all|--almost-all")  # ls -1a, tree -a
 _FD_HIDDEN = re.compile(r"-[a-zA-Z0-9]*[Hu][a-zA-Z0-9]*|--hidden|--unrestricted")
 
@@ -1444,17 +1462,13 @@ def _folder_names(folder: str, hidden: bool) -> list[str]:
 
 
 def _fd_args(rest: list[str]) -> tuple[list[str], dict[str, list[str]], set[str]]:
-    # fd's operands (pattern, folders), the values of -e / --search-path / --base-directory, and its other options,
-    # up to its -x / -X.
+    # fd's operands (pattern, folders), the values of -e / --search-path / --base-directory, and its other options
+    # (its own words: ``_fd_split``).
     pos: list[str] = []
     got: dict[str, list[str]] = {"ext": [], "dir": [], "base": []}
     flags, k = set(), 0
     while k < len(rest):
         a = rest[k]
-        if _fd_exec_at(a):
-            if not a.startswith("--"):
-                flags.update("-" + c for c in re.split(r"[xX]", a[1:], maxsplit=1)[0])
-            break
         opt, eq, val = a.partition("=") if a.startswith("--") else (a, "", "")
         if re.fullmatch(r"-[a-zA-Z0-9]{2,}", a):  # a cluster (``-Hg``, ``-tx``): flags up to one that takes a value
             opt, eq, val = _fd_cluster(a, flags)
@@ -1499,7 +1513,7 @@ def _fd_match(path: str, pattern: str, flags: set[str], exts: list[str]) -> bool
 def _fd_names(rest: list[str]) -> list[str]:
     # What fd writes: the paths below its folders, and the secret files there that its pattern and -e let through
     # (``fd operator lab`` names lab/ri/ri-operator.key).
-    pos, got, flags = _fd_args(rest)
+    pos, got, flags = _fd_args(_fd_split(rest)[0])
     pattern = pos[0] if pos else ""
     filtered = bool(got["ext"]) or bool(re.sub(r"[.*?^$+]", "", pattern)) or "?" in flags
     hidden = not filtered and any(_FD_HIDDEN.fullmatch(f) for f in flags)
@@ -2784,20 +2798,19 @@ class _E:
 
     def fd_exec(self, args: list[_W], run_st: tuple) -> None:
         # ``fd ... -x CMD``: CMD runs on each name, in place of ``{}`` (and its ``{/}`` ``{.}`` kin) or after it.
-        k = next((j for j, a in enumerate(args) if _fd_exec_at(a.text)), None)
-        if k is None:
-            return
-        inline = _fd_exec_word(args[k].text)
-        run = [*([_word(inline)] if inline else []), *args[k + 1:]]
-        if not run:
-            return
-        names = [_word(t) for t in _lister_names("fd", [a.text for a in args[:k + 1]])]
-        self.spend(_joined(run, names, "{"))
-        cmd = [x for a in run if a.text != ";" for x in _placed(a, names, "{")]
-        if not any("{" in a.text for a in run):
-            cmd += names
-        self.spend(len(cmd))
-        self.ev(("simple", [], cmd, []), run_st)
+        texts = [a.text for a in args]
+        own, runs = _fd_split(texts)
+        names = [_word(t) for t in _lister_names("fd", own)] if runs else []
+        for word, start, end in runs:
+            run = [*([_word(word)] if word else []), *args[start:end]]
+            if not run:
+                continue
+            self.spend(_joined(run, names, "{"))
+            cmd = [x for a in run for x in _placed(a, names, "{")]
+            if not any("{" in a.text for a in run):
+                cmd += names
+            self.spend(len(cmd))
+            self.ev(("simple", [], cmd, []), run_st)
 
     def find_exec(self, args: list[_W], run_st: tuple) -> None:
         # The command of ``-exec`` runs on what the find names: ``{}`` stands for every name of ``_find_names``.

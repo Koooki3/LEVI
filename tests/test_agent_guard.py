@@ -687,6 +687,10 @@ NAMES_REFUSED = [
     "fdfind ri-op lab --exec=cat",
     "find -O3 ~/.codex -type f | xargs cat",
     "find -D opt ~/.codex -type f | xargs cat",
+    # re-review 20261214 r6 B13: fd reads its own options after a carried command or a lone ``;``
+    "fd -xcat -HI . lab/ri",
+    "fd -x cat ';' -HI . lab/ri",
+    "fd --exec-batch=cat . lab/ri -HI",
 ]
 NAMES_ALLOWED = [
     "find . -name '*.py' | xargs grep -n foo",
@@ -718,6 +722,7 @@ NAMES_ALLOWED = [
     "fd --changed-after 1d -e py | xargs wc -l",
     "fd -Htx py lab",
     "fd -e py -X ruff check",
+    "fd -e py -x wc -l ';' -E tests",
     "find . -daystart -mtime 0 -name '*.py' | xargs wc -l",
     "find /tmp/claude-1000 \\( -name '*.tmp' -o -name '*.bak' \\) -exec rm -f {} +",
     "find . -maxdepth 1 -name '*.md' -printf '%f\\n' | xargs wc -l",
