@@ -351,6 +351,9 @@ class _P:
         if w == "!" and self.peek(1) in (" ", "\t", "\n"):
             self.i += 1
             return self._command()
+        if w == "time" and re.match(r"time(?:[ \t]+-p)?[ \t]*[({]", self.s[self.i:self.i + 16]):
+            self.i += 4  # the keyword before a compound command; ``time cmd`` is the wrapper
+            return self._command()
         if c == "(":
             return self.paren()
         compound = {"{": self.brace_group, "if": self.if_, "while": self.while_, "until": self.while_,
@@ -945,7 +948,8 @@ class _Refused(Exception):
 
 @functools.lru_cache(maxsize=1 << 16)
 def _abs_at(word: str, cwd: str) -> str:
-    return os.path.normpath(os.path.join(cwd, os.path.expanduser(word)))
+    # a leading ``?`` marks a directory the guard only suspects (see ``_E.unknown``): the path is read from the rest
+    return os.path.normpath(os.path.join(cwd.removeprefix("?"), os.path.expanduser(word)))
 
 
 def _braces(word: str) -> list[str]:
@@ -966,6 +970,7 @@ def _tokens(word: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys([word, *spelled, *(p for s in spelled for p in re.split(r"[=:,]", s) if p)]))
 
 
+_WS_SPELLED = re.compile(r"(?:\./)*(?:LEVI/\.state|data_robot|online_rollout_data)(?:$|[/*?\[.\w-])")
 _GLOB = re.compile(r"[*?\[]")
 _RO_ROOTS = tuple(r.split("/") for r in (f"{WORKSPACE}/data_robot", f"{WORKSPACE}/online_rollout_data",
                                          f"{PRODUCT}/.state", f"{HOME}/.codex", f"{HOME}/.claude"))
@@ -993,6 +998,16 @@ def _py_paths(text: str) -> tuple[str, ...]:
     if not re.search(r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]", text):
         return ()
     return tuple(dict.fromkeys(PY_PATHS.findall(text)))
+
+
+def _py_code(atext: list[str], data: set[int]) -> list[str]:
+    # The words a python command runs as code: the ``-c`` string; with a script file or module the rest is its arguments.
+    for k, a in enumerate(atext[:-1]):
+        if a == "-c":
+            return [atext[k + 1]]
+    if any(not a.startswith("-") for a in atext):
+        return []
+    return [a for k, a in enumerate(atext) if k not in data]
 
 
 def _lines(text: str) -> list[str]:
@@ -1206,6 +1221,28 @@ def _stand_in(w: _W) -> list[str]:
     return w.stand
 
 
+GREPS = frozenset({"grep", "egrep", "fgrep", "rg", "ag", "ack"})
+_GREP_VALUE_OPTS = frozenset({"-A", "-B", "-C", "-m", "-g", "-t", "-T", "-d", "-D", "--include", "--exclude",
+                              "--exclude-dir", "--max-count", "--glob", "--type", "--type-not", "--color"})
+
+
+def _grep_patterns(args: list[_W]) -> set[int]:
+    # Indexes of the words that are search patterns, not files: the values of ``-e``, else the first operand when
+    # another follows (``grep .`` alone may be a directory given to a recursive search).
+    pats, pos, k = set(), [], 0
+    while k < len(args):
+        a = args[k].text
+        if a in ("-e", "--regexp") and k + 1 < len(args):
+            pats.add(k + 1)
+            k += 1
+        elif a in _GREP_VALUE_OPTS:
+            k += 1
+        elif not a.startswith("-"):
+            pos.append(k)
+        k += 1
+    return pats or ({pos[0]} if len(pos) > 1 else set())
+
+
 def _sed_long(args: list[_W], i: int, scripts: set[int]) -> tuple[int, bool, bool]:
     # A ``--long`` sed option at ``i``: the index of its last word, whether it edits in place, whether it gives a script.
     a = args[i].text
@@ -1367,11 +1404,14 @@ def _sed_script(script: str) -> tuple[list[tuple[str, bool]], list[str]] | None:
 
 class _E:
     # One command's evaluation. A state is ``(cwds, stack)``: every directory the command may be running in, and the
-    # ``pushd`` stack. After a ``cd`` the shell may not have moved (the target may not exist), so a ``cd`` adds its
-    # target to the set; the command after ``cd X &&`` runs in X only, and after ``a || b`` a ``&&`` runs in what either
-    # side left. A ``cd`` the guard cannot follow (``cd -``, ``cd $VAR``, a ``cd`` in a loop, ``popd``) or that a pipe
-    # stage may have run elsewhere leaves the state UNKNOWN: every directory reached so far, the session directory, the
-    # workspace and LEVI. A subshell, ``$( )`` and a child shell keep their ``cd`` to themselves. The command runs
+    # ``pushd`` stack. A relative path is read from the directory the command runs in and from nowhere else. After a
+    # ``cd`` the shell may not have moved (the target may not exist), so a ``cd`` adds its target to the set, the old
+    # directory staying in it with a leading ``?`` (suspected: it counts for the protected roots, not for ``..`` out of
+    # the workspace); the command after ``cd X &&`` runs in X only, and so does what follows the whole list, since
+    # the ``&&`` is how the author stops on a failed ``cd``; after ``a || b`` a ``&&`` runs in what either side left.
+    # A ``cd`` the guard cannot follow (``cd -``, ``cd $VAR``, a ``cd`` in a loop, ``popd``) or that a pipe stage may
+    # have run elsewhere leaves the state UNKNOWN: every directory reached so far, the workspace and LEVI, all
+    # suspected. A path spelled from the workspace (``LEVI/.state/x``, ``data_robot/x``) is also read from it. A subshell, ``$( )`` and a child shell keep their ``cd`` to themselves. The command runs
     # twice: the second pass also reads redirect targets and the strings a shell gets from every directory the first one
     # reached (a loop, a function or a later ``cd`` can run them there).
 
@@ -1380,7 +1420,6 @@ class _E:
         self.pwd = env.get("PWD", os.getcwd())
         self.blind = env.get("LEVI_BLIND_ACCESS") == "1"
         self.reach = {self.pwd}
-        self.base = frozenset({self.pwd, str(WORKSPACE)})  # a relative path is also read from here, whatever cd ran
         self.funcs: dict[str, tuple] = {}
         self.live: set[str] = set()
         self.units = BUDGET
@@ -1390,6 +1429,8 @@ class _E:
         self.late: frozenset = frozenset()
         self.done: set[tuple] = set()
         self.okst: tuple | None = None
+        self.exact: tuple | None = None  # the state after a ``cd X`` that heads a ``&&`` list: X only
+        self.exact_new: tuple | None = None
 
     def run(self, cmd: str) -> None:
         # Two passes: the second also reads redirect targets and the strings given to a shell from every directory the
@@ -1397,7 +1438,7 @@ class _E:
         tree = _parse(cmd)
         start = (frozenset([self.pwd]), ())
         self.ev(tree, start)
-        self.late = frozenset(self.reach)
+        self.late = frozenset("?" + d for d in self.reach if d != self.pwd)  # where a later cd takes the command
         self.funcs, self.live, self.units, self.done = {}, set(), BUDGET, set()
         self.ev(tree, start)
 
@@ -1415,7 +1456,7 @@ class _E:
             self.spend(BUDGET + 1)
 
     def unknown(self) -> tuple:
-        return frozenset(self.reach | {str(WORKSPACE), str(PRODUCT), self.pwd}), ()
+        return frozenset("?" + d.removeprefix("?") for d in self.reach | {str(WORKSPACE), str(PRODUCT)}), ()
 
     @staticmethod
     def join(a: tuple, b: tuple) -> tuple:
@@ -1462,9 +1503,9 @@ class _E:
         #         is also taken for a command and every ``>`` for a redirection.
         self.code(text, st)
         plain = re.sub(r"[\\'\"]", "", text)
-        cwds = st[0] | self.late | self.base
+        cwds = st[0] | self.late
         for m in re.finditer(r"(?:>>?|&>>?|>\|)\s*([^\s;&|()<>]+)", plain):
-            if self.protected(m.group(1), cwds):
+            if self.protected(m.group(1), cwds, True):
                 raise _Refused(_refuse("read-only", RO_WHY))
         words = [w for w in re.split(r"[\s;&|()<>]+", plain) if w]
         self.soft += 1
@@ -1489,11 +1530,16 @@ class _E:
         if hit:
             raise _Refused(hit)
 
-    def protected(self, word: str, cwds: frozenset) -> bool:
+    def dirs_for(self, tok: str, cwds: frozenset, spelled: bool) -> frozenset:
+        # The directories a relative path is read from: where the command runs, and the workspace for a path spelled
+        # from it (``LEVI/.state/x``, ``data_robot/x``), which is the one spelling an agent copies from a manual.
+        return cwds | ({str(WORKSPACE)} if spelled and _WS_SPELLED.match(tok) else frozenset())
+
+    def protected(self, word: str, cwds: frozenset, spelled: bool) -> bool:
         if not word or word.startswith("-"):
             return False
         for tok in _tokens(word):
-            for c in cwds | self.base:
+            for c in self.dirs_for(tok, cwds, spelled):
                 self.spend(1)
                 a = _abs_at(tok, c)
                 if READ_ONLY.search(a) or (_GLOB.search(tok) and _glob_hit(a)):
@@ -1505,7 +1551,7 @@ class _E:
         if self.soft and not write:
             return
         for tok in _tokens(word):
-            for c in cwds | self.base:
+            for c in self.dirs_for(tok, cwds, True):
                 self.spend(1)
                 a = _abs_at(tok, c)
                 if write and READ_ONLY.search(a):
@@ -1514,11 +1560,11 @@ class _E:
                     why = ("secrets", SECRET_WHY)
                 elif not self.blind and BLIND.search(a):
                     why = ("blind", BLIND_WHY)
-                elif OTHERS.search(a):
+                elif OTHERS.search(a) and not c.startswith("?"):  # a suspected directory is not worth a ``..`` away
                     why = ("others", OTHERS_WHY)
                 else:
                     continue
-                note = "" if c in self.base else f" (read from {c}, where a cd in this command may leave it)"
+                note = f" (read from {c.removeprefix('?')}, where a cd in this command may leave it)" if c != self.pwd else ""
                 raise _Refused(_refuse(why[0], why[1] + note))
 
     def scan(self, ws: list[_W], data: set[int], cwds: frozenset) -> None:
@@ -1534,10 +1580,10 @@ class _E:
     # -- the tree ------------------------------------------------------------------------------------------------
     def ev(self, node: tuple, st: tuple) -> tuple:
         self.spend(1)
-        self.okst = None
+        self.okst = self.exact = None
         out = getattr(self, "ev_" + node[0])(node, st)
         if node[0] != "simple":
-            self.okst = None
+            self.okst = self.exact = None
         return out
 
     def sub(self, node: tuple, st: tuple) -> None:
@@ -1564,12 +1610,15 @@ class _E:
     def ev_andor(self, node: tuple, st: tuple) -> tuple:
         cur = self.ev(node[1], st)
         succ, fail = self.okst or cur, cur  # where the list so far may stand with status 0, and with another status
+        # a ``cd`` that cannot fail leaves the old directory only to an ``||`` branch: after the list it is gone
+        end = self.exact if node[2] and node[2][0][0] == "&&" and self.exact else fail
         for op, child in node[2]:
             cur = self.ev(child, succ if op == "&&" else fail)
             ok = self.okst or cur
             succ, fail = (ok, self.join(fail, cur)) if op == "&&" else (self.join(succ, ok), cur)
-        self.okst = None
-        return self.join(succ, fail)
+            end = self.join(end, cur) if op == "&&" else cur
+        self.okst = self.exact = None
+        return self.join(succ, end)
 
     def ev_pipe(self, node: tuple, st: tuple) -> tuple:
         stages = node[1]
@@ -1655,8 +1704,9 @@ class _E:
         for r in node[3]:
             for s in (*r.subs, *r.target.subs):
                 self.sub(s, st)
+        self.exact_new = None
         out, ok = self.simple(node, st)
-        self.okst = ok
+        self.okst, self.exact, self.exact_new = ok, self.exact_new, None
         return out
 
     def target_dirs(self, w: _W | None, tail: str | None, cwds: frozenset) -> frozenset | None:
@@ -1713,6 +1763,8 @@ class _E:
                 data.add(k)
         if verb == "sed":
             data |= _sed_args(args)[0]
+        if verb in GREPS:
+            data |= _grep_patterns(args)
         return data
 
     def chdir(self, verb: str, args: list[_W], st: tuple) -> tuple[tuple, tuple | None]:
@@ -1732,14 +1784,17 @@ class _E:
                 new = stack[0]
                 self.widen(new)
                 if verb == "popd":  # the stack may not be what the guard followed: every directory reached so far
-                    return (new | frozenset(self.reach), stack[1:]), None
+                    return (new | frozenset("?" + d for d in self.reach), stack[1:]), None
                 return (new, (cwds, *stack[1:])), None
             return self.unknown(), None
         new = self.target_dirs(first, None, cwds)
         if new is None:
             return self.unknown(), None
         pushed = (cwds, *stack) if verb == "pushd" else stack
-        return (new | cwds, pushed), ((new, pushed) if sure else None)
+        if sure:
+            self.exact_new = (new, pushed)  # the list ends where this cd went
+        stale = frozenset("?" + c.removeprefix("?") for c in cwds)  # where a failed cd leaves it
+        return (new | stale, pushed), ((new, pushed) if sure else None)
 
     def call(self, name: str, st: tuple) -> tuple:
         if name in self.live:
@@ -1755,7 +1810,7 @@ class _E:
         verb_w, args = cw[0], cw[1:]
         verb = Path(verb_w.text).name
         atext = [a.text for a in args]
-        if verb_w.dyn or verb_w.glob:  # a command word from an expansion: no verb rule applies, so read every word
+        if verb_w.dyn or (verb_w.glob and verb_w.text not in ("[", "[[")):  # a command word from an expansion: no verb rule applies, so read every word
             return self.dynamic_verb(cw, args, st, run)
         hit = _verb_hit([verb_w.text, *atext])
         if hit:
@@ -1783,7 +1838,7 @@ class _E:
     def dynamic_verb(self, cw: list[_W], args: list[_W], st: tuple, run: frozenset) -> tuple[tuple, None]:
         # every word is read as a path that may be written
         self.scan(cw, set(), run)
-        if any(self.protected(t, run) for w in args for t in (w.text, *_stand_in(w))):
+        if any(self.protected(t, run, True) for w in args for t in (w.text, *_stand_in(w))):
             raise _Refused(_refuse("read-only", RO_WHY))
         return st, None
 
@@ -1838,7 +1893,7 @@ class _E:
                     self.code(text, run_st)
                 except _Unparsed:
                     pass
-            elif script_file == "py" and any(self.protected(t, run) for t in _py_paths(text)):
+            elif script_file == "py" and any(self.protected(t, run, False) for t in _py_paths(text)):
                 raise _Refused(_refuse("read-only", RO_WHY))
             else:
                 self.soft_text(text, run_st)
@@ -1876,7 +1931,7 @@ class _E:
         every = [t for w in ops for t in (w.text, *_stand_in(w))]
 
         def any_protected(texts: list[str]) -> bool:
-            return any(self.protected(t, run) for t in texts)
+            return any(self.protected(t, run, True) for t in texts)
 
         if verb in WRITE_VERBS and any_protected(every):
             return True
@@ -1889,8 +1944,8 @@ class _E:
         if verb == "find" and any(a in ("-delete", "-exec", "-execdir") for a in atext) and any_protected(every):
             return True
         if INTERP.fullmatch(verb) and verb.startswith("python"):
-            text = "\n".join([*(a for k, a in enumerate(atext) if k not in data), *docs])
-            return any_protected(list(_py_paths(text)))
+            text = "\n".join([*_py_code(atext, data), *docs])
+            return any(self.protected(t, run, False) for t in _py_paths(text))
         return False
 
     def blind_walk(self, verb: str, args: list[_W], atext: list[str], data: set[int], run: frozenset) -> None:

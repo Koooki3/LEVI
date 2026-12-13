@@ -390,8 +390,9 @@ def test_the_ordinary_commands_of_the_reviews_stay_allowed(cwd):
     # operators at the end of a line, and the false refusals of 2026-12-13: a hub note that quotes a dot-env probe, a
     # heredoc about the user-level agents directory, a sed replacement with a tilde path).
     rows = _corpus("agent_guard_allowed.jsonl")
-    assert len(rows) >= 99
-    refused = [(row["cmd"], guard.check_bash(row["cmd"], {"PWD": cwd})) for row in rows]
+    assert len(rows) >= 128
+    # a row with its own cwd is the place where that shape of command was refused wrongly
+    refused = [(row["cmd"], guard.check_bash(row["cmd"], {"PWD": row.get("cwd", cwd)})) for row in rows]
     refused = [(cmd, hit[1][:90]) for cmd, hit in refused if hit is not None]
     assert not refused, refused[:3]
 
@@ -462,6 +463,31 @@ WORKING_DIRECTORY = [
     f"nice -n 5 bash -c 'cd {W}/LEVI && rm -rf .state/x'",
     f"(cd {W}/LEVI && rm -rf .state/x)",
 ]
+
+
+# what the relaxed readings of 2026-12-13 (a `..` from where the command runs, a search pattern, a script's arguments)
+# still refuse: (cwd, rule, command)
+STILL_REFUSED = [
+    (W, "secrets", "grep -n x .env"),
+    (W, "secrets", "grep .env"),
+    (W, "secrets", "grep -e foo .env scripts"),
+    (W, "read-only", f"python3 -c 'import shutil; shutil.rmtree(\"{W}/data_robot/x\")'"),
+    (W, "read-only", "python3 t.py; python3 -c 'import shutil; shutil.rmtree(\"data_robot/x\")'"),
+    (W, "read-only", "cd /tmp && rm -rf LEVI/.state/x"),
+    (f"{W}/LEVI", "read-only", f"cd {W}/LEVI/lab; rm -rf .state/x"),
+    (f"{W}/LEVI", "read-only", "cd /tmp; cd /nonexistent; rm -rf .state/x"),
+    (f"{W}/LEVI", "others", "cat ../../someone-else/x"),
+    (f"{W}/LEVI", "others", f"cd {W}/LEVI/lab && cat ../../../someone-else/x"),
+    (f"{W}/LEVI/lab", "read-only", "cd $X; rm -rf ../.state/x"),
+    (W, "read-only", "for r in a-*; do [ -f $r ] && rm -rf online_rollout_data/x; done"),
+    (W, "blind", "du -sh LEVI/lab/levi-hub/gold/work/generic-frozen"),
+]
+
+
+@pytest.mark.parametrize(("cwd", "rule", "cmd"), STILL_REFUSED)
+def test_the_relaxed_readings_of_2026_12_13_still_refuse_the_real_thing(cwd, rule, cmd):
+    hit = guard.check_bash(cmd, {"PWD": cwd})
+    assert hit is not None and hit[0] == rule, (cmd, hit)
 
 
 # brace lists and globs that expand onto a protected path

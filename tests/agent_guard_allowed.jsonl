@@ -105,3 +105,24 @@
 {"cmd": "sed -i 's/old/new ~\\/.ssh\\/config/' tests/test_x.py"}
 {"cmd": "sed -n '/\\.env/p' notes.txt"}
 {"cmd": "cat <<< 'the guard blocks cat .env'"}
+{"cwd": "@W@", "cmd": "cd @W@/LEVI/@lab@/levi-hub && ls reviews | grep x; git status --short | head; git -C ../worktrees/a log"}
+{"cwd": "@W@", "cmd": "cd @W@/LEVI/@lab@/levi-hub; cat ../AGENTS.md ../../AGENTS.md | head -3"}
+{"cwd": "@W@", "cmd": "cd /tmp/claude-1000/s/abc/scratchpad/ri && mkdir -p ../tmp && TMPDIR=../tmp ls ../tmp"}
+{"cwd": "@W@", "cmd": "S=/tmp/claude-1000/s/abc/scratchpad && cd @W@/LEVI/@lab@ && cat levi-hub/NOTES.md >> $S/out.txt"}
+{"cwd": "@W@", "cmd": "cd @W@/LEVI/@lab@ && tail -5 levi-hub/LIMITS.md; cat >> levi-hub/LIMITS.md <<'EOF'\n\n## one more\nEOF"}
+{"cwd": "@W@/LEVI", "cmd": "cd @W@/LEVI/@lab@/worktrees/x && git log --oneline -1 | cat; git status --short | wc -l; timeout 9 nice -n 19 bun run test > .state/tmp/out.txt 2>&1; tail -3 .state/tmp/out.txt"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/x && git status --short; rm -rf .state/tmp/old; ls .state/tmp"}
+{"cwd": "@W@", "cmd": "cd $ABL && ./make_run.sh A 1 && cd runs/A-1/repo && git log --oneline && du -sh .. ; tail -2 ../dev-env.log"}
+{"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "cd @W@/LEVI/@lab@/worktrees && for w in a b; do (cd $w && ../x/.venv/bin/python -m pytest -q); done"}
+{"cwd": "@W@/LEVI/@lab@/levi-hub", "cmd": "S=/tmp/claude-1000/s/abc/scratchpad && PY=../worktrees/x/.venv/bin/python && git worktree add -q --detach ../levi-hub-base HEAD"}
+{"cwd": "@W@/LEVI/@lab@/levi-hub", "cmd": "../worktrees/x/.venv/bin/python -m pytest -q tests 2>&1 | tail -3"}
+{"cwd": "@W@/LEVI/@lab@/levi-hub", "cmd": "sed -i '6s/old/new/' manual/push.md"}
+{"cwd": "@W@/LEVI/@lab@/levi-hub", "cmd": "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('manual/testing.md')\np.write_text(p.read_text().replace('a', 'b'))\nEOF"}
+{"cwd": "@W@/online_rollout_data/models/runs", "cmd": "for r in a-*; do f=$r/journal.jsonl; [ -f $f ] && { head -1 $f | cut -c1-120; tail -1 $f; }; done"}
+{"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "grep -n \"credential = \" levi/agent/control.py | head -3"}
+{"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "grep -n \"human.key\\|human_key\\|auth.json\\|SECRET\\|\\.env\\b\" scripts/agent_guard.py tests/test_agent_guard.py"}
+{"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "grep -rn -e 'LEVI/.state' -e '~/.claude' docs scripts"}
+{"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "python3 scripts/tool.py --selftest \"python3 -c 'import shutil; shutil.rmtree(\\\"@W@/data_robot/x\\\")'\""}
+{"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "python3 - <<'EOF'\nfrom pathlib import Path\nPath('tests/t.py').write_text(\"rm -rf LEVI/.state/x\\n\")\nEOF"}
+{"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "time (nice -n 19 taskset -c 4-7 uv run --no-sync pytest -q -p no:cacheprovider -n 4 tests 2>&1 | tail -2)"}
+{"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "git status --short && time (PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/check_norms.py; echo rc=$?)"}
