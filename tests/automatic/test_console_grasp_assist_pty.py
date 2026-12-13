@@ -5,6 +5,7 @@ before an Enter, so a drain outside cbreak reads nothing)."""
 
 import os
 import pty
+import resource
 import time
 from types import SimpleNamespace as NS
 
@@ -55,6 +56,28 @@ def test_stdin_keys_drain_reads_typed_ahead_only_inside_cbreak(pty_pair):
     with keys.cbreak():
         time.sleep(0.05)
         assert keys.drain() == ""
+
+
+def test_keys_on_a_descriptor_above_1023_are_read(pty_pair):
+    # PTY-FLAKE-FULLSUITE-1212: select() raised "filedescriptor out of range" once a full-suite worker held 1024 fds
+    master, slave = pty_pair
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    high = 1500
+    if soft <= high:
+        if hard != resource.RLIM_INFINITY and hard <= high:
+            pytest.skip(f"RLIMIT_NOFILE hard limit {hard} is below {high}")
+        resource.setrlimit(resource.RLIMIT_NOFILE, (high + 1, hard))
+    os.dup2(slave, high)
+    try:
+        keys = C.StdinKeys(fd=high)
+        with keys.cbreak(flush=False):
+            os.write(master, b"ab")
+            time.sleep(0.05)
+            assert keys.poll(1.0) == "a"
+            assert keys.drain() == "b"
+            assert keys.poll(0.0) is None
+    finally:
+        os.close(high)
 
 
 def bound_pty(tmp_path, master, slave):

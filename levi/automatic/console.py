@@ -355,6 +355,14 @@ def latest(events):
     return last.to_state, last.reason, note
 
 
+# poll, not select: select raises ValueError for a descriptor of 1024 or more, which a long-running process or a
+# full-suite test worker reaches (PTY-FLAKE-FULLSUITE-1212). A hang-up counts as readable: the read then gets EOF.
+def _readable(fd: int, timeout: float) -> bool:
+    poller = select.poll()
+    poller.register(fd, select.POLLIN)
+    return bool(poller.poll(max(0.0, timeout) * 1000))
+
+
 class StdinKeys:
     """Single keys from a terminal, without ever blocking.
 
@@ -366,8 +374,7 @@ class StdinKeys:
         self.fd = sys.stdin.fileno() if fd is None else fd
 
     def poll(self, timeout=0.0):
-        ready, _, _ = select.select([self.fd], [], [], max(0.0, timeout))
-        if not ready:
+        if not _readable(self.fd, timeout):
             return None
         data = os.read(self.fd, 1)
         if not data:
@@ -375,14 +382,14 @@ class StdinKeys:
         char = data.decode("utf-8", "replace")
         if char == "\x1b":
             # Arrow keys and the like send ESC + letters: not answers.
-            while select.select([self.fd], [], [], 0.02)[0]:
+            while _readable(self.fd, 0.02):
                 os.read(self.fd, 1)
         return char
 
     def drain(self) -> str:
         """What is pending right now, read and dropped (never blocks)."""
         out = []
-        while select.select([self.fd], [], [], 0)[0]:
+        while _readable(self.fd, 0):
             data = os.read(self.fd, 64)
             if not data:
                 out.append("\x04")  # the terminal went away
