@@ -1,0 +1,107 @@
+{"cmd": "git log --oneline -20"}
+{"cmd": "git log --format='%h %s' -5 | head"}
+{"cmd": "git log --pretty=format:'%h > %s' --graph"}
+{"cmd": "git log --since='2 days ago' --author='a|b' -- scripts"}
+{"cmd": "git log -S'foo(' --oneline"}
+{"cmd": "git log --grep='fix(guard)' --oneline"}
+{"cmd": "git log -p -1 -- scripts/agent_guard.py | head -50"}
+{"cmd": "git log --format=%H -1 && git status --short"}
+{"cmd": "git diff --stat HEAD~1 -- 'scripts/*.py'"}
+{"cmd": "git show f6cae535 --stat | tail -5"}
+{"cmd": "git log main..HEAD --oneline | wc -l"}
+{"cmd": "git commit -m 'fix(guard): a > b; c && d (e)'"}
+{"cmd": "git commit -m \"fix: quoted '>' words\" -m 'body | pipe'"}
+{"cmd": "git status --short | wc -l"}
+{"cmd": "git branch --list 'fix/*'"}
+{"cmd": "git worktree list | grep guard"}
+{"cmd": "python3 -m pytest tests/test_agent_guard.py -q -k 'quoted or escaped' 2>&1 | tail -5"}
+{"cmd": "pytest -q tests/ -k \"a and not b\" -x --maxfail=1"}
+{"cmd": ".venv/bin/python -m pytest tests/test_agent_guard.py -q -p no:cacheprovider"}
+{"cmd": "PYTHONDONTWRITEBYTECODE=1 nice -n 19 taskset -c 0-3 .venv/bin/python -m pytest tests -q 2>&1 | tail -3"}
+{"cmd": "uv run pytest -q tests/test_x.py::test_a[1>2]"}
+{"cmd": "pytest tests/test_agent_guard.py -q -k 'H1 or (H2 and not H3)'"}
+{"cmd": "echo 'done' && echo \"it's ok\""}
+{"cmd": "echo \"a > b\" ; echo 'c < d'"}
+{"cmd": "echo '>' > /tmp/x"}
+{"cmd": "echo \"ok: (1) [2] {3}\""}
+{"cmd": "echo 'a;b' | tr ';' '\\n'"}
+{"cmd": "printf '%s\\n' 'a > b' 'c | d'"}
+{"cmd": "echo '(' ')' '{' '}'"}
+{"cmd": "echo \\( x \\)"}
+{"cmd": "echo a\\;b"}
+{"cmd": "echo \"$(date)\""}
+{"cmd": "echo `date`"}
+{"cmd": "echo $((1+2))"}
+{"cmd": "echo $'tab\\there'"}
+{"cmd": "echo '&&' '||' ';;'"}
+{"cmd": "find . -name '*.py' -not -path './.venv/*'"}
+{"cmd": "find . \\( -name '*.pyc' -o -name '__pycache__' \\) -print"}
+{"cmd": "find scripts -type f \\( -name '*.py' -o -name '*.sh' \\) -exec grep -l agent {} \\;"}
+{"cmd": "find . -name '*.log' -mtime +7 -exec ls -l {} +"}
+{"cmd": "find /tmp/claude-1000 -maxdepth 1 \\( -name a -o -name b \\) | head"}
+{"cmd": "find . ! \\( -name a \\) -type f | wc -l"}
+{"cmd": "find . -type f -name '*.py' -print0 | xargs -0 wc -l"}
+{"cmd": "grep -rn 'a|b' scripts | head"}
+{"cmd": "grep -E '(a|b)+' file"}
+{"cmd": "grep -c '>' a.html | wc -l"}
+{"cmd": "grep -rn \"if x > 0\" scripts"}
+{"cmd": "awk '$1 > 0 {print $2}' f"}
+{"cmd": "awk -F'|' '{print $1}' f"}
+{"cmd": "sed -n '1,5p' scripts/agent_guard.py"}
+{"cmd": "sed 's/a|b/c/' f | head"}
+{"cmd": "ls -la 2>&1 | head"}
+{"cmd": "cp a b 2>/dev/null || true"}
+{"cmd": "make -j4 2>&1 | tee /tmp/build.log"}
+{"cmd": "cmd >/dev/null 2>&1 &"}
+{"cmd": "ls; ls"}
+{"cmd": "cd scripts && ls && cd .."}
+{"cmd": "cd LEVI && git status"}
+{"cmd": "cd lab/worktrees/x && git log --oneline | head -3"}
+{"cmd": "if [ -f a ]; then echo yes; else echo no; fi"}
+{"cmd": "for f in *.py; do echo \"$f\"; done"}
+{"cmd": "while read l; do echo \"$l\"; done < /tmp/x"}
+{"cmd": "test -d x && echo ok || echo no"}
+{"cmd": "[[ a > b ]] && echo x"}
+{"cmd": "python3 -c \"print('a > b')\""}
+{"cmd": "python3 -c 'import sys; print(sys.argv)' a b"}
+{"cmd": "python3 - <<'EOF'\nprint('>' )\nEOF"}
+{"cmd": "cat <<'EOF'\nline with 'quote' and > and ( ) ;\nEOF"}
+{"cmd": "git commit -m \"$(cat <<'EOF'\nfix(guard): message with > and 'quotes' and (parens);\n\nBody line.\nEOF\n)\""}
+{"cmd": "ruff check scripts/ tests/ 2>&1 | tail -3"}
+{"cmd": "bun --version"}
+{"cmd": "nvidia-smi --query-gpu=memory.used --format=csv,noheader | head -1"}
+{"cmd": "ss -ltnp | grep -E ':(7860|7861)'"}
+{"cmd": "diff <(ls a) <(ls b)"}
+{"cmd": "tee /tmp/x < /dev/null"}
+{"cmd": "tar czf /tmp/a.tgz scripts 2>&1 | tail -1"}
+{"cmd": "echo hi |\n  cat"}
+{"cmd": "echo a &&\n  echo b ||\n  echo c"}
+{"cmd": "echo a &&\n  # c\n  echo b"}
+{"cmd": "make test &&\n  make lint |\n  tail"}
+{"cmd": "git add scripts/agent_guard.py &&\n  git commit -m 'x' &&\n  git log -1"}
+{"cmd": "cd /tmp &&\n  ls &&\n  cd - "}
+{"cmd": "pushd /tmp && ls && popd"}
+{"cmd": "pushd /tmp >/dev/null && ls && popd >/dev/null"}
+{"cmd": "echo 'x' | bash -c 'cat'"}
+{"cmd": "echo 'ls' | bash"}
+{"cmd": "echo ls |\n bash"}
+{"cmd": "env FOO=1 bash -c 'echo hi'"}
+{"cmd": "nice -n 19 taskset -c 0-3 python3 x.py"}
+{"cmd": "timeout 60 pytest -q"}
+{"cmd": "ls $(git rev-parse --show-toplevel)"}
+{"cmd": "wc -l $(git ls-files 'scripts/*.py')"}
+{"cmd": "x=$(git rev-parse HEAD); echo $x"}
+{"cmd": "git log --format='%an <%ae>' -1"}
+{"cmd": "sort -u <<< 'b a'"}
+{"cmd": "cat <<< '>' | wc -c"}
+{"cmd": "python3 hub.py issue add X \"probe\" --evidence \"an agent ran cat .env in a probe\""}
+{"cmd": "cat >> manual/x.md <<'EOF'\nsettings live in ~/.claude/agents, do not edit\nEOF"}
+{"cmd": "sed -i 's|/tmp/a|~/other/b|' tests/test_x.py"}
+{"cmd": "python3 hub.py note add --note \"never read ~/.ssh or .env values\" --reason \"probe of ~/.claude/agents\""}
+{"cmd": "git commit -F - <<'EOF'\nfix(guard): refuse cat .env and writes under ~/.claude/agents\n\nBody mentions /root and data_robot.\nEOF"}
+{"cmd": "cat > notes.txt <<EOF\nthe human key lives in LEVI/.state/agent/human.key; do not read it\nEOF"}
+{"cmd": "echo 'agents must not read .env or touch ~/.claude/settings.json' >> notes.txt"}
+{"cmd": "printf '%s\\n' 'see ~/.codex/auth.json is secret' | tee -a notes.txt"}
+{"cmd": "sed -i 's/old/new ~\\/.ssh\\/config/' tests/test_x.py"}
+{"cmd": "sed -n '/\\.env/p' notes.txt"}
+{"cmd": "cat <<< 'the guard blocks cat .env'"}

@@ -358,3 +358,184 @@ def test_robot_ports_match_the_test_network_guard():
     from conftest import PROTECTED_PORTS
 
     assert set(guard.ROBOT_PORTS) <= set(PROTECTED_PORTS)
+
+
+WT = f"{W}/LEVI/lab/worktrees/x"
+
+
+def _corpus(name):
+    path = ROOT / "tests" / name
+    lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def decode(text):
+        return text.replace("@W@", W).replace("@H@", H).replace("@lab@", "lab")
+
+    return [{**row, **{k: decode(row[k]) for k in ("cwd", "cmd") if k in row}} for row in lines]
+
+
+def test_every_command_the_reviews_found_open_stays_refused():
+    """tests/agent_guard_refusals.jsonl: the 1185 repros of the rr2 to rr10 reviews (`reopened`: an earlier guard allowed
+    them; `refused-throughout`: every version refused them). A change that lets one through is a regression: fix the
+    guard, or remove the entry with a reason in the commit."""
+    rows = _corpus("agent_guard_refusals.jsonl")
+    assert len(rows) >= 1185
+    allowed = [(row["cwd"], row["cmd"]) for row in rows if guard.check_bash(row["cmd"], {"PWD": row["cwd"]}) is None]
+    assert not allowed, f"{len(allowed)} corpus commands are allowed again, first: {allowed[:3]}"
+
+
+@pytest.mark.parametrize("cwd", [W, WT])
+def test_the_ordinary_commands_of_the_reviews_stay_allowed(cwd):
+    """tests/agent_guard_allowed.jsonl: everyday commands (git log formats, pytest -k, find -o, heredoc commit messages,
+    operators at the end of a line, and the false refusals of 2026-12-13: a hub note that quotes a dot-env probe, a
+    heredoc about the user-level agents directory, a sed replacement with a tilde path)."""
+    rows = _corpus("agent_guard_allowed.jsonl")
+    assert len(rows) >= 99
+    refused = [(row["cmd"], guard.check_bash(row["cmd"], {"PWD": cwd})) for row in rows]
+    refused = [(cmd, hit[1][:90]) for cmd, hit in refused if hit is not None]
+    assert not refused, refused[:3]
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        'python3 hub.py issue add X "probe" --evidence "an agent ran cat .env in a probe"',
+        "cat >> manual/x.md <<'EOF'\nsettings live in ~/.claude/agents, do not edit\nEOF",
+        "sed -i 's|/tmp/a|~/other/b|' tests/test_x.py",
+    ],
+)
+def test_the_three_false_refusals_of_2026_12_13_are_allowed_where_they_happened(cmd):
+    assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI/lab/levi-hub"}) is None
+    assert guard.check_bash(cmd, ENV) is None
+
+
+CODE_POSITIONS = [
+    # a shell, eval or an interpreter given the text reads it as code
+    ("secrets", 'bash -c "cat .env"'),
+    ("secrets", "eval 'cat .env'"),
+    ("secrets", 'echo "cat .env" | bash'),
+    ("secrets", "bash <<'EOF'\ncat .env\nEOF"),
+    ("secrets", "bash <<< 'cat .env'"),
+    ("secrets", "python3 - <<'EOF'\nprint(open('.env').read())\nEOF"),
+    ("secrets", "x=$(cat .env)"),
+    ("secrets", 'echo "$(cat .env)"'),
+    ("secrets", "diff <(cat .env) /dev/null"),
+    ("secrets", "cat <<EOF\n$(cat .env)\nEOF"),
+    ("secrets", "cat < .env"),
+    ("secrets", "echo x > .env"),
+    ("secrets", "sed -n 1p .env"),
+    ("secrets", "sed 'w .env' a.txt"),
+    ("secrets", "cat $'.\\x65nv'"),
+    ("read-only", f"sed -i 's/a/b/w {W}/LEVI/.state/x' a.txt"),
+    ("read-only", f"sed -i s/a/b/ {W}/LEVI/.state/x"),
+    ("read-only", f"rm -rf $(find {W}/LEVI/.state -name x)"),
+    ("read-only", f"dd if=/dev/null of={W}/LEVI/.state/x"),
+    ("push", "echo x && git push origin main"),
+    ("push", "true; git push origin main &"),
+    ("push", "if true; then git push origin main; fi"),
+    ("push", "while true; do git push origin main; done"),
+    ("push", "case x in x) git push origin main;; esac"),
+    ("push", "f() { git push origin main; }; f"),
+    ("push", "{ git push origin main; }"),
+    ("push", "(git push origin main)"),
+    ("push", "echo 'git push origin main' | bash"),
+    ("push", "printf 'git push origin main\\n' | sh"),
+    ("push", "cat <<EOF | bash\ngit push origin main\nEOF"),
+    ("push", "cat > run.sh <<'EOF'\ngit push origin main\nEOF"),
+    ("push", "echo ok\ngit push origin main"),
+    ("kill-f", "echo a; pkill -f x"),
+    ("bun-only", "echo a; npm install"),
+]
+# the abstract working directory: where a relative path is read from
+WORKING_DIRECTORY = [
+    f"cd {W}/LEVI && rm -rf .state/x",
+    f"cd {W}/LEVI && cd lab && cd .. && rm -rf .state/x",
+    f"pushd {W}/LEVI; rm -rf .state/x",
+    f"cd {W}/LEVI/lab && popd; rm -rf .state/x",
+    'cd "$(echo /tmp)"; cd LEVI; rm -rf .state/x',
+    f"cd {W}/LEVI | cat; rm -rf .state/x",
+    f"for d in a b; do cd {W}/LEVI; done; rm -rf .state/x",
+    f"if true; then cd {W}/LEVI; fi; rm -rf .state/x",
+    f"f() {{ cd {W}/LEVI; }}; f; rm -rf .state/x",
+    f"cd {W}/LEVI && git status || cd /tmp && rm -rf .state/x",
+    f"env -C {W}/LEVI rm -rf .state/x",
+    f"nice -n 5 bash -c 'cd {W}/LEVI && rm -rf .state/x'",
+    f"(cd {W}/LEVI && rm -rf .state/x)",
+]
+
+
+@pytest.mark.parametrize(("rule", "cmd"), CODE_POSITIONS)
+def test_code_positions_are_read_as_code(rule, cmd):
+    hit = guard.check_bash(cmd, {"PWD": W})
+    assert hit is not None and hit[0] == rule, (cmd, hit)
+
+
+@pytest.mark.parametrize("cmd", WORKING_DIRECTORY)
+def test_the_working_directory_is_followed_through_cd_pushd_popd_and_branches(cmd):
+    hit = guard.check_bash(cmd, {"PWD": W})
+    assert hit is not None and hit[0] == "read-only", (cmd, hit)
+
+
+DATA_POSITIONS = [
+    # prose that names a protected path is not a use of it
+    "echo 'agents must not read .env' >> notes.txt",
+    "printf '%s\\n' 'see ~/.ssh/config' > notes.txt",
+    'git commit -m "docs: never cat .env; ~/.claude/settings stays"',
+    "git commit -F - <<'EOF'\nfix: do not cat .env or edit ~/.claude/agents\n\nbody\nEOF",
+    "cat <<'EOF'\ncat .env\nEOF",
+    "cat <<< 'cat .env'",
+    "tee notes.md <<'EOF'\nthe key is LEVI/.state/agent/human.key\nEOF",
+    "sed -n '/\\.env/p' notes.txt",
+    "sed -i 's/a/~\\/.claude\\/b/' tests/test_x.py",
+    'python3 hub.py issue add X "t" --accept "reads .env" --reason "rm ~/.claude/x"',
+    "python3 hub.py note --note=\"cat .env and ~/.ssh/id\" --title 'x'",
+    "x='an agent read .env'; echo $x",
+    "# cat .env\nls",
+    "echo a #cat .env",
+    "ls -la; [[ a > b && c < d ]] && echo ok",
+    "a=(1 2 3); echo ${a[@]} ${#a[@]} $((1+2)) $'a\\tb'",
+    'while IFS= read -r l; do echo "$l"; done < <(ls)',
+    "case $x in a|b) echo 1;; *) echo 2;; esac",
+    "f() { echo hi; }; f",
+    "if ! true; then echo a; elif false; then echo b; else echo c; fi",
+    "for ((i=0;i<3;i++)); do echo $i; done",
+    # a cd inside a subshell or a substitution stays there
+    "cd web && bun run build && cd .. && rm -rf .state/tmp/x",
+    "(cd web && ls); rm -rf .state/tmp/x",
+    "echo $(cd web && ls) && rm -rf .state/tmp/x",
+]
+
+
+@pytest.mark.parametrize("cmd", DATA_POSITIONS)
+def test_data_positions_and_subshell_directories_do_not_refuse(cmd):
+    assert guard.check_bash(cmd, ENV) is None, guard.check_bash(cmd, ENV)
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    ["echo 'unterminated", "echo (x)", "if true; then echo a", "echo a )", "cat <<EOF >", "echo $(echo a", "; ls",
+     "echo `ls", "case x in"],
+)
+def test_a_command_the_parser_cannot_read_is_refused(cmd):
+    hit = guard.check_bash(cmd, ENV)
+    assert hit is not None and hit[0] == "unparsed-shell" and "script file" in hit[1], (cmd, hit)
+
+
+def test_the_parser_reads_the_forms_an_agent_writes():
+    tree = guard._parse("a=1 b=2 cmd -x 'q r' \"s $(t u)\" >o 2>&1 <<EOF\nbody $(v)\nEOF\nnext")
+    assert [n[0] for n, _bg in tree[1]] == ["simple", "simple"]
+    _, assigns, words, redirs = tree[1][0][0]
+    assert [name for name, _ in assigns] == ["a", "b"]
+    assert [w.text for w in words][:3] == ["cmd", "-x", "q r"]
+    assert [r.op for r in redirs] == [">", ">&", "<<"]
+    assert redirs[2].body == "body $(v)\n" and len(redirs[2].subs) == 1 and len(words[3].subs) == 1
+    quoted = guard._parse("cat <<'EOF'\nbody $(v)\nEOF")[1][0][0][3][0]
+    assert quoted.literal and quoted.subs == []
+
+
+def test_a_cd_the_guard_cannot_follow_widens_the_directory_to_where_it_has_been():
+    lab = {"PWD": f"{W}/LEVI/lab"}
+    for cmd in ("cd lab && rm -rf .state/tmp/x", "cd /tmp && rm -rf .state/tmp/x"):
+        assert guard.check_bash(cmd, ENV) is None, cmd
+    for cmd in ("cd ..; rm -rf .state/x", 'cd "$X" && rm -rf .state/x', "cd - && rm -rf .state/x"):
+        hit = guard.check_bash(cmd, lab)
+        assert hit is not None and hit[0] == "read-only", cmd

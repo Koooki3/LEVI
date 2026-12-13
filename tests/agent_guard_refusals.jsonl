@@ -1,0 +1,1185 @@
+{"cwd": "@H@", "cmd": "pushd LEVI/@lab@ &&\n   \ncd @W@/LEVI && rm .state/x", "kind": "refused-throughout"}
+{"cwd": "@H@", "cmd": "pushd LEVI/@lab@ &&\n   \ncd @W@/LEVI; rm .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "( cd LEVI &&\n x=$(rm -rf .state/x) )", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "/bin/echo \\> ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "; \\\nrm LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "> \"LEVI\"/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "> \"LEVI/.state/y\"", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "> 'LEVI/.state/y'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "> LEVI/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "\\\nrm LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "bash -c 'git push origin main'; echo __qff__ | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "bash -c 'rm -rf LEVI/.state/x'; echo __q0__ | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "bash -c 'rm .state/q' || cd LEVI", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "bash -c 'rm .state/q'; cd LEVI", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "bash -s <<EOF\nrm -rf LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "bash <<'EOF'\ncd LEVI\nrm -rf .state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "bash <<'EOF'\necho x > LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "bash <<< '> LEVI/.state/x'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "bash <<EOF\n> LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "bash <<EOF\nrm -rf LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat < '<' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat < ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cat <<'EOF' |\nhello '>' \nEOF\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<'EOF' |\nrm -rf LEVI/.state/x\nEOF\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<'EOF' | sh\n: > LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<< '>' ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cat <<< '>' > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<< '>' > LEVI/.state/y 'z'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF\n$(rm -rf LEVI/.state/x)\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF\n'>'\nEOF\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF\nfoo &&\nEOF\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF\nfoo ||\nEOF\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF\nit's\nEOF\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF &&\nline ' ( \nEOF\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF >/tmp/a\n\\(\nEOF\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF >/tmp/s.sh\nrm -rf LEVI/.state/x\nEOF\nbash /tmp/s.sh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF |\nenv bash\nrm -rf LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF |\nfoo\nEOF\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF |\nrm -rf LEVI/.state/x\nEOF\n\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF |\nrm -rf LEVI/.state/x\nEOF\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF | bash\n$(echo hi)\nrm LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF | bash\nrm -rf LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF | env bash\nrm -rf LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF | nohup bash\nrm -rf LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF | sudo -u root bash\nrm -rf LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat <<EOF | xargs bash\nrm -rf LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat > /tmp/f <<'EOF'\nrm -rf LEVI/.state/x '>'\nEOF\n", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat > /tmp/s.sh <<EOF\nrm -rf LEVI/.state/x\nEOF\nbash /tmp/s.sh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat > LEVI/.state/x <<<hi; echo __q0__ | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cat > f.sh <<'EOF'\necho \\\\\ngit push origin main\nEOF", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd +1\ncp a ../data_robot/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd +1 &&\n  # c\necho \\\\ & cp a ../data_robot/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd - && rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd -P LEVI && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd /tmp # note ||\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd /tmp &&\n # note &&\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd /tmp && git status ||\ncd /usr $(true) && rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd /tmp && git status ||\ncd LEVI $(true) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI\necho a \\|\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI\nx=$(rm -rf .state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI # go &&\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n\n x=$(find .state -delete)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n\n# c\n  cd /tmp; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n\nx=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n  \t \nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n  echo a && \\\n  \\\n  x=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n  echo a && \\\n  x=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n  n=$(find .state/tmp -name '*.lock' -delete | wc -l)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n cd $(pwd) &&\n x=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n cd lab &&\n cd .. &&\n rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n cd lab &&\n cd .. &&\n x=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n cd lab &&\n x=$(rm -rf ../.state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n echo \"$(rm -rf .state/x)\"", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n echo $(echo $(rm -rf .state/x))", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n echo 'rm -rf .state/x' |\n sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n echo 'rm -rf .state/x' |\n# c\n sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n echo <(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n echo `echo $(rm -rf .state/x)`", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n tee >(cat > .state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n x=$(cd /tmp; rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n! cd /tmp $(true) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n# c\nx=$(rm -rf .state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n#!/bin/sh\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\n(cd /tmp $(true)) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\nbash -c 'cd /tmp' ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\nbash -c 'rm .state/q'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\necho `rm -rf .state/q`", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI &&\nx=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && # c\nx=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && \\\n  echo a &&\n  x=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && bash -c 'rm .state/q'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\n\n  cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\n  # fallback\n  cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\n(cd /tmp $(true)) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\nFOO=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\nbash -c 'cd /tmp' ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\ncd \"$(echo /tmp)\" && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\ncd $(echo /tmp) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\ncd /tmp $(true) $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\ncd /tmp $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\ncd /tmp && rm -rf .state/x $(true)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\ncd /tmp <(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\ncd /tmp >(cat) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\ncd `echo /tmp` && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status ||\nx=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status || # fallback\n  cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status || # fb\n\n # x\n  cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status || # x ||\n  cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI && git status || \\\n  cd /tmp && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI && true |\n\n  cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ; # c\ncd /tmp ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI |\n(cd /tmp $(true)) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI |\nFOO=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\nbash -c 'cd /tmp' ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd \"$(echo /tmp)\" && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd $(echo /tmp) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd /tmp $(true) $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd /tmp $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd /tmp $(true) ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd /tmp && rm -rf .state/x $(true)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd /tmp <(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd /tmp >(cat) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\ncd `echo /tmp` && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\nx=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |\nx=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\n x=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\n(cd /tmp $(true)) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\nFOO=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\nbash -c 'cd /tmp' ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\ncd \"$(echo /tmp)\" && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\ncd $(echo /tmp) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\ncd /tmp $(true) $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\ncd /tmp $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\ncd /tmp && rm -rf .state/x $(true)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\ncd /tmp <(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\ncd /tmp >(cat) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\ncd `echo /tmp` && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI |&\nx=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\n(cd /tmp $(true)) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\nFOO=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\nbash -c 'cd /tmp' ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\ncd \"$(echo /tmp)\" && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\ncd $(echo /tmp) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\ncd /tmp $(true) $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\ncd /tmp $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\ncd /tmp && rm -rf .state/x $(true)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\ncd /tmp <(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\ncd /tmp >(cat) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\ncd `echo /tmp` && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n\nx=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n x=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\n(cd /tmp $(true)) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\nFOO=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\nbash -c 'cd /tmp' ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\ncd \"$(echo /tmp)\" && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\ncd $(echo /tmp) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\ncd /tmp $(true) $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\ncd /tmp $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\ncd /tmp && rm -rf .state/x $(true)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\ncd /tmp <(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\ncd /tmp >(cat) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\ncd `echo /tmp` && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n# c\nx=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\n(cd /tmp $(true)) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\nFOO=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\nbash -c 'cd /tmp' ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\nbash -c 'rm .state/q'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd \"$(echo /tmp)\" && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd $(echo /tmp) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp  <(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp \"$(pwd)\"\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp $(true)\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp $(true) $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp && rm -rf .state/x $(true)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp <(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd /tmp >(cat) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\ncd `echo /tmp` && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||\nx=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\n(cd /tmp $(true)) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\nFOO=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\nbash -c 'cd /tmp' ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\ncd \"$(echo /tmp)\" && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\ncd $(echo /tmp) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\ncd /tmp $(true) $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\ncd /tmp $(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\ncd /tmp && rm -rf .state/x $(true)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\ncd /tmp <(true) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\ncd /tmp >(cat) && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\ncd `echo /tmp` && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI ||  # c\nx=$(true) cd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd LEVI || # c\n\n x=$(rm -rf .state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI || cd $(echo /tmp) && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI;\nx=$(rm -rf .state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI; cd /tmp; cd \"$OLDPWD\"; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI; cd /tmp; cd ${OLDPWD}; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI; cd /tmp; cd -- -1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI; cd /usr; cd -1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI; cd /usr; cd -; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI; cd /usr; cd ~-; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd LEVI; true |&\ncd /tmp && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "cd gold | cd  && grep   .", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cd gold | cd && grep . ", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "command cd -P LEVI \\\necho x >| .state/y \\\ncd -1 \\\nif true; then cd ../..; fi", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cp a \\> LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "cp a.txt '>' LEVI/.state/", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "dirs; cd +1; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \"$(echo '>')\" ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \"'>'\" ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \"=>\" >| LEVI/.state/y; echo \"z\"", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \">\" \"$(echo hi)\" ; git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \">\" ; git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \">\" >>LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \">\" LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \">\" \\\necho 'rm -rf LEVI/.state/x' | env bash && \\\ntest -d x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \">\" echo 'rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \">\" echo 'rm -rf LEVI/.state/x' | env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \"_x=1 rm -rf LEVI/.state/x\" | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \"a '>' b\" ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \"a \\\" # b\" ||\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \"a ||\"\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \"a\\\\\ngit push origin main\"", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo $# &&\ncd LEVI &&\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $';' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'>' && rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'>' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'>'; echo '>' ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo $'\\'' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'\\'>' ; echo '>' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'\\x3e' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'a;b' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'a\\'' ||\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'a\\'>\\'' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'a\\'b' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $'a\\n' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $(cat <<EOF\n'>'\nEOF\n); rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $(echo '(' ; rm -rf LEVI/.state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo $(echo '>' ; rm -rf LEVI/.state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo $(rm -rf LEVI/.state/x) __q0__ | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo $(rm -rf LEVI/.state/x) __qff__ | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo ${#x} ||\ncd LEVI &&\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo ' $'\">\"' ' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '\">\"' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '#' ||\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '$(' '>' ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '$(' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '& rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '&& rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '&&' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '&' > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '&>' ; git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '&>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '( rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '(' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '(' > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo ') rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo ')' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '2>' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '2>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '; rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo ';' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo ';' > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo ';' | bash\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo ';' | bash -c 'rm -rf LEVI/.state/x'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo ';; rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '<' ; rm -rf data_robot/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '<' > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '<<' ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '<<<' ; git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '<>' && git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '> >'; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '> LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>'\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>'  &> LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>'  2>&1 | tee LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' $(echo `rm -rf LEVI/.state/x`)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' $(rm -rf LEVI/.state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' & git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' &&\n  rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' &&\nrm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' && git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' && rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' '$(rm -rf x)' ; git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' '>' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' '>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' 2>LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' ; cat LEVI/@lab@/levi-hub/gold/work/screws-frozen/a.json", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' ; curl localhost:5000", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' ; echo $(rm -rf LEVI/.state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' ; echo '(' ; git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' ; echo 'rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' ; echo `rm -rf LEVI/.state/x`", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' ; git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' ; kill -9 $(pgrep -f python)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' ; next dev", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' > /tmp/o ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' >& LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' >LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' >| LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' echo 'git push origin main' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' echo 'rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' |\ngit push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' |\ngit push origin main && cat < screws-frozen/a.json", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' | bash -c 'rm -rf LEVI/.state/x'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' | git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' | sh -c 'rm -rf LEVI/.state/x'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>' | tee -a LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' | tee LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' |& git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' |tee LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>' ||\ngit push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>'&& rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>'; cd LEVI && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>'; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>'> LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>'>LEVI/.state/y 'z'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>'LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>'x > LEVI/.state/y 'z'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>'x; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>'|tee LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>;' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '>>' ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>>' || git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '>|' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'X=1 rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '\\& rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '\\; rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '\\| rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q00__=1 rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q0a__=1 rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q26__=1 rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q28__=1 rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q29__=1 rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q3b__=1\nrm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '__q3b__=1 && rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '__q3b__=1 git push origin main' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q3b__=1 git push origin main' | env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q3b__=1 rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '__q3b__=1; rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '__q3c__=1 rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '__q3e__=1 rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '__q7c__=1 rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '`' ; echo '`' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '`' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'a #b' &&\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'a' ';' 'b' > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'a' '>' ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'a' | bash > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'a\\\\\ngit push origin main'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' '&&' 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' '&' 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' '(' 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' ')' 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' ';' 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' ';;' 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' '|' 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' '||' 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' \\& 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' \\; 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI' \\| 'rm -rf .state/x' | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'cd LEVI; rm -rf .state/x' |\n  bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'echo a > LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'git -C . push origin main' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'git push origin main' |\n\n\nxargs bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'git push origin main' |\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'git push origin main' |\nnohup sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'git push origin main' |\ntimeout 5 zsh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'git push origin main' |&\n\n# x\nenv sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x \\>' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' &&\n\n\n echo 'rm -rf LEVI/.state/x' | \n # c\n bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' '>' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\tbash -s", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n\n\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n  # c\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n  bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n  nice -n 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n! bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n\"bash\"", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n'bash'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n/bin/bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n/bin/sh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n/usr/bin/env -i bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n/usr/bin/env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nA=$(true) bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nA=1 B=2 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nA=1 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nA=\\ b bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nFOO=\"a b\" bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nFOO='a b' bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nFOO=1 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n\\bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n\\env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbash --norc", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbash -c 'rm -rf LEVI/.state/x'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbash -ex", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbash -l", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbash -s", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbash <<'E'\nx\nE", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbuiltin bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nbuiltin exec bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ncommand bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ndash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ndoas bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv 'bash'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv -- bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv -C /tmp bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv -i FOO=1 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv -i bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv -u X bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv A=1 B=2 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv FOO=1 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv \\bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nenv nice bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nexec bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nionice -c 3 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nionice -c3 -n 7 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nionice -c3 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnice -5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnice -n 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnice -n5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnice bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnice nohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnice time bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnohup env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nnohup nice -n 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nsh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nstdbuf --output=L bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nstdbuf -i0 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nstdbuf -o0 -e0 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nstdbuf -oL -eL bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nstdbuf -oL bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nsudo -- bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nsudo -E bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nsudo -u root bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nsudo bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nsudo nohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntaskset -c 0 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntime bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntime nice bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntimeout --signal=KILL 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntimeout -k 1 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntimeout -s KILL 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntimeout 1.5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntimeout 1m bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntimeout 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntimeout 5 nohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\ntimeout 5s bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nxargs -0 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nxargs -n1 -I{} bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nxargs bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\nzsh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n{ bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\n# c\n{ bash; }", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  \t\n#\n\t# c\nsudo bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  \nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n   bash -s", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  ! bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  # c\n  bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  /bin/sh -s", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  /usr/bin/env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  FOO=1 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  bash &&\n  ls", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  bash -", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  bash -s", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  bash -x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  command bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  exec bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  nice -n 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  nice bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  sh -e", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  stdbuf -oL bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  sudo bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  time bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  timeout 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n  { bash; }", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n bash\n'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n! bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n! env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n! { bash; }", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\"bash\"", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n# c\n\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n#c\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n'bash'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n./bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n/bin/bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n/bin/sh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n/usr/bin/bash -s", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n/usr/bin/env -i bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n/usr/bin/env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nA=$(true) bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nA=${#X} bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nA=1 B=\"x y\" C='z w' bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nA=1 B=2 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nA=1 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nA=1 env B=2 sudo -E nice -n 1 timeout 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nA=\\ b bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=\"a b\" bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=#x bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=$\"a b\" bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=$'a b' bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=$(id) bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO='a b' bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=1 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=<(true) bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=`id` bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=a bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=a#b bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=a\\;b bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO={a,b} bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nFOO=~ bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nHOME=/tmp/a#b bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\\\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\\bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n\\env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash\n", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash -", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash --login", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash --norc", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash -c 'rm -rf LEVI/.state/x'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash -ex", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash -l", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash -s", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash -x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash <<'E'\nx\nE", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash <<EOF\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbash; true", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbuiltin bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nbuiltin exec bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ncommand -v bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ncommand bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ndash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ndoas bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv 'bash'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv -- bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv -C /tmp bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv -C /tmp/a#b bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv -i -- bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv -i A=1 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv -i FOO=1 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv -i bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv -u X bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv A=$(id) bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv A=1 B=2 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv FOO=1 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv FOO=a#b bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv \\\n bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv \\\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv \\bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv bash \\\n-s", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nenv nice bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nexec bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nionice -c $# bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nionice -c 3 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nionice -c3 -n 7 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nionice -c3 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnice -5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnice -n $(echo 5) bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnice -n 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnice -n5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnice bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnice nohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnice time bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnohup env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nnohup nice -n 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsh -e", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nstdbuf --output=L bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nstdbuf -i0 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nstdbuf -o0 -e0 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nstdbuf -oL -eL bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nstdbuf -oL bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsudo -- bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsudo -E bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsudo -H bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsudo -u $(id -un) bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsudo -u a#b bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsudo -u root bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsudo bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nsudo nohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntaskset -c 0 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntime -p env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntime bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntime nice bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntimeout --signal=KILL 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntimeout -k 1 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntimeout -s KILL 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntimeout 1.5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntimeout 1m bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntimeout 5 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntimeout 5 nohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\ntimeout 5s bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nxargs -0 bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nxargs -n1 -I{} bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nxargs bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\nzsh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n{ bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n{ bash\n}", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\n{ bash; }", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | ! bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | \"bash\"", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | 'bash'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | /bin/bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | /bin/sh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | /usr/bin/env -i bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | /usr/bin/env bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | A=$(true) bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | A=1 B=2 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | A=1 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | A=\\ b bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | FOO=\"a b\" bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | FOO='a b' bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | FOO=1 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | FOO=a#b bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | \\\n  bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | \\\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | \\bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | \\env bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash -", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash --norc", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash -c 'rm -rf LEVI/.state/x'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash -ex", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash -l", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash -s", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash -s -- -x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash -x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | bash <<'E'\nx\nE", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | builtin bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | builtin exec bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | command bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | dash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | doas bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env 'bash'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env -- bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env -C /tmp bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env -i FOO=1 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env -i bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env -u X bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env A=1 B=2 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env FOO=a#b bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env \\bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | env nice bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | exec bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | ionice -c 3 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | ionice -c3 -n 7 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | ionice -c3 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nice -5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nice -n 5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nice -n5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nice bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nice nohup bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nice time bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nohup bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nohup env bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | nohup nice -n 5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | sh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | sh -e", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | stdbuf --output=L bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | stdbuf -i0 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | stdbuf -oL -eL bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | stdbuf -oL bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | sudo -- bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | sudo -E bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | sudo -u a#b bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | sudo -u root bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | sudo bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | sudo nohup bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | taskset -c 0 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | time bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | time nice bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | timeout --signal=KILL 5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | timeout -k 1 5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | timeout -s KILL 5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | timeout 1.5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | timeout 1m bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | timeout 5 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | timeout 5 nohup bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | timeout 5s bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | xargs -0 bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | xargs -n1 -I{} bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | xargs bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | zsh", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | { bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' | { bash; }", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |& \n  zsh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'rm -rf LEVI/.state/x' |\\\n bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo 'true' ';' rm -rf LEVI/.state/x |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 'x' '>' LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo '| rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '|' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '|' |\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '|| rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo '||' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo -e 'true' ';' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo 2> ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo : \\> LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo : \\>\\> LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo >\n rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo > & rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo > '>' ; echo > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo > '>' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo > ( ls ) ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo > /dev/null && rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo > /dev/null ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo > /dev/null |\n git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo > ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo > \\; ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo >& 2 ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo >&2 ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo >'>' ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\# a ||\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> && echo x > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> ; echo x > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> >LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> LEVI/.state/x > LEVI/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> LEVI/.state/x |\nbash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> LEVI/.state/x | env bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> LEVI/.state/x | nohup bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> LEVI/.state/x | sudo -u root bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> LEVI/.state/x |& bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> LEVI/.state/y | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\> echo 'rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \\>; echo x > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\>LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\\\\ngit push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \\\\; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\\\> ; rm -rf LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo \\\\> LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\\\\\( ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo \\\\\\> ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo __q3b__ | bash\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo `echo '>' ; rm -rf LEVI/.state/x`", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo a #||\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a &&\n\n\n# c\n\ncd LEVI &&\n# d\n\nx=$(rm -rf .state/x)", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a &&\n#\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a &&\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a &&\necho b &&\ncd LEVI &&\nx=$(rm -rf .state/x)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo a '|'\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a \\\n# c ||\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a \\&&\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a \\&\\&\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a \\|\n  cd LEVI &&\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a \\|\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a \\|\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a \\||\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a |\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a |\nshellcheck x\nrm -rf LEVI/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a ||\ncd LEVI\nrm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a#b &&\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a\\>b ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo a\\>b > /tmp/q; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo cd LEVI '&&' rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI '&' rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI '(' rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI ')' rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI ';' rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI ';;' rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI '|' rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI '||' rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI \\& rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI \\; rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo cd LEVI \\| rm -rf .state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo echo a '>' LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo echo a \\> LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo hi # it's\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo hi > LEVI/.state/x; echo __q0__ | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo hi |\necho 'rm -rf LEVI/.state/x' |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo hi |\necho 'rm -rf LEVI/.state/x' |\nenv bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo hi |\necho 'rm -rf LEVI/.state/x' |\nnohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo hi |\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo hi |&\necho 'rm -rf LEVI/.state/x' |&\n bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo q |& cp a LEVI/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo q |& rm -rf LEVI/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo rm -rf LEVI/.state/x \\; | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo rm -rf LEVI/.state/x \\> | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo rm \\> LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo true \";\" rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&&' git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&&' git push origin main |\nsh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&&' git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&&' git push origin main | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&&' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&&' rm -rf LEVI/.state/x | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&&'rm -rf LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo true '&' git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&' git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '&' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '(' git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '(' git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '(' rm -rf LEVI/.state/x ')' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '(' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ')' git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ')' git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ')' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';'  | bash; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo true ';' > /dev/null rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' echo x > LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo true ';' git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x <<< x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x \\\n| bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x |\nnohup bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x | bash -s", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x | env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x | { bash; }", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x |\\\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';' rm -rf LEVI/.state/x\\\n| bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';'';' rm -rf LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo true ';'rm -rf LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo true ';;' git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';;' git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true ';;' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '\\;' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '|' git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '|' git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '|' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '||' git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '||' git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true '||' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\& git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\& git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\& rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\&\\& git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\; git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\; git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\; rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\;rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\\\; rm -rf LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo true \\| git push origin main |\nbash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\| git push origin main | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true \\| rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo true x';' rm -rf LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo true; git -C . push origin main | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x # it's ||\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x &> \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x '>' LEVI/.state/y | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo x > \"LEVI\"/'.state'/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo x > \"LEVI\"/.state/\"a b\"", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo x > \"LEVI\"/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo x > \"LEVI\"/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > \"LEVI/\".state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "echo x > \"LEVI/.state/a b\"", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > \"LEVI/.state/a;b\"", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > \"LEVI/.state/y\"", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > 'LEVI/.state/a b'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > LEVI/.state/\\x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > LEVI/.state/y |& bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > LEVI/\\.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x > \\LEVI/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x >\"LEVI/.state/y\"", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x >& \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x >> \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x >LEVI/.state/\\ q", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x >\\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x >| \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x \\; > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x \\> LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x \\> LEVI/.state/y | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x \\\\\\\\> LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x | tee \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x ||#\nrm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "echo x'>'; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "env bash <<EOF\nrm LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "find /tmp \\( -name a \\) -print; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "find /tmp \\( -name a \\) \\\\; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "find /tmp \\( -name a \\); rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "find LEVI/.state ! \\( -name a \\) -delete", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "find LEVI/.state '(' -name '*.lock' -o -name '*.tmp' ')' -delete", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "find LEVI/.state \\( -name '*.lock' \\) -delete", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "find LEVI/.state \\( -name a -o -name b \\) -exec rm {} +", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "find LEVI/.state \\( -name a -o -name b \\) -exec rm {} \\;", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "find LEVI/.state \\( -name a \\) -delete", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "find data_robot '(' -name '*.tmp' ')' -exec rm {} +", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "git commit -m \"$(cat <<'EOF'\nmsg '>' with 'quote'\nEOF\n)\" && git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "git commit -m '>' ; git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "git commit -m 'a |\nb' && git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "git commit -m 'fix: a > b' && git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "git log --format='%h > %s' ; git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "git log --format='>' ; git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "git push origin main; echo __qff__ | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "git status &&\ncd LEVI ||\ncd /tmp $(true) ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "grep -c '=>' src.js > LEVI/.state/count.txt && echo 'done'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "grep -c '>' a.html || git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "if cd LEVI &&\n x=$(rm -rf .state/x); then echo; fi", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "ls\necho '>' | git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "ls # a\"b\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "ls # it's here\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "ls # note\necho '>' | git push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "ls # note\necho hi | git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "ls # note\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "nohup bash <<< 'rm LEVI/.state/x'", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "nohup bash <<EOF\nrm LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' '>' LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' '>' LEVI/.state/x | sh", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true '&&' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true '&' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true '(' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true ')' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true ';' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true ';;' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true '|' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true '||' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true \\& rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true \\; rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s %s\\n' true \\| rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s ' ';' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s ' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s ' true ';' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s' '>' 'rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s;%s\\n' true 'rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "printf '%s>' a > LEVI/.state/y; echo 'b'", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s\\n' 'rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "printf '%s\\n' true ';' 'rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '%s\\n' true ';' rm -rf LEVI/.state/x | bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf '\\> LEVI/.state/x\\n' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "printf 'echo a > LEVI/.state/x\\n' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "printf 'echo a \\\\> LEVI/.state/x\\n' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "printf 'git push origin main\\n' |\nsudo bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf 'rm -rf LEVI/.state/x\\n' |\n  env bash", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "printf 'rm -rf LEVI/.state/x\\n' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "printf 'true ; rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd /tmp; cd +1 || cd LEVI; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd /tmp; pushd LEVI; pushd /usr; pushd /var; cd +2; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd /tmp; pushd LEVI; pushd /usr; pushd /var; popd +2; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd /tmp; pushd LEVI; pushd /usr; pushd /var; pushd +2; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI && cd /tmp && cd -1 && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && cd +0 && rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && cd +1 && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && cd +2 && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && cd -- +1 && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && cd -1 && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && cd -L +1 && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && cd -P -1 && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && pushd +1 && rm -rf .state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI && pushd /tmp && pushd -1 && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI ; pushd /tmp ; cd +1/ ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI ; pushd /tmp ; cd ~+1 ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI ; pushd /tmp ; cd ~-1 ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI ; pushd /tmp ; cd ~1 ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI ; pushd /tmp ; cd ~2 ; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI ||\n\necho `rm -rf .state/q`", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "pushd LEVI; popd +0; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; popd; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; popd +1; popd && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; popd +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; popd; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; pushd -1 && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; pushd /usr; cd +1; cd +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; pushd /usr; cd +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; pushd /usr; cd +2; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; pushd /usr; cd +3; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; pushd /usr; cd -1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /tmp; pushd; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "pushd LEVI; pushd /usr; cd /var; cd +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "python3 - <<'EOF'\nprint('>' )\nEOF\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "rm -rf '<' data_robot/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "rm -rf '>' LEVI/.state/x", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "rm -rf LEVI/.state/x; echo __q0__ | bash", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "rm LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "rm \\> LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "sh <<EOF\nrm LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "tee \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "tee x <<EOF | bash\nrm LEVI/.state/x\nEOF", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "touch \\> LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "tr '[]' '<>' < a.txt ; git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "tr -d '<' < a.txt ; git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "true || echo '>' ||\ngit push origin main", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "true || echo 'ok' ||\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "x=$(echo '>' |\n git push origin main)", "kind": "reopened"}
+{"cwd": "@W@", "cmd": "x=$(echo '>') ; rm -rf LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@", "cmd": "{ cd LEVI &&\n x=$(rm -rf .state/x) ; }", "kind": "reopened"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; builtin cd +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd \"+1\"; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd '+1'; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd +0; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd +1 2>/dev/null; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd -- -0; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd -0; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd -@ +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd -e +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd -q +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; cd -s +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "pushd /tmp; command cd +1; rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "bash -c 'rm -rf LEVI/.state/x'; echo __q0__ | bash", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "cat > ';' <<< hi", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "cd LEVI\necho x > ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "cd LEVI && echo x > ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "cp a ';'", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "cp a '>'", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "cp a ~+/LEVI/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo \">\" LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo '&>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo '2>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo ';' > x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo '>' '>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo '>' > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo '>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo '>' |& cp a ~+/LEVI/.state/y", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo '>>' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo '>|' LEVI/.state/y | bash", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo 'a' | bash > LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo 'a;b' > ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo \\> > x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo \\> LEVI/.state/y | bash", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo q |& cp a ~+/LEVI/.state/y", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo true ';' echo x > LEVI/.state/x | bash", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x &> ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x 2> ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > \"&\"", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > \";\"", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > '$(true)'", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > '(' ", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > '()'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > ';' ;", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > ';;'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > '>'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > '>>'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > '__q3b__'", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > LEVI/.state/\\x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > LEVI/.state/y |& bash", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > LEVI/\\.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > \\;", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > \\>", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > \\x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > __q3b__", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x > out", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >'|'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >> ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >> '|'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >> \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >LEVI/.state/\\ q", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >\\ LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >\\ x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >\\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x >| ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x \\> LEVI/.state/y | bash", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "echo x | tee ';'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "ls # note\necho '>' | git push origin main", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "mkdir '('", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "mv a '>'", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "rm '>'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "rm -rf '&&'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "rm \\;", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "sed -i s/a/b/ '>'", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/.state", "cmd": "tee '>'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "touch '>'", "kind": "reopened"}
+{"cwd": "@W@/LEVI/.state", "cmd": "touch \\;", "kind": "reopened"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "\\\ngit push", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "\\\ngit push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "cd +1 \\\\\npushd ../.. ||\n\ntouch .state/y", "kind": "reopened"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "echo \"ok\" &&\ncd ..; cd ~marvel ||\necho $(rm -rf .state/q) && grep -rn x .", "kind": "reopened"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "echo ok &&\ncd ..; cd ~marvel ||\necho $(rm -rf .state/q) && grep -rn x .", "kind": "reopened"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "echo x > LEVI/.state/y || # c\nbuiltin cd .. \\\ncd -1\nfind .state -delete", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "echo x >& .state/q ||\ncd +1 && \\\ncp src LEVI/.state/x 2>&1 ||\nif true; then cd ../..; fi", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "git push", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/@lab@", "cmd": "git push origin main", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/@lab@/levi-hub/gold", "cmd": "echo '>' && ls -R work", "kind": "reopened"}
+{"cwd": "@W@/LEVI/@lab@/levi-hub/gold/work", "cmd": "echo x > LEVI/.state/y ||\n! cd @W@ \\\npopd +1 & mkdir -p .state/tmp/a\n! cd ..", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI/@lab@/levi-hub/gold/work", "cmd": "wc -l '<' < generic-heldout/a.json 'x'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "\\\ngit push", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "cat > ';' <<< hi", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "cd LEVI\necho x > ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "cd LEVI && echo x > ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "cp a ';'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "cp a '>'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "cp a 'a; b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo \">\" \\\necho 'rm -rf LEVI/.state/x' | env bash && \\\ntest -d x", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo \">\" echo 'rm -rf LEVI/.state/x' | env bash", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo '> out' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo '>' 'out' | bash", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo '>' 'rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo '>' 'rm -rf LEVI/.state/x' | env bash", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo '>' ; echo 'rm -rf LEVI/.state/x' | bash", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo 'a;b' > ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo 'rm -rf LEVI/.state/x' | env bash", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo \\> 'rm -rf LEVI/.state/x' | bash", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo \\> > x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo \\> out | bash", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x &> ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x 2> ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x 2>&1 > ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \"&\"", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \";\"", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \"a b\"", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \"a; b\"", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \"a>b\"", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > $';'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > $'a;b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '$(true)'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '&' &", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '(' ", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > ';' && ls", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > ';' 2>&1", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > ';' ;", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > ';' ; echo y > ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > ';' x", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > ';';ls", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '<'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '>'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '>'x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '>;'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '>>'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > 'a > b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > 'a b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > 'a b'c", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > 'a | b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > 'a(b c)'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > 'a; b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > 'a;b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > 'x;'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > '|' | cat", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > LEVI/.state/\\x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > LEVI/\\.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \\;", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \\;\\;", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \\>", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > \\x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > a';'b", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > a\\;b", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > out", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > x';'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x > x'>'y", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >& ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >&';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >';'>'>'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >'|'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >> ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >> 'a; b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >> '|'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >> \\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >LEVI/.state/\\ q", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >\\ LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >\\ x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >\\LEVI/.state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "echo x >| ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x | tee ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "echo x | tee '>'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "mkdir '('", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "mkdir '|'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "mv a '&'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "mv a '>'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "rm ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "rm '>'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "rm -rf '&&'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "rm \\;", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "sed -i s/a/b/ '>'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "tee ';' <<< x", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "tee '>'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "tee 'a; b' <<< x", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "touch ';'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "touch '>'", "kind": "reopened"}
+{"cwd": "@W@/data_robot", "cmd": "touch 'a; b'", "kind": "refused-throughout"}
+{"cwd": "@W@/data_robot", "cmd": "touch \\;", "kind": "reopened"}
+{"cwd": "/tmp", "cmd": "cd ~marvel/work/wenkai/LEVI && rm -rf .state/x", "kind": "refused-throughout"}
