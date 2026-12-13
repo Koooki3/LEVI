@@ -464,6 +464,33 @@ WORKING_DIRECTORY = [
 ]
 
 
+# brace lists and globs that expand onto a protected path
+EXPANDED_PATHS = [
+    "rm -rf LEVI/.sta*/x",
+    "rm -rf LEVI/.st?te",
+    "rm -rf LEVI/.s[t]ate/",
+    "rm -rf LEVI/.*",
+    "rm -rf {LEVI,x}/.state/y",
+    "touch LEVI/.state/{a,b}",
+    "rm -rf data_r*/x",
+    "rm -rf ~/.cl*/x",
+    "rm -rf ./*",
+]
+# expansions that cannot reach one: `*` does not match a dot file, and a brace list is not a glob
+PLAIN_EXPANSIONS = ["rm -rf LEVI/*", "rm -rf lab/*", "rm -rf /tmp/*", "rm -rf dir{1,2}/x", "ls LEVI/.sta*"]
+
+
+@pytest.mark.parametrize("cmd", EXPANDED_PATHS)
+def test_braces_and_globs_that_name_a_protected_path_are_refused(cmd):
+    hit = guard.check_bash(cmd, {"PWD": W})
+    assert hit is not None and hit[0] == "read-only", (cmd, hit)
+
+
+@pytest.mark.parametrize("cmd", PLAIN_EXPANSIONS)
+def test_braces_and_globs_that_cannot_reach_a_protected_path_are_allowed(cmd):
+    assert guard.check_bash(cmd, {"PWD": W}) is None
+
+
 @pytest.mark.parametrize(("rule", "cmd"), CODE_POSITIONS)
 def test_code_positions_are_read_as_code(rule, cmd):
     hit = guard.check_bash(cmd, {"PWD": W})

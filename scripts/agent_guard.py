@@ -34,6 +34,7 @@ Tests: ``tests/test_agent_guard.py``; ``python3 scripts/agent_guard.py --selftes
 
 from __future__ import annotations
 
+import fnmatch
 import functools
 import json
 import os
@@ -921,10 +922,43 @@ def _abs_at(word: str, cwd: str) -> str:
     return os.path.normpath(os.path.join(cwd, os.path.expanduser(word)))
 
 
+def _braces(word: str) -> list[str]:
+    # the words a shell makes of `a{b,c}d` (at most 64)
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", word)
+    if not m:
+        return [word]
+    out: list[str] = []
+    for alt in m.group(1).split(","):
+        out += _braces(word[:m.start()] + alt + word[m.end():])
+    return out[:64]
+
+
 @functools.lru_cache(maxsize=1 << 14)
 def _tokens(word: str) -> tuple[str, ...]:
-    """The word and the pieces of an option-with-value (`--file=a:b,c`): each is read as a path."""
-    return (word, *dict.fromkeys(p for p in re.split(r"[=:,]", word) if p and p != word))
+    # the word, its brace expansions and the pieces of an option with a value (`--file=a:b,c`): each is read as a path
+    spelled = _braces(word)
+    return tuple(dict.fromkeys([word, *spelled, *(p for s in spelled for p in re.split(r"[=:,]", s) if p)]))
+
+
+_GLOB = re.compile(r"[*?\[]")
+_RO_ROOTS = tuple(r.split("/") for r in (f"{WORKSPACE}/data_robot", f"{WORKSPACE}/online_rollout_data",
+                                         f"{PRODUCT}/.state", f"{HOME}/.codex", f"{HOME}/.claude"))
+
+
+def _glob_part(pat: str, name: str) -> bool:
+    # one path part of a glob against one part of a read-only root (`online_rollout_data*` is a prefix there)
+    if not _GLOB.search(pat):
+        return pat == name or (name == "online_rollout_data" and pat.startswith(name))
+    if name.startswith(".") and not pat.startswith((".", "[")):
+        return False  # `*` does not match a dot file
+    return fnmatch.fnmatchcase(name, pat) or fnmatch.fnmatchcase(name + "x", pat)
+
+
+def _glob_hit(path: str) -> bool:
+    # a glob (`LEVI/.sta*`, `~/.cl*/x`) that can name a read-only root or something inside it
+    parts = path.split("/")
+    return any(len(parts) >= len(root) and all(_glob_part(p, r) for p, r in zip(parts, root, strict=False))
+               for root in _RO_ROOTS)
 
 
 @functools.lru_cache(maxsize=256)
@@ -1375,7 +1409,8 @@ class _E:
         for tok in _tokens(word):
             for c in cwds | self.base:
                 self.spend()
-                if READ_ONLY.search(_abs_at(tok, c)):
+                a = _abs_at(tok, c)
+                if READ_ONLY.search(a) or (_GLOB.search(tok) and _glob_hit(a)):
                     return True
         return False
 
