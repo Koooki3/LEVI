@@ -292,17 +292,18 @@ def rerun_failed(leg: Leg, root: Path, env: dict[str, str], tools: Path) -> int:
     if why:
         print(f"ci_legs: {leg.name} failed and is not rerun: {why}", flush=True)
         return 1
+    if len(ids) > MAX_FLAKY:
+        # Many failures mean a broken environment or a real regression, and a serial rerun of hundreds could
+        # run the job into its time limit with no summary; a rerun that passed could not be annotated anyway.
+        print(f"ci_legs: {len(ids)} tests of {leg.name} failed, more than {MAX_FLAKY}: not rerun (GitHub shows at most 10 "
+              "annotations per step, so FLAKY-ON-RERUN could not report them all). The tests:\n" + "\n".join(ids), flush=True)  # fmt: skip
+        return 1
     print(f"ci_legs: rerunning the {len(ids)} failed test(s) of {leg.name} once, serially", flush=True)
     set_output("rerun", "true")
     code = execute(f"{leg.name} rerun", [*leg.rerun, *ids], leg.timeout, root, env)
     if code != 0:
         print(f"ci_legs: {leg.name} failed again on the rerun (exit {code})", flush=True)
         return code
-    if len(ids) > MAX_FLAKY:
-        print(f"ci_legs: {len(ids)} tests of {leg.name} failed first and passed on the rerun; GitHub shows at most 10 "
-              f"annotations per step, so their FLAKY-ON-RERUN annotations cannot all be shown and the job fails. "
-              "The tests:\n" + "\n".join(ids), flush=True)  # fmt: skip
-        return 1
     flaky = junit_tool(tools, "--flaky", str(first), str(second))
     print(flaky.stdout, end="", flush=True)
     if flaky.stdout.count("::warning title=FLAKY-ON-RERUN::") != len(ids):

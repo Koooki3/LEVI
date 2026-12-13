@@ -427,7 +427,7 @@ def test_flaky(n):
 """
 
 
-def test_nine_flaky_tests_are_all_annotated_and_ten_fail_the_job_with_their_count(tmp_path):
+def test_nine_failed_tests_are_rerun_and_annotated_and_ten_fail_the_job_at_once_with_their_count(tmp_path):
     root = project(tmp_path / "nine", MANY_FLAKY.replace("COUNT", str(ci_legs.MAX_FLAKY)))
     done, _ = run_rerun(root, {})
     assert done.returncode == 0, done.stdout
@@ -435,9 +435,10 @@ def test_nine_flaky_tests_are_all_annotated_and_ten_fail_the_job_with_their_coun
     root = project(tmp_path / "ten", MANY_FLAKY.replace("COUNT", str(ci_legs.MAX_FLAKY + 1)))
     done, output = run_rerun(root, {})
     assert done.returncode == 1
-    assert "::warning" not in done.stdout and "10 tests of pytest failed first and passed on the rerun" in done.stdout
+    assert "::warning" not in done.stdout and "10 tests of pytest failed, more than 9: not rerun" in done.stdout
+    assert "rerunning" not in done.stdout and not (root / "junit-rerun.xml").exists(), "failed at once, no rerun"
     assert "test_sample.py::test_flaky[9]" in done.stdout, "the job log still names every test"
-    assert output == "rerun=true\nfailed=pytest\n"
+    assert output == "failed=pytest\n"
 
 
 def test_a_leg_that_fails_after_the_rerun_reports_what_still_fails_with_annotations(tmp_path):
