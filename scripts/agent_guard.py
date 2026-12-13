@@ -1425,6 +1425,9 @@ def _fd_split(texts: list[str]) -> tuple[list[str], list[tuple[str, int, int]]]:
     k = 0
     while k < len(texts):
         a = texts[k]
+        if a == "--":  # after it fd reads no option, -x included
+            own += texts[k:]
+            break
         word = _fd_exec_word(a)
         if word is None:
             own.append(a)
@@ -1469,6 +1472,9 @@ def _fd_args(rest: list[str]) -> tuple[list[str], dict[str, list[str]], set[str]
     flags, k = set(), 0
     while k < len(rest):
         a = rest[k]
+        if a == "--":  # after it every word is a pattern or a folder (``-- . DIR -e zzz``: -e and zzz are folders)
+            pos += rest[k + 1:]
+            break
         opt, eq, val = a.partition("=") if a.startswith("--") else (a, "", "")
         if re.fullmatch(r"-[a-zA-Z0-9]{2,}", a):  # a cluster (``-Hg``, ``-tx``): flags up to one that takes a value
             opt, eq, val = _fd_cluster(a, flags)

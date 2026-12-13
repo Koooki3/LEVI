@@ -691,6 +691,10 @@ NAMES_REFUSED = [
     "fd -xcat -HI . lab/ri",
     "fd -x cat ';' -HI . lab/ri",
     "fd --exec-batch=cat . lab/ri -HI",
+    # re-review 20261214 r7 B14: after ``--`` fd reads no option, so -e / --extension do not filter
+    "fd -HI -x cat '{}' ';' -- . . -e zzz",
+    "fd -HI -- . . -e zzz | xargs cat",
+    "fd -HI -x cat '{}' ';' -- . . -Hex",
 ]
 NAMES_ALLOWED = [
     "find . -name '*.py' | xargs grep -n foo",
@@ -723,6 +727,8 @@ NAMES_ALLOWED = [
     "fd -Htx py lab",
     "fd -e py -X ruff check",
     "fd -e py -x wc -l ';' -E tests",
+    "fd -e py -x wc -l ';' -- src",
+    "fd -- test src",
     "find . -daystart -mtime 0 -name '*.py' | xargs wc -l",
     "find /tmp/claude-1000 \\( -name '*.tmp' -o -name '*.bak' \\) -exec rm -f {} +",
     "find . -maxdepth 1 -name '*.md' -printf '%f\\n' | xargs wc -l",
