@@ -892,5 +892,5 @@ def test_ci_compares_with_origin_main():
     import ci_legs
 
     [leg] = [x for x in ci_legs.LEGS if x.name == "contracts" and not x.local_only]
-    argv = ci_legs.resolve(leg, ROOT, ci_legs.CI_BASE, "bun", "j.xml", "bt").argv
+    argv = ci_legs.resolve(leg, ROOT, ci_legs.CI_BASE, "bun", "j.xml", "bt", Path("ci_legs.py")).argv
     assert " ".join(argv).endswith("levi dev check-contracts --base origin/main")

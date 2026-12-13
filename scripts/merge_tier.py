@@ -82,7 +82,7 @@ def legs(base: str, bun: str, run_dir: Path, allow: tuple[str, ...] = ()) -> lis
         found.append(Leg("push-guard", guard, local_only=True))
     for leg in ci_legs.LEGS:
         junit = str(run_dir / f"{leg.name}.junit.xml")
-        found.append(ci_legs.resolve(leg, ROOT, base, bun, junit, f".state/tmp/merge/pt-{leg.name}"))
+        found.append(ci_legs.resolve(leg, ROOT, base, bun, junit, f".state/tmp/merge/pt-{leg.name}", Path(ci_legs.__file__)))
     return found
 
 

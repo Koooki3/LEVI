@@ -154,8 +154,9 @@ def rerun_junit_path(junit: str) -> str:
     return str(path.with_name(f"{path.stem}-rerun{path.suffix}"))
 
 
-def resolve(leg: Leg, root: Path, base: str, bun: str, junit: str, basetemp: str) -> Leg:
-    values = {"{self}": str(Path(__file__).resolve()), "{base}": base, "{bun}": bun, "{junit}": junit, "{rerun_junit}": rerun_junit_path(junit),
+# tool: the ci_legs.py a leg runs for {self} (CI's copy of main's table, or the clone's own in a fresh clone)
+def resolve(leg: Leg, root: Path, base: str, bun: str, junit: str, basetemp: str, tool: Path) -> Leg:
+    values = {"{self}": str(tool), "{base}": base, "{bun}": bun, "{junit}": junit, "{rerun_junit}": rerun_junit_path(junit),
               "{basetemp}": basetemp, "{root}": str(root)}  # fmt: skip
 
     def fill(text: str) -> str:
@@ -372,8 +373,8 @@ def repo_root() -> Path:
     return Path(top.stdout.strip() if top.returncode == 0 else os.getcwd())
 
 
-def run_job(job: str, base: str, table: tuple[Leg, ...], root: Path, overrides: dict[str, str]) -> int:
-    chosen = [resolve(leg, root, base, "bun", ".state/tmp/build/junit.xml", ".state/tmp/build/pytest")
+def run_job(job: str, base: str, table: tuple[Leg, ...], root: Path, overrides: dict[str, str], tool: Path) -> int:
+    chosen = [resolve(leg, root, base, "bun", ".state/tmp/build/junit.xml", ".state/tmp/build/pytest", tool)
               for leg in legs_in(table, job)]  # fmt: skip
     (root / ".state" / "tmp" / "build").mkdir(parents=True, exist_ok=True)
     return run_legs(chosen, [leg.name for leg in legs_in(table, job)], root, trusted_tools(root, base), overrides)
@@ -425,7 +426,7 @@ def run_fresh(job: str, base: str, table: tuple[Leg, ...], root: Path, extra_env
         overrides = {"HOME": str(home), "PATH": without_nvidia(os.environ.get("PATH", ""), bindir),
                      "CI": "true", "GITHUB_ACTIONS": "true", **extra_env}  # fmt: skip
         print(f"ci_legs: fresh clone of {sha[:12]} in {clone}, HOME {home}", flush=True)
-        return run_job(job, base, table, clone, overrides)
+        return run_job(job, base, table, clone, overrides, clone / "scripts" / "ci_legs.py")
     finally:
         for path in (() if keep else (clone, bindir)):
             if path.parent == scratch:
@@ -456,7 +457,7 @@ def main(argv: list[str]) -> int:
     if a.fresh_clone:
         extra = dict(item.split("=", 1) for item in a.env)
         return run_fresh(a.job, a.base, LEGS, root, extra, a.keep_clone)
-    return run_job(a.job, a.base, LEGS, root, {})
+    return run_job(a.job, a.base, LEGS, root, {}, Path(__file__).resolve())
 
 
 if __name__ == "__main__":

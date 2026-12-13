@@ -216,7 +216,7 @@ def test_the_failed_leg_is_written_to_the_step_output(tmp_path):
 
 def test_resolve_fills_every_placeholder_of_every_leg():
     for item in ci_legs.LEGS:
-        done = ci_legs.resolve(item, ROOT, "origin/main", "bun", "j.xml", "bt")
+        done = ci_legs.resolve(item, ROOT, "origin/main", "bun", "j.xml", "bt", SCRIPT)
         text = " ".join(done.argv) + " ".join(v for _, v in done.env)
         assert "{" not in text.replace("${{", ""), (item.name, text)
 
@@ -282,7 +282,7 @@ def pytest_leg(root: Path) -> ci_legs.Leg:
     first = ci_legs.BASE_PYTEST[len(ci_legs.UV) + 1 :] + flags
     again = ci_legs.RERUN[len(ci_legs.UV) + 1 :]
     leg = ci_legs.Leg("pytest", (*run, *first), env=(), rerun=(*run, *again))
-    return ci_legs.resolve(leg, root, "main", "bun", "junit.xml", "tmp-pytest")
+    return ci_legs.resolve(leg, root, "main", "bun", "junit.xml", "tmp-pytest", SCRIPT)
 
 
 def run_rerun_with(root: Path, extra_env: dict, tools: Path) -> tuple[subprocess.CompletedProcess, str]:
@@ -634,3 +634,22 @@ def test_a_junit_file_of_an_earlier_run_is_not_read_as_this_runs_failures(tmp_pa
     assert done.returncode == 1
     assert "not rerun" in done.stdout and "cannot be named" in done.stdout
     assert not (tmp_path / "rerun-ran").exists(), "the stale failure list was used for a rerun"
+
+
+def test_in_a_fresh_clone_the_collect_leg_runs_the_clones_own_ci_legs(tmp_path):
+    source, _ = source_repo(tmp_path)
+    (source / "scripts").mkdir()
+    (source / "scripts" / "ci_legs.py").write_text("# the committed copy\n")
+    ident = git_repo_at(source)
+    subprocess.run([*ident, "add", "-A"], check=True)
+    subprocess.run([*ident, "commit", "-qm", "two"], check=True)
+    seen = tmp_path / "seen"
+    item = ci_legs.Leg("tool", (sys.executable, "-c", f"import sys; open({str(seen)!r}, 'w').write(sys.argv[1])", "{self}"), jobs=("local",), env=())
+    done = run_fresh(source, tmp_path, [item], keep=True)
+    assert done.returncode == 0, done.stdout
+    clone = next((source / ".state" / "tmp").glob("fresh-clone-*"))
+    assert seen.read_text() == str(clone / "scripts" / "ci_legs.py")
+
+
+def git_repo_at(root: Path) -> list[str]:
+    return ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com"]
