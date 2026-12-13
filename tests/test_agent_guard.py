@@ -624,6 +624,25 @@ NAMES_REFUSED = [
     "mapfile -t files < <(find .state); cat \"${files[@]}\"",
     "F=$(find .state -name x); rm $F",
     "find .state -name x | while read -r -a arr; do rm \"${arr[0]}\"; done",
+    # review 20261214: ls option clusters with digits (B1), fd pattern / -u / --search-path / --base-directory (B2),
+    # find -path / -wholename / -regex (B3), a substitution after a prefix (B4), ``<`` / ``<<<`` / ``xargs -a`` (B5)
+    "ls -1a | xargs cat",
+    "mapfile -t a < <(ls -1A); cat \"${a[@]}\"",
+    "fdfind operator lab -x cat",
+    "cat $(fd operator lab)",
+    "fdfind -u env -X cat",
+    "fdfind --search-path ~/.ssh -x cat",
+    "fd --base-directory ~/.ssh . -x cat",
+    "find lab -path '*ri-op*' | xargs cat",
+    "find . -wholename '*key' | xargs cat",
+    "find ~ -path '*codex*' | xargs cat",
+    "find . -regex '.*ri-operator.*' | xargs cat",
+    "cat ~/.codex/$(ls ~/.codex | grep auth)",
+    "d=lab/ri; cat $d/$(ls $d)",
+    "xargs cat < <(ls -a)",
+    "xargs -a <(find . -name '.env*') cat",
+    "while read f; do cat \"$f\"; done <<< \"$(ls -a)\"",
+    "read -ra a <<< \"$(ls -a)\"; cat \"${a[@]}\"",
 ]
 NAMES_ALLOWED = [
     "find . -name '*.py' | xargs grep -n foo",
@@ -636,6 +655,17 @@ NAMES_ALLOWED = [
     "fd -e py -x wc -l {}",
     "find scripts -name '*.py' -exec sh -c 'ruff check {}' \\;",
     "find . -name '*.pyc' -delete",
+    # review 20261214 F1 / F2: fd -H with a pattern or -e, and -a (absolute paths, not hidden ones)
+    "fdfind -H -e py | xargs wc -l",
+    "fdfind -H pyproject.toml -X cat",
+    "fdfind -H .gitignore -x cat",
+    "fdfind -H -g '*.toml' -x cat",
+    "fdfind -a -e py | xargs grep -n foo",
+    "find . -name '*.py' -path '*tests*' | xargs wc -l",
+    "find . -regex '.*\\.py' | xargs wc -l",
+    "cat docs/$(ls docs | head -1)",
+    "xargs wc -l < <(git ls-files scripts)",
+    "while read f; do wc -l \"$f\"; done <<< \"$(ls docs)\"",
 ]
 
 
@@ -648,6 +678,15 @@ def test_names_a_listing_hands_on_are_checked_for_secrets(cmd):
 @pytest.mark.parametrize("cmd", NAMES_ALLOWED)
 def test_ordinary_listings_handed_on_stay_allowed(cmd):
     assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI/lab/worktrees/x"}) is None
+    assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI"}) is None
+
+
+def test_names_joined_into_an_exec_script_are_spent_before_they_are_made():
+    # review 20261214 P1: 200 starts x 150 names joined into a script of 30 marks took 5.7 s before it was refused
+    starts = " ".join(f"~/{i}" for i in range(200))
+    tests = " -o ".join(f"-name '{i}*'" for i in range(150))
+    seconds, hit = _check_cpu_seconds(f"find {starts} \\( {tests} \\) -exec sh -c '" + "cat {};" * 30 + "' \\;")
+    assert seconds < 1.0 and hit is not None and hit[0] == "complex", (seconds, hit)
 
 
 @pytest.mark.parametrize(("cmd", "why"), P2_REFUSED)
