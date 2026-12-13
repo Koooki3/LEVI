@@ -288,7 +288,9 @@ def pytest_leg(root: Path) -> ci_legs.Leg:
 def run_rerun(root: Path, extra_env: dict) -> tuple[subprocess.CompletedProcess, str]:
     out = root / "github_output"
     leg = pytest_leg(root)
-    env = {**os.environ, "GITHUB_OUTPUT": str(out), "PYTHONPATH": str(ROOT / "scripts"),
+    # the outer pytest-xdist worker's variables would make every inner run look like a worker
+    outer = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST_XDIST", "PYTEST_CURRENT"))}
+    env = {**outer, "GITHUB_OUTPUT": str(out), "PYTHONPATH": str(ROOT / "scripts"),
            "LEVI_TEST_TIME_SCALE": "1", **extra_env}  # fmt: skip
     code = "import sys, pathlib, ci_legs\nsys.exit(ci_legs.run_legs([eval(sys.argv[1], vars(ci_legs))], ['pytest'], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[2]) / 'scripts', {}))\n"
     done = subprocess.run([sys.executable, "-c", code, repr(leg), str(root)], cwd=root, env=env,
