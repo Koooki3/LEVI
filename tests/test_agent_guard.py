@@ -524,6 +524,60 @@ def test_a_glob_that_can_name_a_secret_file_is_refused(cmd):
     assert hit is not None and hit[0] == "secrets", (cmd, hit)
 
 
+# Review 20261213-guard-p2 B2-B4: the files a find or a pipe hands to a loop, xargs or -exec, and perl/ruby -i.
+P2_REFUSED = [
+    ("find .state -name '*.tmp' | while read f; do rm -f \"$f\"; done", "read-only"),
+    ("find .state -print0 | while IFS= read -r -d '' f; do rm -f \"$f\"; done", "read-only"),
+    ("while read -r f; do rm -f \"$f\"; done < <(find .state -name x)", "read-only"),
+    ("ls .state | while read; do rm -rf \".state/$REPLY\"; done", "read-only"),
+    ("find .state -name x | xargs -I{} rm -rf {}", "read-only"),
+    ("perl -pi -e 's/a/b/' .state/x", "read-only"),
+    ("perl -i.bak -pe 's/a/b/' .state/x", "read-only"),
+    ("ruby -i -pe 'gsub(/a/, \"b\")' .state/x", "read-only"),
+    ("perl -e 'open(my $fh, \">\", \".state/x\")'", "read-only"),
+    ("find . -name '.env*' | xargs cat", "secrets"),
+    ("find . -maxdepth 1 -name '.env*' -exec cat {} +", "secrets"),
+    ("find ~/.codex -type f | xargs cat", "secrets"),
+]
+# Review B5 and its follow-ups: read-only scripts, listings and copies out of a protected place stay allowed.
+P2_ALLOWED = [
+    ("python3 - .state/runs.jsonl <<'EOF'\nmsg = {\"role\": \"system\"}\nprint(open(__import__('sys').argv[1]).read())\nEOF",
+     "LEVI"),
+    ("python3 -c 'import platform; print(platform.system(), open(\".state/a.json\").read())'", "LEVI"),
+    ("python3 - <<'EOF'\n# rename the columns first\nimport re\nprint(re.findall('.*', open('.state/a').read()))\nEOF", "LEVI"),
+    ("python3 - <<'EOF'\nimport re\npat = re.compile(r'.*?foo')\nopen('/tmp/o', 'w').write('x')\nEOF", "LEVI"),
+    ("python3 -c 'import glob; open(\"/tmp/o\", \"w\").write(str(glob.glob(\"**/*.json\")))'", ""),
+    ("perl -pi -e 's/a/b/' lab/x.md", "LEVI"),
+    ("perl -ne 'print if /system/' .state/x.log", "LEVI"),
+    ("find .state -name '*.json' | xargs -I{} cp {} /tmp/x/", "LEVI"),
+    ("find .state -name '*.json' | xargs wc -l", "LEVI"),
+    ("find /tmp/x -path '*/.state/*' -name '*.tmp' | xargs rm -f", ""),
+    ("for f in $(find /tmp/x -name '*'); do rm -f $f; done", ""),
+    ("find lab/worktrees/x -name '*.pyc' | while read f; do rm -f \"$f\"; done", "LEVI"),
+    ("ls -la .*", "LEVI"),
+    ("du -sh ~/.codex/*", "LEVI"),
+]
+
+
+@pytest.mark.parametrize(("cmd", "why"), P2_REFUSED)
+def test_what_a_find_or_a_pipe_hands_on_is_checked_where_it_lands(cmd, why):
+    hit = guard.check_bash(cmd, {"PWD": f"{W}/LEVI"})
+    assert hit is not None and hit[0] == why, (cmd, hit)
+
+
+@pytest.mark.parametrize(("cmd", "where"), P2_ALLOWED)
+def test_read_only_scripts_listings_and_copies_out_stay_allowed(cmd, where):
+    assert guard.check_bash(cmd, {"PWD": f"{W}/{where}".rstrip("/")}) is None
+
+
+@pytest.mark.parametrize("lang", ["python3 -c", "perl -e"])
+def test_a_long_run_of_blanks_in_a_script_is_read_in_linear_time(lang):
+    # review B1: `open` + n blanks made the perl open pattern backtrack (n=500: 38.7 s), and a timed-out hook lets
+    # the rest of the command through
+    seconds, hit = _check_cpu_seconds(f"cd {W}/LEVI && {lang} 'open" + " " * 5000 + "x'; rm -rf .state/x")
+    assert hit is not None and hit[0] == "read-only" and seconds < 1.0, (seconds, hit)
+
+
 @pytest.mark.parametrize("cmd", EXPANDED_PATHS)
 def test_braces_and_globs_that_name_a_protected_path_are_refused(cmd):
     hit = guard.check_bash(cmd, {"PWD": W})
