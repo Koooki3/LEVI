@@ -1069,25 +1069,28 @@ def _glob_hit(path: str) -> bool:
 _CODE_WRITES = re.compile(
     r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]{0,200}['\"][wa]|\.rename\(|os\.replace"
     r"|os\.(?:rmdir|removedirs|renames|truncate|system|exec|spawn|popen)|shutil\.(?:move|copy)|subprocess"
-    r"|\.rmdir\(|(?<![\w.])(?:remove|rmdir|removedirs|renames?|move|unlink)\("
+    r"|\.rmdir\(|(?<![\w.'\"])(?:remove|rmdir|removedirs|renames?|move|unlink|system)\("
     r"|\.(?:rm|rmdir|unlink|writeFile|appendFile|rename|copyFile|cp|truncate)(?:Sync)?\(|createWriteStream"
     r"|child_process|execSync|spawnSync|Bun\.(?:write|spawn)|Deno\.(?:remove|write\w*|rename|copyFile|run)"
     r"|File\.(?:delete|unlink|write|rename)|FileUtils|Dir\.(?:rmdir|delete|unlink)|IO\.write"
-    # perl/ruby call forms: ``system(`` anywhere, ``system "..."`` / ``qw(...)`` / ``@ARGV`` where a statement starts
-    # (not "the file system (ext4)" in a string)
-    r"|(?<![\w.'\"$])(?:rmdir|rename|system)\((?!\))|(?:^|[;{])[ \t]*(?:rmdir|rename|system)\s{1,40}(?:[\"'$@*]|q[wqx]?\W)"
     r"|Kernel\.system|remove_tree|File::Path"
-    r"|\bopen\s{0,8}\(?\s{0,8}(?:my\s{1,8})?[$\w]{0,40}\s{0,8},\s{0,8}['\"]\s{0,8}[>+]",
-    re.MULTILINE,
+    r"|\bopen\s{0,8}\(?\s{0,8}(?:my\s{1,8})?[$\w]{0,40}\s{0,8},\s{0,8}['\"]\s{0,8}[>+]"
 )
+# perl and ruby call system, exec, rename and rmdir without parentheses in any position (``die if system "rm", ...``),
+# so in their scripts the word itself counts, unless it sits in a string or a regex (``"system"``, ``/system/``)
+_PERL_WRITES = re.compile(r"(?<![\w.'\"$@%/:])(?:system|exec|rename|rmdir)\b(?![\w'\"/:])")
+
+
+def _writes(verb: str, text: str) -> bool:
+    return bool(_CODE_WRITES.search(text) or (verb.startswith(("perl", "ruby")) and _PERL_WRITES.search(text)))
 _STRINGS = re.compile(r"""(['"])([^'"\s]{1,200})\1""")  # a string with a space or a newline is prose, not a path
 
 
 @functools.lru_cache(maxsize=256)
-def _code_paths(text: str) -> tuple[str, ...]:
+def _code_paths(verb: str, text: str) -> tuple[str, ...]:
     # The path-like tokens and string literals of a script that removes or writes something (empty when it does
     # not): ``shutil.rmtree('.state')`` and ``glob('.state/*.tmp')`` name their paths in strings.
-    if not _CODE_WRITES.search(text):
+    if not _writes(verb, text):
         return ()
     strings = (m.group(2) for m in _STRINGS.finditer(text))
     return tuple(dict.fromkeys([*PY_PATHS.findall(text), *filter(_path_literal, strings)]))
@@ -1386,7 +1389,10 @@ def _find_excluded(rest: list[str], j: int) -> bool:
     k = j
     while k > 0 and rest[k - 1] in ("!", "-not"):
         k -= 1
-    return (j - k) % 2 == 1 or (rest[j + 2:j + 3] == ["-prune"] and rest[j + 3:j + 4] in (["-o"], ["-or"]))
+    after = j + 3  # past ``-prune``, and past the ``)`` of ``\( -path P -prune \) -o``
+    while after < len(rest) and rest[after] == ")":
+        after += 1
+    return (j - k) % 2 == 1 or (rest[j + 2:j + 3] == ["-prune"] and rest[after:after + 1] in (["-o"], ["-or"]))
 
 
 def _find_names(rest: list[str]) -> list[str]:
@@ -2221,14 +2227,14 @@ class _E:
     def interp_text(self, verb: str, text: str, argv: list[str], run: frozenset) -> None:
         # A script an interpreter reads from stdin: its words are read as text and its writes as paths.
         self.text_hit(text)
-        if self.code_writes_protected(text, argv, run):
+        if self.code_writes_protected(verb, text, argv, run):
             raise _Refused(_refuse("read-only", RO_WHY))
 
-    def code_writes_protected(self, text: str, argv: list[str], run: frozenset) -> bool:
+    def code_writes_protected(self, verb: str, text: str, argv: list[str], run: frozenset) -> bool:
         # One decision for every script given inline, by heredoc, here-string or pipe, in any interpreter: it writes or
         # removes a read-only path it names, or one of the command's words (which may be its argv).
-        return any(self.protected(t, run, False) for t in _code_paths(text)) or (
-            bool(_CODE_WRITES.search(text)) and any(self.protected(t, run, True) for t in argv))
+        return any(self.protected(t, run, False) for t in _code_paths(verb, text)) or (
+            _writes(verb, text) and any(self.protected(t, run, True) for t in argv))
 
     def feed_docs(self, docs: list[str], kind: str, script_file: str, run_st: tuple) -> None:
         run = run_st[0]
@@ -2242,7 +2248,7 @@ class _E:
                     self.code(text, run_st)
                 except _Unparsed:
                     pass
-            elif script_file == "py" and any(self.protected(t, run, False) for t in _code_paths(text)):
+            elif script_file == "py" and any(self.protected(t, run, False) for t in _code_paths("python", text)):
                 raise _Refused(_refuse("read-only", RO_WHY))
             else:
                 self.soft_text(text, run_st)
@@ -2303,7 +2309,7 @@ class _E:
         if _in_place(verb, atext) and any(self.protected(t, run, True) for t in files):
             return True
         argv = [t for w in args for t in (w.text, *_stand_in(w))]
-        return self.code_writes_protected("\n".join([*code, *docs]), argv, run)
+        return self.code_writes_protected(verb, "\n".join([*code, *docs]), argv, run)
 
     def blind_walk(self, verb: str, args: list[_W], atext: list[str], data: set[int], run: frozenset) -> None:
         # A recursive walk that starts above the blind sets reaches them.
