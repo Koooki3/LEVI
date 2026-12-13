@@ -272,12 +272,59 @@ def test_the_slow_inputs_of_review_rr4_are_decided_in_under_a_second():
         assert hit is not None and hit[0] == "input-limit"
 
 
-def test_the_slowest_input_under_the_limit_is_decided_in_under_a_second():
-    # `a.a.a.` made the port pattern scan quadratic: ~12 s at 48 KB on main before the limit, ~0.4 s at 8 KB
-    cmd = "echo " + "a." * ((guard.MAX_INPUT_BYTES - 5) // 2)
+def _fill(prefix: str, unit: str) -> str:
+    return prefix + unit * ((guard.MAX_INPUT_BYTES - len(prefix)) // len(unit))
+
+
+def _python_head(unit: str, repeats: int, tail: str) -> str:
+    head = unit * repeats
+    return head + tail * ((guard.MAX_INPUT_BYTES - len(head)) // len(tail))
+
+
+# every one is at most MAX_INPUT_BYTES and was the slowest of its kind in review 20261213-guard-cap-review:
+# `a.a.a.` and `nc ` scans of the port pattern, and the python write scan that ran once per segment over the whole text
+WORST_UNDER_THE_LIMIT = {
+    "a.": _fill("echo ", "a."),
+    "a-": _fill("echo ", "a-"),
+    "nc": _fill("echo ", "nc "),
+    "open(": _fill("python3 -c ", "open("),
+    "python segments + one long word": _python_head("python3 rmtree;", 195, "a"),
+    "python segments + open(": _python_head("python3 -c x;", 100, "open("),
+    "python segments + paths": _python_head("python3 rmtree;", 150, "a/b "),
+    "python; x390 + long word + push": "python;" * 390 + "a" * 5433 + " rmtree; git push origin main",
+    "deepest allowed nesting": _nested(guard.MAX_NESTING, "$(echo "),
+}
+
+
+@pytest.mark.parametrize("name", list(WORST_UNDER_THE_LIMIT))
+def test_the_slowest_inputs_under_the_limit_are_decided_in_under_a_second(name):
+    cmd = WORST_UNDER_THE_LIMIT[name]
     assert len(cmd.encode()) <= guard.MAX_INPUT_BYTES
     assert _check_cpu_seconds(cmd)[0] < 1.0
-    assert _check_cpu_seconds(_nested(guard.MAX_NESTING, "$(echo "))[0] < 1.0
+
+
+def test_a_long_word_before_a_push_does_not_hide_the_push():
+    # 17.7 s of CPU before the python scan ran once per command: the hook timed out and the push went through
+    hit = guard.check_bash(WORST_UNDER_THE_LIMIT["python; x390 + long word + push"], ENV)
+    assert hit is not None and hit[0] == "push"
+
+
+def test_python_writes_into_protected_paths_are_still_found_after_the_scan_was_cached():
+    absolute = f"python3 -c 'import shutil; shutil.rmtree(\"{W}/data_robot/x\")'"
+    assert guard.check_bash(absolute, ENV)[0] == guard.check_bash(absolute, {"PWD": f"{W}/data_robot"})[0] == "read-only"
+    # the cache key holds the working directory: the same text decides differently in another one
+    assert guard.check_bash("python3 -c 'import shutil; shutil.rmtree(\"sub/x\")'", {"PWD": f"{W}/data_robot"})[0] == "read-only"
+    assert guard.check_bash("python3 -c 'import shutil; shutil.rmtree(\"sub/x\")'", ENV) is None
+
+
+def test_the_event_cwd_is_limited_like_every_other_parsed_string():
+    long_cwd = "/" + "gold/*/" * 150000
+    for event in ({"tool_name": "Read", "tool_input": {"file_path": "x"}, "cwd": long_cwd},
+                  {"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": long_cwd}):
+        seconds = time.process_time()
+        hit = guard.decide(event, {})
+        assert time.process_time() - seconds < 1.0
+        assert hit is not None and hit[0] == "input-limit"
 
 
 def test_the_hook_refuses_an_oversized_command_with_the_script_file_hint():
