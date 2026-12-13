@@ -538,6 +538,18 @@ P2_REFUSED = [
     ("find . -name '.env*' | xargs cat", "secrets"),
     ("find . -maxdepth 1 -name '.env*' -exec cat {} +", "secrets"),
     ("find ~/.codex -type f | xargs cat", "secrets"),
+    # re-review dd066b78 N1: names a lister hands on are still secret reads
+    ("cat $(ls .env*)", "secrets"),
+    ("for f in $(ls ~/.codex/*); do cat $f; done", "secrets"),
+    ("ls -a .env* | while read f; do cat \"$f\"; done", "secrets"),
+    ("stat -c %n ~/.codex/* | xargs cat", "secrets"),
+    # N4: a path literal with a glob after its first character, and system in its other call forms
+    ("python3 -c \"import glob,os; [os.remove(p) for p in glob.glob('.s*/*.tmp')]\"", "read-only"),
+    ("python3 -c \"import os; os.remove('.state*/x')\"", "read-only"),
+    ("python3 -c \"import glob,shutil; [shutil.rmtree(p) for p in glob.glob('.st*')]\"", "read-only"),
+    ("ruby -e 'Kernel.system(\"rm\", \"-rf\", \".state/x\")'", "read-only"),
+    ("perl -e 'system qw(rm -rf .state/x)'", "read-only"),
+    ("perl -e 'system @ARGV' rm -rf .state/x", "read-only"),
 ]
 # Review B5 and its follow-ups: read-only scripts, listings and copies out of a protected place stay allowed.
 P2_ALLOWED = [
@@ -554,8 +566,13 @@ P2_ALLOWED = [
     ("find /tmp/x -path '*/.state/*' -name '*.tmp' | xargs rm -f", ""),
     ("for f in $(find /tmp/x -name '*'); do rm -f $f; done", ""),
     ("find lab/worktrees/x -name '*.pyc' | while read f; do rm -f \"$f\"; done", "LEVI"),
-    ("ls -la .*", "LEVI"),
-    ("du -sh ~/.codex/*", "LEVI"),
+    # re-review N3: what a find leaves out is not what it names
+    ("find . -type f -name '*.py' -not -path './.state/*' | xargs wc -l", "LEVI"),
+    ("find . -name '*.tmp' -not -path '*/.state/*' | xargs rm -f", "LEVI"),
+    ("find . -name '*.py' ! -name '.env*' | xargs wc -l", "LEVI"),
+    ("find . -path ./.state -prune -o -name '*.md' -print | xargs wc -l", "LEVI"),
+    # H1: python's open(...) followed by a '>' string is a read
+    ("python3 -c \"import sys; print(open(sys.argv[1]).read().split('>')[0])\" .state/x.html", "LEVI"),
 ]
 
 
@@ -576,6 +593,14 @@ def test_a_long_run_of_blanks_in_a_script_is_read_in_linear_time(lang):
     # the rest of the command through
     seconds, hit = _check_cpu_seconds(f"cd {W}/LEVI && {lang} 'open" + " " * 5000 + "x'; rm -rf .state/x")
     assert hit is not None and hit[0] == "read-only" and seconds < 1.0, (seconds, hit)
+
+
+@pytest.mark.parametrize("tail", ["-exec echo " + "{} " * 400 + "+", "| xargs -I{} echo " + "{} " * 400])
+def test_substituting_find_names_for_many_marks_stays_within_the_budget(tail):
+    # re-review N2: 100 starts x 100 names x 400 marks took 16.9 s; the words a substitution makes cost budget
+    find = "find " + " ".join(f"a{i}" for i in range(100)) + " " + " ".join(f"-name n{i}" for i in range(100))
+    seconds, hit = _check_cpu_seconds(f"{find} {tail}")
+    assert seconds < 1.0 and hit is not None and hit[0] == "complex", (seconds, hit)
 
 
 @pytest.mark.parametrize("cmd", EXPANDED_PATHS)
