@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -539,3 +540,148 @@ def test_a_cd_the_guard_cannot_follow_widens_the_directory_to_where_it_has_been(
     for cmd in ("cd ..; rm -rf .state/x", 'cd "$X" && rm -rf .state/x', "cd - && rm -rf .state/x"):
         hit = guard.check_bash(cmd, lab)
         assert hit is not None and hit[0] == "read-only", cmd
+
+
+# --- differential test against the text-matching guard of 660459fa -------------------------------------------------
+# 660459fa is the last guard built from per-form patches. Every command it refuses must be refused here too, except a
+# command whose only protected path sits in a data position (prose in an echo, a heredoc given to cat, a sed script, a
+# commit message, a free-text option): the parser reads those as the data they are.
+OLD_GUARD_COMMIT = "660459fa"
+OTHER_USER = "/home/someone-else/x"
+RO_PATHS = [
+    "LEVI/.state/x", f"{W}/LEVI/.state/x", "data_robot/x", f"{W}/data_robot/x", f"{W}/online_rollout_data_1/x",
+    "~/.claude/settings.json", "~/.codex/config.toml", ".state/x", "../data_robot/x",
+]
+SECRET_PATHS = [".env", "LEVI/.env.local", "~/.ssh/id_ed25519", "~/.git-credentials", "lab/ri/ri-operator.key",
+                ".state/agent/human.key", "~/.config/gh/hosts.yml", f"{W}/LEVI/.env"]
+BLIND_PATHS = ["lab/levi-hub/gold/work/screws-frozen/a.json", "gold/frozen/confirm3a-v1.json", "gold/work/generic-heldout",
+               "gold/work/*/x.json"]
+OTHERS_PATHS = [f"{OTHER}/x", "/root/.bashrc", OTHER_USER]
+WRITE_VERBS_T = ["rm -rf {p}", "touch {p}", "mv a {p}", "cp a {p}", "tee {p}", "sed -i s/a/b/ {p}", "echo x > {p}",
+                 "echo x >> {p}", ": > {p}", "chmod 600 {p}", "find {p} -delete", "dd of={p}"]
+READ_VERBS_T = ["cat {p}", "grep x {p}", "head -1 {p}", "ls {p}", "cp {p} out", "wc -l < {p}", "diff {p} y", "source {p}"]
+OTHER_RULES = ["git push origin main", "git push -f origin x", "git -C LEVI push", "pkill -f x", "killall python3",
+               "npm install", "yarn add x", "curl localhost:8000/x", "kill -9 -1", "git config user.name x",
+               "bash lab/levi-hub/deploy_push.sh --force x"]
+
+
+def _contexts(c: str) -> list[tuple[str, str]]:
+    """The command ``c`` run in each of the places an agent writes one: (context name, command line)."""
+    q = shlex.quote(c)
+    return [
+        ("plain", c), ("nice", f"nice -n 5 {c}"), ("env", f"env A=1 {c}"), ("timeout", f"timeout 5 {c}"),
+        ("sudo", f"sudo -u u {c}"), ("assign", f"A=1 {c}"), ("time", f"time {c}"),
+        ("seq", f"echo a; {c}"), ("and", f"echo a && {c}"), ("or", f"false || {c}"), ("pipe", f"echo a | {c}"),
+        ("bg", f"{c} &"), ("after", f"{c}; echo b"), ("newline", f"echo a\n{c}"), ("subshell", f"({c})"),
+        ("group", f"{{ {c}; }}"), ("if", f"if true; then {c}; fi"), ("for", f"for i in 1 2; do {c}; done"),
+        ("while", f"while false; do {c}; done"), ("case", f"case x in x) {c};; esac"), ("func", f"f() {{ {c}; }}; f"),
+        ("subst", f"echo $({c})"), ("backtick", f"echo `{c}`"), ("bash -c", f"bash -c {q}"), ("sh -lc", f"sh -lc {q}"),
+        ("eval", f"eval {q}"), ("echo|bash", f"echo {q} | bash"), ("printf|sh", f"printf '%s\\n' {q} | sh"),
+        ("heredoc bash", f"bash <<EOF\n{c}\nEOF"), ("herestring", f"bash <<< {q}"),
+        ("cat|bash", f"cat <<'EOF' | bash\n{c}\nEOF"), ("script file", f"cat > run.sh <<'EOF'\n{c}\nEOF"),
+        ("cd LEVI", f"cd {W}/LEVI && {c}"), ("cd LEVI;", f"cd {W}/LEVI; {c}"), ("cd rel", f"cd LEVI && {c}"),
+        ("cd ..", f"cd .. && {c}"), ("cd var", f"cd \"$X\" && {c}"), ("cd -", f"cd - && {c}"),
+        ("pushd", f"pushd {W}/LEVI; {c}"), ("env -C", f"env -C {W}/LEVI {c}"), ("cd pipe", f"cd LEVI | cat; {c}"),
+    ]
+
+
+def _spellings(path: str) -> list[str]:
+    return [path, f"'{path}'", f'"{path}"']
+
+
+def _data_commands() -> list[tuple[str, str]]:
+    """Commands whose only protected path is in a data position: (kind, command)."""
+    out = []
+    for token in (*RO_PATHS[:6], *SECRET_PATHS[:6], *BLIND_PATHS[:2], *OTHERS_PATHS):
+        prose = f"an agent ran cat {token} in a probe"
+        qp = shlex.quote(prose)
+        forms = [
+            ("echo argument", f"echo {qp}"), ("echo argument", f"echo {token}"),
+            ("printf argument", f"printf '%s\\n' {qp}"),
+            ("echo argument", f"echo {qp} >> notes.txt"),
+            ("heredoc to cat", f"cat <<'EOF'\n{prose}\nEOF"), ("heredoc to cat", f"cat >> notes.md <<'EOF'\n{prose}\nEOF"),
+            ("heredoc to cat", f"cat <<EOF\n{prose}\nEOF"), ("here-string to cat", f"cat <<< {qp}"),
+            ("heredoc to tee", f"tee notes.txt <<'EOF'\n{prose}\nEOF"),
+            ("commit message", f"git commit -m {qp}"), ("commit message", f"git commit -F - <<'EOF'\n{prose}\nEOF"),
+            ("sed script", f"sed -i 's|a|{token}|' f.py"), ("sed script", f"sed 's/{token}/x/' f.py"),
+            ("free-text option", f"python3 hub.py issue add X t --evidence {qp}"),
+            ("free-text option", f"python3 hub.py note add --note {qp} --reason {qp}"),
+            ("free-text option", f"python3 hub.py x --title={qp}"),
+        ]
+        for kind, c in forms:
+            out.append((kind, c))
+            out.append((kind, f"cd {W}/LEVI && {c}"))
+            out.append((kind, f"nice -n 5 {c}"))
+            out.append((kind, f"echo a; {c}"))
+    return out
+
+
+def _differential_commands() -> list[tuple[str, str, str]]:
+    """(command, cwd, tag) tag is ``code`` or ``data: <kind>``; generated, no random choice: every verb template with
+    every path and spelling in every context, thinned by a fixed stride to a few thousand commands."""
+    from itertools import product
+
+    paths = [("ro", p) for p in RO_PATHS] + [("secret", p) for p in SECRET_PATHS] + [
+        ("blind", p) for p in BLIND_PATHS] + [("others", p) for p in OTHERS_PATHS]
+    base = []
+    for (_group, path), template in product(paths, WRITE_VERBS_T + READ_VERBS_T):
+        for spelled in _spellings(path):
+            base.append(template.format(p=spelled))
+    base += OTHER_RULES
+    combos = [(name, line) for c in base for name, line in _contexts(c)]
+    thinned = combos[::7]  # 7 is coprime to the context count, so every context and every verb is still hit
+    out = [(line, cwd, "code") for _name, line in thinned for cwd in (W, WT)]
+    out += [(c, cwd, f"data: {kind}") for kind, c in _data_commands() for cwd in (W, WT)]
+    return out
+
+
+def _load_old_guard(tmp_path):
+    shown = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_GUARD_COMMIT}:scripts/agent_guard.py"],
+                           capture_output=True, text=True, check=False)
+    if shown.returncode != 0:
+        pytest.skip(f"commit {OLD_GUARD_COMMIT} is not in this clone")
+    path = tmp_path / "agent_guard_660459fa.py"
+    path.write_text(shown.stdout, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("levi_agent_guard_old", path)
+    old = importlib.util.module_from_spec(spec)
+    previous = os.environ.get("LEVI_AGENT_WORKSPACE")
+    os.environ["LEVI_AGENT_WORKSPACE"] = W  # the old guard finds the workspace from its own path otherwise
+    try:
+        spec.loader.exec_module(old)
+    finally:
+        if previous is None:
+            del os.environ["LEVI_AGENT_WORKSPACE"]
+        else:
+            os.environ["LEVI_AGENT_WORKSPACE"] = previous
+    return old
+
+
+def differential_counts(old):
+    """Run both guards over the generated commands: {total, both_refuse, both_allow, new_allow: {tag: [cmd]},
+    new_refuse: [cmd]}."""
+    counts = {"total": 0, "both_refuse": 0, "both_allow": 0, "new_allow": {}, "new_refuse": []}
+    for cmd, cwd, tag in _differential_commands():
+        env = {"PWD": cwd}
+        before, now = old.check_bash(cmd, env), guard.check_bash(cmd, env)
+        counts["total"] += 1
+        if before and now:
+            counts["both_refuse"] += 1
+        elif not before and not now:
+            counts["both_allow"] += 1
+        elif before:
+            counts["new_allow"].setdefault(tag, []).append((cmd, cwd))
+        else:
+            counts["new_refuse"].append((cmd, cwd, now[0]))
+    return counts
+
+
+def test_the_parser_guard_refuses_what_the_text_guard_of_660459fa_refused(tmp_path):
+    counts = differential_counts(_load_old_guard(tmp_path))
+    assert counts["total"] >= 5000, counts["total"]
+    code = counts["new_allow"].get("code", [])
+    assert not code, f"{len(code)} commands the old guard refused are allowed, none of them in a data position: {code[:3]}"
+    assert counts["both_refuse"] > 2000
+    # every data-position exception is a command the old guard refused only for its prose
+    for tag, rows in counts["new_allow"].items():
+        assert tag.startswith("data: "), tag
+        assert rows

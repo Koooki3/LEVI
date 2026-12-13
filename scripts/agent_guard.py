@@ -1268,6 +1268,7 @@ class _E:
         self.depth = 0
         self.soft = 0  # >0 while reading text that is data: only what a command would do counts, not what a word says
         self.late: frozenset = frozenset()
+        self.done: set[tuple] = set()
         self.okst: tuple | None = None
 
     def run(self, cmd: str) -> None:
@@ -1277,7 +1278,7 @@ class _E:
         start = (frozenset([self.pwd]), ())
         self.ev(tree, start)
         self.late = frozenset(self.reach)
-        self.funcs, self.live, self.units = {}, set(), BUDGET
+        self.funcs, self.live, self.units, self.done = {}, set(), BUDGET, set()
         self.ev(tree, start)
 
     # -- limits and states ---------------------------------------------------------------------------------------
@@ -1309,11 +1310,16 @@ class _E:
 
     def code(self, text: str, st: tuple) -> tuple:
         """Run text a shell reads (``bash -c``, a piped script, a heredoc given to a shell) in a copy of the state."""
+        st = (st[0] | self.late, st[1])
+        key = (text, st, self.soft)
+        if key in self.done:  # the same text from the same place was read and passed already
+            return st
+        self.done.add(key)
         self.depth += 1
         if self.depth > 16:
             self.spend(BUDGET + 1)
         try:
-            return self.local(_parse(text), (st[0] | self.late, st[1]))
+            return self.local(_parse(text), st)
         finally:
             self.depth -= 1
 
