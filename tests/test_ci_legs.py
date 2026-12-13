@@ -285,17 +285,21 @@ def pytest_leg(root: Path) -> ci_legs.Leg:
     return ci_legs.resolve(leg, root, "main", "bun", "junit.xml", "tmp-pytest")
 
 
-def run_rerun(root: Path, extra_env: dict) -> tuple[subprocess.CompletedProcess, str]:
+def run_rerun_with(root: Path, extra_env: dict, tools: Path) -> tuple[subprocess.CompletedProcess, str]:
     out = root / "github_output"
     leg = pytest_leg(root)
     # the outer pytest-xdist worker's variables would make every inner run look like a worker
     outer = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST_XDIST", "PYTEST_CURRENT"))}
     env = {**outer, "GITHUB_OUTPUT": str(out), "PYTHONPATH": str(ROOT / "scripts"),
            "LEVI_TEST_TIME_SCALE": "1", **extra_env}  # fmt: skip
-    code = "import sys, pathlib, ci_legs\nsys.exit(ci_legs.run_legs([eval(sys.argv[1], vars(ci_legs))], ['pytest'], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[2]) / 'scripts', {}))\n"
-    done = subprocess.run([sys.executable, "-c", code, repr(leg), str(root)], cwd=root, env=env,
+    code = "import sys, pathlib, ci_legs\nsys.exit(ci_legs.run_legs([eval(sys.argv[1], vars(ci_legs))], ['pytest'], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), {}))\n"
+    done = subprocess.run([sys.executable, "-c", code, repr(leg), str(root), str(tools)], cwd=root, env=env,
                           capture_output=True, text=True, check=False, timeout=240)  # fmt: skip
     return done, out.read_text() if out.exists() else ""
+
+
+def run_rerun(root: Path, extra_env: dict) -> tuple[subprocess.CompletedProcess, str]:
+    return run_rerun_with(root, extra_env, root / "scripts")
 
 
 def test_failed_tests_pass_on_the_serial_rerun_and_the_job_is_green_with_one_warning_each(tmp_path):
@@ -456,7 +460,7 @@ def test_ci_runs_the_copies_of_the_helpers_on_origin_main_when_main_has_both(tmp
     (root / "scripts").mkdir(parents=True)
     ident = git_repo(root)
     for name in ci_legs.HELPERS:
-        (root / "scripts" / name).write_text(f"# main {name}\n")
+        (root / "scripts" / name).write_text(f'# main {name} "--failed" "--flaky"\n')
     subprocess.run([*ident, "add", "-A"], check=True)
     subprocess.run([*ident, "commit", "-qm", "main"], check=True)
     subprocess.run([*ident, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
@@ -464,7 +468,7 @@ def test_ci_runs_the_copies_of_the_helpers_on_origin_main_when_main_has_both(tmp
         (root / "scripts" / name).write_text(f"# branch {name}, looser\n")
     tools = ci_legs.trusted_tools(root, "origin/main")
     assert tools != root / "scripts"
-    assert [(tools / name).read_text() for name in ci_legs.HELPERS] == [f"# main {name}\n" for name in ci_legs.HELPERS]
+    assert [(tools / name).read_text() for name in ci_legs.HELPERS] == [f'# main {name} "--failed" "--flaky"\n' for name in ci_legs.HELPERS]
 
 
 def test_ci_runs_the_branch_helpers_when_main_lacks_one_of_them(tmp_path):
@@ -564,3 +568,38 @@ def test_keep_clone_leaves_the_clone_for_reading(tmp_path):
     done = run_fresh(source, tmp_path, table_of(tmp_path / "facts.json", []), keep=True)
     assert done.returncode == 0
     assert len(list((source / ".state" / "tmp").glob("fresh-clone-*"))) == 1
+
+
+# What main's ci_junit_summary.py was before ci_legs.py: no --failed, and any argument is a junit file whose
+# problems it reports as an ::error line with exit status 0.
+OLD_HELPER = """
+import sys
+print("::error title=pytest%3A no usable junit.xml::file missing")
+"""
+
+
+def old_helper_dir(tmp_path: Path) -> Path:
+    tools = tmp_path / "oldtools"
+    tools.mkdir()
+    (tools / "ci_junit_summary.py").write_text(OLD_HELPER)
+    return tools
+
+
+def test_the_old_helper_on_main_is_not_taken_for_a_list_of_test_ids(tmp_path):
+    root = project(tmp_path, ALWAYS_FAILS)
+    done, _ = run_rerun_with(root, {}, old_helper_dir(tmp_path))
+    assert done.returncode == 1
+    assert "predates ci_legs (no --failed)" in done.stdout and "rerunning" not in done.stdout
+    assert not (root / "junit-rerun.xml").exists(), "no pytest ran with the helper's line as a test id"
+
+
+def test_ci_uses_the_branch_helpers_while_main_has_the_old_ones(tmp_path):
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    ident = git_repo(root)
+    for name in ci_legs.HELPERS:
+        (root / "scripts" / name).write_text(OLD_HELPER if name == "ci_junit_summary.py" else "# old annotations\n")
+    subprocess.run([*ident, "add", "-A"], check=True)
+    subprocess.run([*ident, "commit", "-qm", "main"], check=True)
+    subprocess.run([*ident, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    assert ci_legs.trusted_tools(root, "origin/main") == root / "scripts"

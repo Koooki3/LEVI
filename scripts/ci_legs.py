@@ -251,7 +251,9 @@ def trusted_tools(root: Path, base: str) -> Path:
     # python -I runs them: a planted module in the copies' directory cannot replace a standard one.
     shown = [subprocess.run(["git", "show", f"{base}:scripts/{name}"], cwd=root, capture_output=True, check=False)
              for name in HELPERS]  # fmt: skip
-    if any(done.returncode != 0 for done in shown):
+    # A main that has the helpers but not the options ci_legs.py calls (the state before this table landed)
+    # gives no guarantee to keep: the branch's copy runs until main's has them.
+    if any(done.returncode != 0 for done in shown) or not all(opt in shown[0].stdout for opt in (b'"--failed"', b'"--flaky"')):
         return root / "scripts"
     target = root / ".state" / "tmp" / "ci-helpers"
     target.mkdir(parents=True, exist_ok=True)
@@ -266,6 +268,10 @@ def junit_tool(tools: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-I", str(tool), *args], capture_output=True, text=True, check=False)
 
 
+def is_nodeid(text: str) -> bool:
+    return text.partition("::")[0].endswith(".py")
+
+
 def rerun_failed(leg: Leg, root: Path, env: dict[str, str], tools: Path) -> int:
     first, second = root / leg.junit, root / rerun_junit_path(leg.junit)
     second.unlink(missing_ok=True)
@@ -274,6 +280,9 @@ def rerun_failed(leg: Leg, root: Path, env: dict[str, str], tools: Path) -> int:
         print(f"ci_legs: {leg.name} failed and its failed tests cannot be named, so no rerun: {listed.stderr.strip()}", flush=True)
         return 1
     ids = [line for line in listed.stdout.split("\n") if line]
+    if not all(is_nodeid(line) for line in ids):
+        print(f"ci_legs: the helper on origin/main predates ci_legs (no --failed); its output is not a list of test ids: {listed.stdout.strip()[:300]}", flush=True)
+        return 1
     print(f"ci_legs: rerunning the {len(ids)} failed test(s) of {leg.name} once, serially", flush=True)
     set_output("rerun", "true")
     code = execute(f"{leg.name} rerun", [*leg.rerun, *ids], leg.timeout, root, env)
