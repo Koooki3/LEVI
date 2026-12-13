@@ -160,10 +160,11 @@ class _W:
     # One word. ``text`` has quotes removed and expansions kept as written; ``dyn`` says an expansion, brace or tilde
     # form makes its value unknown; ``subs`` are the command lists inside it (``$( )``, backticks, ``<( )``).
 
-    __slots__ = ("dyn", "glob", "proc", "quoted", "stand", "subs", "text")
+    __slots__ = ("dyn", "glob", "last", "proc", "quoted", "stand", "subs", "text")
 
     def __init__(self) -> None:
         self.text = ""
+        self.last = ""  # the last plain character read (for ``x=(``, ``@(`` and ``a=~``)
         self.dyn = self.glob = self.quoted = False
         self.subs: list = []
         self.proc: list = []
@@ -352,38 +353,37 @@ class _P:
             return self._command()
         if c == "(":
             return self.paren()
-        if w == "{":
+        compound = {"{": self.brace_group, "if": self.if_, "while": self.while_, "until": self.while_,
+                    "for": self.for_, "select": self.for_, "case": self.case, "function": self.function}
+        return compound[w]() if w in compound else self.simple()
+
+    def brace_group(self) -> tuple:
+        self.i += 1
+        body = self.plist({"}"})
+        self.keyword("}")
+        return ("group", body, self.redirs())
+
+    def while_(self) -> tuple:
+        self.i += len(self.bare())
+        cond = self.plist({"do"})
+        self.keyword("do")
+        body = self.plist({"done"})
+        self.keyword("done")
+        return ("loop", cond, body, self.redirs())
+
+    def function(self) -> tuple:
+        self.i += 8
+        self.blank()
+        name = self.word().text
+        self.blank()
+        if self.peek(0) == "(":
             self.i += 1
-            body = self.plist({"}"})
-            self.keyword("}")
-            return ("group", body, self.redirs())
-        if w == "if":
-            return self.if_()
-        if w in ("while", "until"):
-            self.i += len(w)
-            cond = self.plist({"do"})
-            self.keyword("do")
-            body = self.plist({"done"})
-            self.keyword("done")
-            return ("loop", cond, body, self.redirs())
-        if w in ("for", "select"):
-            return self.for_(len(w))
-        if w == "case":
-            return self.case()
-        if w == "function":
-            self.i += 8
             self.blank()
-            name = self.word().text
-            self.blank()
-            if self.peek(0) == "(":
-                self.i += 1
-                self.blank()
-                if self.peek(0) != ")":
-                    raise _Unparsed("function definition")
-                self.i += 1
-            self.newlines()
-            return ("func", name, self.command())
-        return self.simple()
+            if self.peek(0) != ")":
+                raise _Unparsed("function definition")
+            self.i += 1
+        self.newlines()
+        return ("func", name, self.command())
 
     def paren(self) -> tuple:
         if self.s.startswith("((", self.i):
@@ -420,8 +420,8 @@ class _P:
             else:
                 raise _Unparsed("expected `fi`")
 
-    def for_(self, n: int) -> tuple:
-        self.i += n
+    def for_(self) -> tuple:
+        self.i += len(self.bare())
         self.blank()
         words: list[_W] = []
         if self.s.startswith("((", self.i):
@@ -557,68 +557,81 @@ class _P:
         return r
 
     def word(self) -> _W:
-        s, n = self.s, self.n
-        w, t, last = _W(), [], ""
-        while self.i < n:
-            c = s[self.i]
-            if c in " \t\n;&|)":
-                break
-            if c in "<>":
-                if not s.startswith("(", self.i + 1):
-                    break
-                self.i += 2
-                node = self.csub()
-                w.subs.append(node)
-                w.proc.append(node)
-                w.dyn, last = True, ""
-                t.append("/dev/fd/63")
-                continue
-            if c == "(":
-                if (last and last in "@?*+!") or (last == "=" and _ASSIGN.fullmatch("".join(t))):
-                    t.append(self.group_text(w, "(", ")"))
-                    w.dyn = w.glob = True
-                    last = ")"
-                    continue
-                break
-            if c == "\\":
-                nx = s[self.i + 1:self.i + 2]
-                if nx == "\n":
-                    self.i += 2
-                    continue
-                self.i += 2 if nx else 1
-                t.append(nx or "\\")
-                w.quoted, last = True, ""
-            elif c == "'":
-                j = s.find("'", self.i + 1)
-                if j < 0:
-                    raise _Unparsed("unterminated '")
-                t.append(s[self.i + 1:j])
-                self.i, w.quoted, last = j + 1, True, ""
-            elif c == '"':
-                self.i += 1
-                self.read_dq(w, t, '"')
-                w.quoted, last = True, ""
-            elif c == "$":
-                self.read_dollar(w, t, False)
-                last = ""
-            elif c == "`":
-                self.read_backtick(w, t, False)
-                last = ""
-            elif c == "~" and (not t or (last and last in "=:" and _ASSIGN.match("".join(t)))):
-                self.tilde(w, t)
-                last = ""
-            else:
-                if c in "*?[":
-                    w.glob = True
-                t.append(c)
-                self.i += 1
-                last = c
+        w, t = _W(), []
+        while self.i < self.n and self.piece(w, t):
+            pass
         w.text = "".join(t)
         if not (w.text or w.quoted):
             raise _Unparsed(f"empty word at {self.peek(0)!r}")
         if "{" in w.text and "}" in w.text and ("," in w.text or ".." in w.text):
             w.dyn = True  # brace expansion
         return w
+
+    def piece(self, w: _W, t: list) -> bool:
+        # One quoted part, expansion or character of a word; False at the end of the word.
+        c = self.s[self.i]
+        if c in " \t\n;&|)" or (c in "<>" and not self.s.startswith("(", self.i + 1)):
+            return False
+        if c in "<>":
+            self.proc_sub(w, t)
+        elif c == "(":
+            return self.paren_in_word(w, t)
+        elif c == "\\":
+            self.escape(w, t)
+        elif c == "~" and (not t or (w.last and w.last in "=:" and _ASSIGN.match("".join(t)))):
+            self.tilde(w, t)
+            w.last = ""
+        elif c in "'\"$`":
+            self.quoted_part(w, t, c)
+        else:
+            w.glob = w.glob or c in "*?["
+            t.append(c)
+            self.i += 1
+            w.last = c
+        return True
+
+    def proc_sub(self, w: _W, t: list) -> None:
+        self.i += 2
+        node = self.csub()
+        w.subs.append(node)
+        w.proc.append(node)
+        w.dyn, w.last = True, ""
+        t.append("/dev/fd/63")
+
+    def paren_in_word(self, w: _W, t: list) -> bool:
+        # ``@(a|b)`` and ``a=(1 2)`` belong to the word; any other ``(`` ends it.
+        if (w.last and w.last in "@?*+!") or (w.last == "=" and _ASSIGN.fullmatch("".join(t))):
+            t.append(self.group_text(w, "(", ")"))
+            w.dyn = w.glob = True
+            w.last = ")"
+            return True
+        return False
+
+    def escape(self, w: _W, t: list) -> None:
+        nx = self.s[self.i + 1:self.i + 2]
+        if nx == "\n":
+            self.i += 2
+            return
+        self.i += 2 if nx else 1
+        t.append(nx or "\\")
+        w.quoted, w.last = True, ""
+
+    def quoted_part(self, w: _W, t: list, c: str) -> None:
+        if c == "'":
+            j = self.s.find("'", self.i + 1)
+            if j < 0:
+                raise _Unparsed("unterminated '")
+            t.append(self.s[self.i + 1:j])
+            self.i, w.quoted = j + 1, True
+        elif c == '"':
+            self.i += 1
+            self.read_dq(w, t, '"')
+            w.quoted = True
+        elif c == "$":
+            self.read_dollar(w, t, False)
+        else:
+            self.read_backtick(w, t, False)
+        w.last = ""
 
     def tilde(self, w: _W, t: list) -> None:
         s, j = self.s, self.i + 1
@@ -710,42 +723,38 @@ class _P:
                     return "".join(t)
             elif ch == "\\":
                 self.i += 2
-            elif ch == "'":
-                j = s.find("'", self.i + 1)
-                if j < 0:
-                    raise _Unparsed("unterminated '")
-                self.i = j + 1
-            elif ch == '"':
-                self.i += 1
-                self.read_dq(w, [], '"')
-            elif ch == "$":
-                self.read_dollar(w, [], False)
-            elif ch == "`":
-                self.read_backtick(w, [], False)
+            elif self.skip_part(w, ch):
+                pass
             else:
                 self.i += 1
                 continue
             t.append(s[k:self.i])
         raise _Unparsed(f"unterminated {o}")
 
+    def skip_part(self, w: _W, ch: str) -> bool:
+        # Past one quoted part or expansion at the cursor (its expansions add to ``w``); False for any other character.
+        if ch == "'":
+            j = self.s.find("'", self.i + 1)
+            if j < 0:
+                raise _Unparsed("unterminated '")
+            self.i = j + 1
+        elif ch == '"':
+            self.i += 1
+            self.read_dq(w, [], '"')
+        elif ch == "$":
+            self.read_dollar(w, [], False)
+        elif ch == "`":
+            self.read_backtick(w, [], False)
+        else:
+            return False
+        return True
+
     def read_dollar(self, w: _W, t: list, dq: bool) -> None:
-        s, i = self.s, self.i
-        nx = s[i + 1:i + 2]
+        nx = self.s[self.i + 1:self.i + 2]
         if nx == "(":
-            if s.startswith("((", i + 1):
-                self.i = i + 1
-                a = self.arith()
-                if a is not None:
-                    w.subs += a.subs
-                    w.dyn = True
-                    t.append("$" + a.text)
-                    return
-            self.i = i + 2
-            w.subs.append(self.csub())
-            w.dyn = True
-            t.append(s[i:self.i])
+            self.dollar_paren(w, t)
         elif nx == "{":
-            self.i = i + 1
+            self.i += 1
             raw = "$" + self.group_text(w, "{", "}")
             if raw == "${HOME}":
                 raw = str(HOME)
@@ -756,11 +765,31 @@ class _P:
             self.ansi(t)
             w.quoted = True
         elif nx == '"' and not dq:
-            self.i = i + 2
+            self.i += 2
             self.read_dq(w, t, '"')
             w.quoted = True
-        elif _VAR.match(s, i + 1):
-            m = _VAR.match(s, i + 1)
+        else:
+            self.dollar_name(w, t, nx)
+
+    def dollar_paren(self, w: _W, t: list) -> None:
+        i = self.i
+        if self.s.startswith("((", i + 1):
+            self.i = i + 1
+            a = self.arith()
+            if a is not None:
+                w.subs += a.subs
+                w.dyn = True
+                t.append("$" + a.text)
+                return
+        self.i = i + 2
+        w.subs.append(self.csub())
+        w.dyn = True
+        t.append(self.s[i:self.i])
+
+    def dollar_name(self, w: _W, t: list, nx: str) -> None:
+        i = self.i
+        m = _VAR.match(self.s, i + 1)
+        if m:
             self.i = m.end()
             if m.group() == "HOME":
                 t.append(str(HOME))
@@ -839,25 +868,21 @@ def _parse(text: str) -> tuple:
     return _P(text, 0).program()
 
 
+_CHILDREN = {
+    "list": lambda n: [x for x, _ in n[1]],
+    "andor": lambda n: [n[1], *(x for _, x in n[2])],
+    "pipe": lambda n: list(n[1]),
+    "sub": lambda n: [n[1]],
+    "group": lambda n: [n[1]],
+    "if": lambda n: [x for c, b in n[1] for x in (c, b)] + ([n[2]] if n[2] else []),
+    "loop": lambda n: ([n[1]] if n[1] and n[1][0] == "list" else []) + [n[2]],
+    "case": lambda n: [b for _, b in n[2]],
+    "func": lambda n: [n[2]],
+}
+
+
 def _children(node: tuple) -> list[tuple]:
-    k = node[0]
-    if k == "list":
-        return [n for n, _ in node[1]]
-    if k == "andor":
-        return [node[1], *(n for _, n in node[2])]
-    if k == "pipe":
-        return list(node[1])
-    if k in ("sub", "group"):
-        return [node[1]]
-    if k == "if":
-        return [x for c, b in node[1] for x in (c, b)] + ([node[2]] if node[2] else [])
-    if k == "loop":
-        return ([node[1]] if node[1] and node[1][0] == "list" else []) + [node[2]]
-    if k == "case":
-        return [b for _, b in node[2]]
-    if k == "func":
-        return [node[2]]
-    return []
+    return _CHILDREN[node[0]](node) if node[0] in _CHILDREN else []
 
 
 def _simples(node: tuple):
@@ -1020,48 +1045,57 @@ def _printf_text(args: list[str]) -> str:
     return "".join(out)
 
 
+def _wrapper_step(name: str, o: str, takes: set) -> int:
+    # Words an option of a wrapper takes: itself and its value.
+    if o in takes:
+        return 2
+    if name == "env" and re.fullmatch(r"-[a-zA-Z]+", o):  # a cluster: -iC DIR, -CDIR, -uX
+        for j, ch in enumerate(o[1:], 1):
+            if ch in "CuS":
+                return 1 if o[j + 1:] else 2
+    return 1
+
+
+def _env_option(texts: list[str], i: int, step: int) -> tuple[str, object] | None:
+    # What ``env`` option ``texts[i]`` sets: ("chdir", (word index, attached text)) or ("split", string).
+    o, n = texts[i], len(texts)
+    if o in ("-C", "--chdir") or (re.fullmatch(r"-[a-zA-Z]*C", o) and step == 2):
+        return "chdir", ((i + 1, None) if i + 1 < n else None)
+    if o.startswith("--chdir="):
+        return "chdir", (i, o.split("=", 1)[1])
+    if re.fullmatch(r"-[a-zA-Z]*C.+", o):  # -CDIR
+        return "chdir", (i, o.split("C", 1)[1])
+    if o in ("-S", "--split-string") and i + 1 < n:
+        return "split", texts[i + 1]
+    return None
+
+
 def _unwrap(texts: list[str]) -> tuple[int, tuple[int, str | None] | None, list[str]]:
     # Index of the command word behind assignments and wrappers (``env``, ``nice`` ... and their options), the
     # directory of ``env -C`` (the index of the word that holds it, and its text when attached to the option), and the
     # strings of ``env -S``.
     i, chdir, split, n = 0, None, [], len(texts)
     while i < n:
-        w = texts[i]
-        name = Path(w).name
-        if _ASSIGN.match(w):
+        name = Path(texts[i]).name
+        if _ASSIGN.match(texts[i]):
             i += 1
-        elif name in WRAPPERS:
-            i += 1
-            takes = WRAP_OPTS.get(name, set())
-            while i < n and (texts[i].startswith("-") or _NUMERIC.fullmatch(texts[i])):
-                o, step = texts[i], 1
-                if o in takes:
-                    step = 2
-                elif name == "env" and re.fullmatch(r"-[a-zA-Z]+", o):  # a cluster: -iC DIR, -CDIR, -uX
-                    for j, ch in enumerate(o[1:], 1):
-                        if ch in "CuS":
-                            step = 1 if o[j + 1:] else 2
-                            break
-                if name == "env":
-                    if o in ("-C", "--chdir") or (re.fullmatch(r"-[a-zA-Z]*C", o) and step == 2):
-                        chdir = (i + 1, None) if i + 1 < n else None
-                    elif o.startswith("--chdir="):
-                        chdir = (i, o.split("=", 1)[1])
-                    elif re.fullmatch(r"-[a-zA-Z]*C.+", o):  # -CDIR
-                        chdir = (i, o.split("C", 1)[1])
-                    elif o in ("-S", "--split-string") and i + 1 < n:
-                        split.append(texts[i + 1])
-                i += step
-        else:
+            continue
+        if name not in WRAPPERS:
             break
+        i += 1
+        takes = WRAP_OPTS.get(name, set())
+        while i < n and (texts[i].startswith("-") or _NUMERIC.fullmatch(texts[i])):
+            step = _wrapper_step(name, texts[i], takes)
+            got = _env_option(texts, i, step) if name == "env" else None
+            if got and got[0] == "chdir":
+                chdir = got[1]
+            elif got:
+                split.append(got[1])
+            i += step
     return i, chdir, split
 
 
-def _verb_hit(seg: list[str]) -> tuple[str, str] | None:
-    # What a command is, wherever it runs: bun-only, kill-f, push, git config (``seg`` without wrappers).
-    verb, args = Path(seg[0]).name, seg[1:]
-    if verb in ("npm", "yarn", "pnpm", "npx"):
-        return _refuse("bun-only", "this repository uses bun only (LEVI/.runtime/bun-linux-x64/bun)")
+def _kill_hit(verb: str, args: list[str]) -> tuple[str, str] | None:
     if verb in ("pkill", "killall") or (verb == "pgrep" and any(
             a in ("-f", "--full") or re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", a) for a in args)):
         return _refuse("kill-f", "pkill / killall / pgrep -f match other people's and the robot's processes on this "
@@ -1076,6 +1110,10 @@ def _verb_hit(seg: list[str]) -> tuple[str, str] | None:
             elif re.fullmatch(r"-\d+", a) or (opts_done and a.startswith("-")):
                 return _refuse("kill-f", "kill of a process group or of -1 reaches every process of the shared "
                                "account: stop only your own PID")
+    return None
+
+
+def _push_hit(seg: list[str], args: list[str]) -> tuple[str, str] | None:
     if _is_deploy_push(seg):
         if any(a in ("--force", "-f", "--force-with-lease") or a.startswith("+") for a in args):
             return _refuse("push", "never force-push")
@@ -1089,6 +1127,14 @@ def _verb_hit(seg: list[str]) -> tuple[str, str] | None:
     if g and g[0] == "config" and _config_write(g[1]):
         return _refuse("push", "do not change git config or the author identity (reading it is fine)")
     return None
+
+
+def _verb_hit(seg: list[str]) -> tuple[str, str] | None:
+    # What a command is, wherever it runs: bun-only, kill-f, push, git config (``seg`` without wrappers).
+    verb, args = Path(seg[0]).name, seg[1:]
+    if verb in ("npm", "yarn", "pnpm", "npx"):
+        return _refuse("bun-only", "this repository uses bun only (LEVI/.runtime/bun-linux-x64/bun)")
+    return _kill_hit(verb, args) or _push_hit(seg, args)
 
 
 def _is_deploy_push(seg: list[str]) -> bool:
@@ -1160,124 +1206,163 @@ def _stand_in(w: _W) -> list[str]:
     return w.stand
 
 
+def _sed_long(args: list[_W], i: int, scripts: set[int]) -> tuple[int, bool, bool]:
+    # A ``--long`` sed option at ``i``: the index of its last word, whether it edits in place, whether it gives a script.
+    a = args[i].text
+    name = a.split("=", 1)[0]
+    in_place, have_e = name == "--in-place", False
+    if name == "--expression":
+        if "=" in a:
+            scripts.add(i)
+        elif i + 1 < len(args):
+            scripts.add(i + 1)
+            i += 1
+        have_e = True
+    elif name in ("--file", "--line-length") and "=" not in a:
+        i += 1
+        have_e = name == "--file"
+    elif name == "--file":
+        have_e = True
+    return i, in_place, have_e
+
+
+def _sed_short(args: list[_W], i: int, scripts: set[int]) -> tuple[int, bool, bool]:
+    # A ``-abc`` sed option cluster at ``i``: the same three values as ``_sed_long``.
+    a = args[i].text
+    for j, ch in enumerate(a[1:], 1):
+        if ch == "i":
+            return i, True, False
+        if ch == "e":
+            if a[j + 1:]:
+                scripts.add(i)
+            elif i + 1 < len(args):
+                scripts.add(i + 1)
+                i += 1
+            return i, False, True
+        if ch in "fl":
+            return (i if a[j + 1:] else i + 1), False, ch == "f"
+    return i, False, False
+
+
 def _sed_args(args: list[_W]) -> tuple[set[int], bool]:
     # Indexes of the sed script words, and whether it edits in place.
     scripts, in_place, i, have_e = set(), False, 0, False
     first_plain = None
     while i < len(args):
         a = args[i].text
+        ip = he = False
         if a.startswith("--"):
-            name = a.split("=", 1)[0]
-            in_place = in_place or name == "--in-place"
-            if name == "--expression":
-                if "=" in a:
-                    scripts.add(i)
-                elif i + 1 < len(args):
-                    scripts.add(i + 1)
-                    i += 1
-                have_e = True
-            elif name in ("--file", "--line-length") and "=" not in a:
-                i += 1
-            elif name == "--file":
-                have_e = True
+            i, ip, he = _sed_long(args, i, scripts)
         elif a.startswith("-") and len(a) > 1:
-            for j, ch in enumerate(a[1:], 1):
-                if ch == "i":
-                    in_place = True
-                    break
-                if ch == "e":
-                    have_e = True
-                    if a[j + 1:]:
-                        scripts.add(i)
-                    elif i + 1 < len(args):
-                        scripts.add(i + 1)
-                        i += 1
-                    break
-                if ch in "fl":
-                    have_e = have_e or ch == "f"
-                    if not a[j + 1:]:
-                        i += 1
-                    break
+            i, ip, he = _sed_short(args, i, scripts)
         elif first_plain is None:
             first_plain = i
+        in_place, have_e = in_place or ip, have_e or he
         i += 1
     if not have_e and first_plain is not None:
         scripts.add(first_plain)
     return scripts, in_place
 
 
+class _Sed:
+    # A reader of a sed script that collects the files it names and the commands of its ``e`` forms.
+    __slots__ = ("execs", "files", "i", "n", "s")
+
+    def __init__(self, script: str) -> None:
+        self.s, self.n, self.i = script, len(script), 0
+        self.files: list[tuple[str, bool]] = []
+        self.execs: list[str] = []
+
+    def delimited(self, pos: int, d: str) -> int:
+        while pos < self.n and self.s[pos] != d:
+            pos += 2 if self.s[pos] == "\\" else 1
+        return pos
+
+    def eol(self, pos: int) -> int:
+        j = self.s.find("\n", pos)
+        return self.n if j < 0 else j
+
+    def regex(self) -> None:
+        s = self.s
+        d = s[self.i + 1] if s[self.i] == "\\" and self.i + 1 < self.n else "/"
+        self.i = self.delimited(self.i + (2 if s[self.i] == "\\" else 1), d) + 1
+
+    def address(self) -> None:
+        s, n = self.s, self.n
+        while self.i < n and s[self.i] in " \t0123456789$,~+!":
+            self.i += 1
+        if self.i < n and s[self.i] in "/\\":  # a regex address
+            self.regex()
+            while self.i < n and s[self.i] in "IM,!0123456789$~+ \t":
+                self.i += 1
+                if s[self.i - 1] == "," and self.i < n and s[self.i] in "/\\":
+                    self.regex()
+
+    def substitute(self, c: str) -> bool:
+        s, n = self.s, self.n
+        if self.i >= n:
+            return False
+        d = s[self.i]
+        self.i = self.delimited(self.delimited(self.i + 1, d) + 1, d) + 1
+        while c == "s" and self.i < n and s[self.i] not in ";\n}#":
+            if s[self.i] == "e":
+                return False
+            if s[self.i] == "w":
+                j = self.eol(self.i)
+                self.files.append((s[self.i + 1:j].strip(), True))
+                self.i = j
+                break
+            self.i += 1
+        return True
+
+    def file_command(self, c: str) -> None:
+        j = self.eol(self.i)
+        if c == "e":
+            self.execs.append(self.s[self.i:j].strip())
+        else:
+            self.files.append((self.s[self.i:j].strip(), c in "wW"))
+        self.i = j
+
+    def command(self, c: str) -> bool:
+        s, n = self.s, self.n
+        if c in "sy":
+            return self.substitute(c)
+        if c in "wWrRe":
+            self.file_command(c)
+        elif c in "aic":
+            while self.i < n and s[self.i] != "\n":
+                self.i += 2 if s[self.i] == "\\" else 1
+        elif c in ":btT":
+            while self.i < n and s[self.i] not in ";\n}":
+                self.i += 1
+        elif c in "qQlL":
+            while self.i < n and s[self.i] in " \t0123456789":
+                self.i += 1
+        elif c == "#":
+            self.i = self.eol(self.i)
+        else:
+            return c in "=dDgGhHnNpPxzF"
+        return True
+
+    def read(self) -> tuple[list[tuple[str, bool]], list[str]] | None:
+        while self.i < self.n:
+            if self.s[self.i] in " \t\n;{}":
+                self.i += 1
+                continue
+            self.address()
+            if self.i >= self.n:
+                break
+            c = self.s[self.i]
+            self.i += 1
+            if not self.command(c):
+                return None
+        return self.files, self.execs
+
+
 def _sed_script(script: str) -> tuple[list[tuple[str, bool]], list[str]] | None:
     # The files a sed script names (``w FILE``, ``r FILE``, ``s///w FILE``; True when written) and the commands of its
     # ``e`` forms; None when the script is not read.
-    files: list[tuple[str, bool]] = []
-    execs: list[str] = []
-    i, n = 0, len(script)
-
-    def delimited(pos: int, d: str) -> int:
-        while pos < n and script[pos] != d:
-            pos += 2 if script[pos] == "\\" else 1
-        return pos
-
-    def eol(pos: int) -> int:
-        j = script.find("\n", pos)
-        return n if j < 0 else j
-
-    while i < n:
-        c = script[i]
-        if c in " \t\n;{}":
-            i += 1
-            continue
-        while i < n and script[i] in " \t" or (i < n and script[i] in "0123456789$,~+!"):
-            i += 1
-        if i < n and script[i] in "/\\":  # a regex address
-            d = script[i + 1] if script[i] == "\\" and i + 1 < n else "/"
-            i = delimited(i + (2 if script[i] == "\\" else 1), d) + 1
-            while i < n and script[i] in "IM,!0123456789$~+ \t":
-                i += 1
-                if script[i - 1] == "," and i < n and script[i] in "/\\":
-                    d = script[i + 1] if script[i] == "\\" and i + 1 < n else "/"
-                    i = delimited(i + (2 if script[i] == "\\" else 1), d) + 1
-        if i >= n:
-            break
-        c = script[i]
-        i += 1
-        if c in "sy":
-            if i >= n:
-                return None
-            d = script[i]
-            i = delimited(delimited(i + 1, d) + 1, d) + 1
-            if c == "s":
-                while i < n and script[i] not in ";\n}#":
-                    if script[i] == "e":
-                        return None
-                    if script[i] == "w":
-                        j = eol(i)
-                        files.append((script[i + 1:j].strip(), True))
-                        i = j
-                        break
-                    i += 1
-        elif c in "wWrR":
-            j = eol(i)
-            files.append((script[i:j].strip(), c in "wW"))
-            i = j
-        elif c == "e":
-            j = eol(i)
-            execs.append(script[i:j].strip())
-            i = j
-        elif c in "aic":
-            while i < n and script[i] != "\n":
-                i += 2 if script[i] == "\\" else 1
-        elif c in ":btT":
-            while i < n and script[i] not in ";\n}":
-                i += 1
-        elif c in "qQlL":
-            while i < n and script[i] in " \t0123456789":
-                i += 1
-        elif c == "#":
-            i = eol(i)
-        elif c not in "=dDgGhHnNpPxzF":
-            return None
-    return files, execs
+    return _Sed(script).read()
 
 
 class _E:
@@ -1671,10 +1756,7 @@ class _E:
         verb = Path(verb_w.text).name
         atext = [a.text for a in args]
         if verb_w.dyn or verb_w.glob:  # a command word from an expansion: no verb rule applies, so read every word
-            self.scan(cw, set(), run)  # as a path that may be written
-            if any(self.protected(t, run) for w in args for t in (w.text, *_stand_in(w))):
-                raise _Refused(_refuse("read-only", RO_WHY))
-            return st, None
+            return self.dynamic_verb(cw, args, st, run)
         hit = _verb_hit([verb_w.text, *atext])
         if hit:
             raise _Refused(hit)
@@ -1690,23 +1772,48 @@ class _E:
         data = self.data_words(verb, args)
         if verb in ("echo", "printf"):
             self.soft_text(_echo_text(atext) if verb == "echo" else _printf_text(atext), run_st)
-        kind = "plain"
+        kind = self.code_args(verb, args, data, run_st)
+        self.scan(args, data, run)
+        self.feed_procs(verb, args, kind, run_st)
+        docs = self.heredocs(verb, redirs, kind, run_st)
+        self.feed_docs(docs, kind, self.script_target(verb, args, redirs, run), run_st)
+        self.paths_of(verb, args, atext, data, docs, run_st)
+        return st, None
+
+    def dynamic_verb(self, cw: list[_W], args: list[_W], st: tuple, run: frozenset) -> tuple[tuple, None]:
+        # every word is read as a path that may be written
+        self.scan(cw, set(), run)
+        if any(self.protected(t, run) for w in args for t in (w.text, *_stand_in(w))):
+            raise _Refused(_refuse("read-only", RO_WHY))
+        return st, None
+
+    def code_args(self, verb: str, args: list[_W], data: set[int], run_st: tuple) -> str:
+        # What the command does with its stdin and arguments (``plain``, ``c``, ``file``, ``stdin``, ``interp``); the
+        # code strings it is given (``bash -c``, ``trap``) are read here and counted as data.
         if verb in SHELLS:
             kind, payload = _shell_kind(args)
             if kind == "c" and payload is not None:
                 data.add(args.index(payload))
                 self.code(payload.text, run_st)
-        elif INTERP.fullmatch(verb):
-            kind = "interp"
-        elif verb == "trap" and args:
+            return kind
+        if INTERP.fullmatch(verb):
+            return "interp"
+        if verb == "trap" and args:
             self.code(args[0].text, run_st)
             data.add(0)
-        self.scan(args, data, run)
+        return "plain"
+
+    def feed_procs(self, verb: str, args: list[_W], kind: str, run_st: tuple) -> None:
+        # `bash <(echo ...)`, `source <(...)`: the script is what the substitution writes
+        if kind not in ("file", "stdin") and verb not in (".", "source"):
+            return
         for w in args:
-            for node in w.proc:  # `bash <(echo ...)`, `source <(...)`: the script is what the substitution writes
-                if kind in ("file", "stdin") or verb in (".", "source"):
-                    for text in _produced(node):
-                        self.feed(text, run_st)
+            for node in w.proc:
+                for text in _produced(node):
+                    self.feed(text, run_st)
+
+    def heredocs(self, verb: str, redirs: list[_R], kind: str, run_st: tuple) -> list[str]:
+        # The texts the command gets on stdin from heredocs and here-strings (a shell reading `< <(...)` is fed here).
         docs: list[str] = []
         for r in redirs:
             if r.op in ("<<", "<<-"):
@@ -1717,7 +1824,10 @@ class _E:
                 for node in r.target.proc:
                     for text in _produced(node):
                         self.feed(text, run_st)
-        script_file = self.script_target(verb, args, redirs, run)
+        return docs
+
+    def feed_docs(self, docs: list[str], kind: str, script_file: str, run_st: tuple) -> None:
+        run = run_st[0]
         for text in docs:
             if kind == "stdin":
                 self.feed(text, run_st)
@@ -1732,8 +1842,6 @@ class _E:
                 raise _Refused(_refuse("read-only", RO_WHY))
             else:
                 self.soft_text(text, run_st)
-        self.paths_of(verb, args, atext, data, docs, run_st)
-        return st, None
 
     @staticmethod
     def script_target(verb: str, args: list[_W], redirs: list[_R], run: frozenset) -> str:
@@ -1761,45 +1869,55 @@ class _E:
         finally:
             self.depth -= 1
 
-    def paths_of(self, verb: str, args: list[_W], atext: list[str], data: set[int], docs: list[str],
-                 run_st: tuple) -> None:
-        # What the verb does to the paths it names.
-        run = run_st[0]
+    def writes_protected(self, verb: str, args: list[_W], atext: list[str], data: set[int], docs: list[str],
+                         run: frozenset) -> bool:
+        # Whether the verb writes, deletes or moves something onto a path it names that is read-only.
         ops = [w for k, w in enumerate(args) if k not in data and not w.text.startswith("-")]
         every = [t for w in ops for t in (w.text, *_stand_in(w))]
 
         def any_protected(texts: list[str]) -> bool:
             return any(self.protected(t, run) for t in texts)
 
-        ro = _refuse("read-only", RO_WHY)
         if verb in WRITE_VERBS and any_protected(every):
-            raise _Refused(ro)
+            return True
         if verb in ("cp", "rsync") and ops and (
                 any_protected([ops[-1].text, *_stand_in(ops[-1])])
                 or (verb == "rsync" and "--remove-source-files" in atext and any_protected(every))):
-            raise _Refused(ro)
-        if verb == "sed":
-            _scripts, in_place = _sed_args(args)
-            if in_place and any_protected(every):
-                raise _Refused(ro)
-            for k in sorted(_scripts):
-                self.sed_script(args[k].text, run_st)
-        if verb == "find":
-            if any(a in ("-delete", "-exec", "-execdir") for a in atext) and any_protected(every):
-                raise _Refused(ro)
-            self.find_exec(args, run_st)
+            return True
+        if verb == "sed" and _sed_args(args)[1] and any_protected(every):
+            return True
+        if verb == "find" and any(a in ("-delete", "-exec", "-execdir") for a in atext) and any_protected(every):
+            return True
         if INTERP.fullmatch(verb) and verb.startswith("python"):
             text = "\n".join([*(a for k, a in enumerate(atext) if k not in data), *docs])
-            if any_protected(list(_py_paths(text))):
-                raise _Refused(ro)
+            return any_protected(list(_py_paths(text)))
+        return False
+
+    def blind_walk(self, verb: str, args: list[_W], atext: list[str], data: set[int], run: frozenset) -> None:
+        # A recursive walk that starts above the blind sets reaches them.
         walks = verb in WALKERS or (verb == "ls" and any(re.fullmatch(r"-[a-zA-Z]*R[a-zA-Z]*", a) for a in atext))
-        if walks and not self.blind and not self.soft:
-            for t in every:
+        if not walks or self.blind or self.soft:
+            return
+        for k, w in enumerate(args):
+            for t in ([] if k in data or w.text.startswith("-") else (w.text, *_stand_in(w))):
                 for c in run:
                     self.spend(1)
                     if BLIND_PARENT.search(_abs_at(t, c)):
                         raise _Refused(_refuse("blind", "walking gold/ or gold/work reaches the blind sets (R11); "
                                                "name a non-blind subfolder"))
+
+    def paths_of(self, verb: str, args: list[_W], atext: list[str], data: set[int], docs: list[str],
+                 run_st: tuple) -> None:
+        # What the verb does to the paths it names.
+        run = run_st[0]
+        if self.writes_protected(verb, args, atext, data, docs, run):
+            raise _Refused(_refuse("read-only", RO_WHY))
+        if verb == "sed":
+            for k in sorted(_sed_args(args)[0]):
+                self.sed_script(args[k].text, run_st)
+        if verb == "find":
+            self.find_exec(args, run_st)
+        self.blind_walk(verb, args, atext, data, run)
 
     def sed_script(self, script: str, run_st: tuple) -> None:
         # A sed script is data except the files it opens and the commands of its ``e`` forms.
@@ -1857,7 +1975,6 @@ def _config_write(args: list[str]) -> bool:
 
 def _abs(word: str, env: dict[str, str]) -> str:
     return os.path.normpath(os.path.join(env.get("PWD", os.getcwd()), os.path.expanduser(word)))
-
 
 
 def check_bash(cmd: str, env: dict[str, str]) -> tuple[str, str] | None:
