@@ -205,16 +205,21 @@ def case_nodeid(case: ET.Element) -> str | None:
     return "::".join(part for part in (file, classes, case.get("name") or "") if part)
 
 
-# node id -> True when it passed; None as a key marks a failed case whose node id cannot be named.
-def outcomes(path: Path) -> dict[str | None, bool]:
-    found: dict[str | None, bool] = {}
+# node id -> "failed", "skipped" or "passed" (a failure or error in any case of the id wins, then a skip); None as a key
+# marks a failed case whose node id cannot be named. junit writes a skip and an xfail both as <skipped>: neither is a
+# failure to rerun, and neither counts as passing on the rerun (ci-legs re-review N1).
+def outcomes(path: Path) -> dict[str | None, str]:
+    rank = {"passed": 0, "skipped": 1, "failed": 2}
+    found: dict[str | None, str] = {}
     for case in ET.parse(path).getroot().iter("testcase"):
-        bad = case.find("failure") is not None or case.find("error") is not None
-        skipped = case.find("skipped") is not None
+        if case.find("failure") is not None or case.find("error") is not None:
+            state = "failed"
+        else:
+            state = "skipped" if case.find("skipped") is not None else "passed"
         nodeid = case_nodeid(case)
-        if nodeid is None and not bad:
+        if nodeid is None and state != "failed":
             continue
-        found[nodeid] = found.get(nodeid, True) and not bad and not skipped
+        found[nodeid] = max(found.get(nodeid, "passed"), state, key=rank.__getitem__)
     return found
 
 
@@ -222,12 +227,12 @@ def failed_ids(path: Path) -> list[str]:
     got = outcomes(path)
     if None in got:
         raise ValueError("a failed test has no node id (junit_family=xunit1 gives the file)")
-    return sorted(name for name, passed in got.items() if not passed and name)
+    return sorted(name for name, state in got.items() if state == "failed" and name)
 
 
 def flaky_ids(first: Path, rerun: Path) -> list[str]:
     again = outcomes(rerun)
-    return [name for name in failed_ids(first) if again.get(name) is True]
+    return [name for name in failed_ids(first) if again.get(name) == "passed"]
 
 
 def flaky_annotations(first: Path, rerun: Path) -> list[str]:

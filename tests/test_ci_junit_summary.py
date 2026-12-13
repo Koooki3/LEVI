@@ -289,6 +289,29 @@ def test_a_junit_without_failures_names_none(tmp_path):
     assert run_main(["--failed", tmp_path / "junit.xml"], tmp_path, {}).returncode == 1
 
 
+SKIPS = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest" tests="4" failures="1" errors="0" skipped="3">
+<testcase classname="tests.test_a" name="test_plain" file="tests/test_a.py"><failure message="assert 0">x</failure></testcase>
+<testcase classname="tests.test_a" name="test_skipif" file="tests/test_a.py"><skipped type="pytest.skip" message="no gpu">x</skipped></testcase>
+<testcase classname="tests.test_a" name="test_strict[1]" file="tests/test_a.py"><skipped type="pytest.xfail" message="known">x</skipped></testcase>
+<testcase classname="tests.test_a" name="test_strict[2]" file="tests/test_a.py"><skipped type="pytest.xfail" message="known">x</skipped></testcase>
+</testsuite></testsuites>"""
+
+
+def test_skipped_and_xfail_cases_are_not_failures_and_a_skip_on_the_rerun_is_not_a_pass(tmp_path):
+    # ci-legs re-review N1: junit writes skips and xfails as <skipped>; listing them made every rerun leg red
+    (tmp_path / "first.xml").write_text(SKIPS)
+    done = run_main(["--failed", tmp_path / "first.xml"], tmp_path, {})
+    assert done.returncode == 0 and done.stdout.split() == ["tests/test_a.py::test_plain"], done.stdout
+    (tmp_path / "rerun.xml").write_text(SKIPS.replace('<failure message="assert 0">x</failure>', ""))
+    done = run_main(["--flaky", tmp_path / "first.xml", tmp_path / "rerun.xml"], tmp_path, {})
+    assert done.stdout.splitlines() == ["::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN tests/test_a.py::test_plain"]
+    skipped_again = '<skipped type="pytest.skip" message="gone">x</skipped>'
+    (tmp_path / "rerun.xml").write_text(SKIPS.replace('<failure message="assert 0">x</failure>', skipped_again))
+    done = run_main(["--flaky", tmp_path / "first.xml", tmp_path / "rerun.xml"], tmp_path, {})
+    assert "FLAKY-ON-RERUN" not in done.stdout
+
+
 def test_flaky_tests_get_one_warning_each_with_the_exact_title_and_prefix(tmp_path):
     (tmp_path / "a.xml").write_text(FIRST)
     (tmp_path / "b.xml").write_text(RERUN)

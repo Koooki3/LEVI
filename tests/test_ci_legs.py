@@ -260,6 +260,17 @@ class TestGroup:
 @pytest.mark.parametrize("label", ["a b", "c"])
 def test_flaky_param(label):
     first_run_fails("param-" + label.replace(" ", "_"))
+
+
+@pytest.mark.skipif(True, reason="junit writes it as <skipped>, like an xfail")
+def test_skipped():
+    pass
+
+
+@pytest.mark.xfail(strict=True, reason="a known failure")
+@pytest.mark.parametrize("n", [1, 2])
+def test_known_failure(n):
+    assert n == 0
 """
 ALWAYS_FAILS = "def test_stable():\n    pass\n\n\ndef test_broken():\n    assert 1 == 2\n"
 SERIAL_ONLY = "import os\n\n\ndef test_needs_no_worker():\n    assert 'PYTEST_XDIST_WORKER' not in os.environ\n"
@@ -315,7 +326,7 @@ def test_failed_tests_pass_on_the_serial_rerun_and_the_job_is_green_with_one_war
     ]
     assert output == "rerun=true\n"
     first, second = (root / "junit.xml").read_text(), (root / "junit-rerun.xml").read_text()
-    assert 'tests="5"' in first and "<failure" in first
+    assert 'tests="8"' in first and 'skipped="3"' in first and "<failure" in first  # re-review N1: skips are no failures
     assert 'tests="4"' in second and "<failure" not in second, "only the failed tests run again"
 
 
