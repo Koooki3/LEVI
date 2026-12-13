@@ -510,7 +510,7 @@ class TerminalTransport:
                 return
             if key == "\x04":
                 # A hung-up terminal returns \x04 on every read; a typed Ctrl-D (cbreak) gives one. Repeated EOF stops
-                # the reading of this question, or the loop spins a CPU on the robot host; it stays open for its timeout.
+                # the reading of this question, or the loop spins a CPU on the robot host; it is withdrawn at its timeout.
                 eofs += 1
                 if eofs >= HANGUP_EOFS:
                     self._hung_up = True
