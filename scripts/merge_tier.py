@@ -109,7 +109,7 @@ def environment(leg: Leg, bun: str) -> dict[str, str]:
         env.setdefault("UV_PYTHON_DOWNLOADS", "never")
     if os.sep in bun:
         env["PATH"] = str(Path(bun).parent) + os.pathsep + env.get("PATH", "")
-    if leg.job == ci_legs.PYTHON_BASE:  # CI's job without extras has its own environment
+    if leg.jobs == ci_legs.BASE:  # CI's job without extras has its own environment
         env["UV_PROJECT_ENVIRONMENT"] = str(ROOT / ".venv-base")
     else:
         env.pop("UV_PROJECT_ENVIRONMENT", None)
@@ -283,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     all_legs = legs(a.base, bun, run_dir, allow)
     if a.list:
         for leg in all_legs:
-            mirrors = "[local only]" if leg.local_only else f"[CI job {leg.job}]"
+            mirrors = "[local only]" if leg.local_only else f"[CI job {','.join(leg.jobs)}]"
             print(f"{leg.name:18} {' '.join(leg.argv)}   {mirrors}")
         return 0
     wanted = [x for x in a.only.split(",") if x]

@@ -3,6 +3,7 @@
 
     python3 scripts/ci_legs.py run JOB      # run the legs of JOB in order; stop at the first failure
     python3 scripts/ci_legs.py list [JOB]   # the table, or the legs of one job
+    python3 scripts/ci_legs.py partition-check   # run in the python-base job's environment
 
 A leg is a name, a command, an environment, the job it belongs to and a timeout. `run` ends by
 checking that the legs it ran are exactly the table's legs for that job, so a leg that was skipped
@@ -51,7 +52,7 @@ NORMS = (
     "else uv run --no-sync python -I scripts/check_norms.py --base {base}; fi"
 )
 EWK = ".claude/skills/engineering-workflow/scripts/ewk.py"
-LOCAL = "local"
+LOCAL = ("local",)  # the jobs of a leg that no workflow job runs
 CI_BASE = "origin/main"  # what CI compares with (actions/checkout leaves no local main)
 
 
@@ -59,7 +60,7 @@ CI_BASE = "origin/main"  # what CI compares with (actions/checkout leaves no loc
 class Leg:
     name: str
     argv: tuple[str, ...]  # {base} {bun} {junit} {basetemp} {root} are filled in by resolve()
-    job: str = LOCAL
+    jobs: tuple[str, ...] = LOCAL  # the workflow jobs that run the leg
     env: tuple[tuple[str, str], ...] = PYTHON_ENV
     timeout: int = 900
     local_only: bool = False  # a check CI does not run: merge_tier runs it by default
@@ -68,9 +69,14 @@ class Leg:
     junit: str = ""  # set by resolve(): where the leg's junit file goes
 
 
-PYTHON_BASE = "python-base"
-PYTHON = "python"
-FRONTEND = "frontend"
+BASE = ("python-base",)
+UNIT = ("python-unit",)
+SYSTEM = ("python-system",)
+BOTH = UNIT + SYSTEM
+FRONTEND = ("frontend",)
+# Test files that start real subprocesses, PTYs or sockets, read /proc or send signals (tests/system_tests.txt;
+# tests/test_system_registry.py keeps the list complete) run in the system job, the others in the unit job.
+SYSTEM_REGISTRY = "tests/system_tests.txt"
 # xunit1 puts the test file in the junit file, which the rerun needs to name the failed tests.
 BASE_PYTEST = (
     *UV, "pytest", "-p", "no:cacheprovider", "--basetemp={basetemp}", "--junitxml={junit}",
@@ -87,27 +93,34 @@ RERUN = (
 # fmt: off
 LEGS = (
     # python-base: CI's job without the agent extra
-    Leg("base-env", ("uv", "sync", "--locked", "--group", "dev"), PYTHON_BASE, timeout=1200),
+    Leg("base-env", ("uv", "sync", "--locked", "--group", "dev"), BASE, timeout=1200),
     # Compare the AERI schemas with main's (needs the full history).
-    Leg("contracts", (*UV, "levi", "dev", "check-contracts", "--base", "{base}"), PYTHON_BASE),
-    Leg("ruff", (*UV, "ruff", "check", "."), PYTHON_BASE),
+    Leg("contracts", (*UV, "levi", "dev", "check-contracts", "--base", "{base}"), BASE),
+    Leg("ruff", (*UV, "ruff", "check", "."), BASE),
     # Added lines: secrets, machine-local paths, mojibake, protected paths, and no agent
     # instruction file outside the reviewed list in .ewk.json.
-    Leg("ewk-guard", ("python3", EWK, "guard", "--base", "{base}"), PYTHON_BASE),
-    Leg("norms", ("bash", "-eo", "pipefail", "-c", NORMS), PYTHON_BASE),
-    Leg("skills", ("python3", "scripts/check_skills.py"), PYTHON_BASE),
-    Leg("no-extras-imports", (*UV, "python", "scripts/no_extras_check.py", "imports"), PYTHON_BASE),
-    Leg("collect", (*UV, "pytest", "--collect-only", "-q"), PYTHON_BASE),
-    Leg("no-extras-pytest", BASE_PYTEST, PYTHON_BASE, timeout=1800, extra="no-extras-files", rerun=RERUN),
-    # python: the whole suite once, with the agent extra and the research group (RI, pinned in
-    # uv.lock, for tests/test_ri_levi.py). Four workers, one test file per worker at a time
-    # (--dist loadfile), so the tests of one file keep their order and their module-level state.
+    Leg("ewk-guard", ("python3", EWK, "guard", "--base", "{base}"), BASE),
+    Leg("norms", ("bash", "-eo", "pipefail", "-c", NORMS), BASE),
+    Leg("skills", ("python3", "scripts/check_skills.py"), BASE),
+    Leg("no-extras-imports", (*UV, "python", "scripts/no_extras_check.py", "imports"), BASE),
+    # Every test module imports, and the unit and system jobs together collect exactly the tests one
+    # full collection finds, each once (partition_check below).
+    Leg("collect", (*UV, "python", "-I", "{self}", "partition-check"), BASE),
+    Leg("no-extras-pytest", BASE_PYTEST, BASE, timeout=1800, extra="no-extras-files", rerun=RERUN),
+    # python (unit) and python (system): the whole suite once, split by tests/system_tests.txt, with the
+    # agent extra and the research group (RI, pinned in uv.lock, for tests/test_ri_levi.py). One test
+    # file per worker at a time (--dist loadfile), so the tests of one file keep their order and their
+    # module-level state. The unit job has four workers; the system tests, which start processes and
+    # wait on them, get two so they do not compete for the runner's four cpus.
     Leg("venv", ("uv", "sync", "--locked", "--group", "dev", "--group", "research", "--extra", "agent"),
-        PYTHON, timeout=1200),
+        BOTH, timeout=1200),
     # tests/test_ri_levi.py skips itself when ri is missing: fail here if the research group is
     # dropped from the sync above, instead of the tests silently not running.
-    Leg("research-import", (*UV, "python", "-c", "import ri"), PYTHON),
-    Leg("pytest", (*BASE_PYTEST, "-n", "4", "--dist", "loadfile", "--durations=25"), PYTHON, timeout=3600, rerun=RERUN),
+    Leg("research-import", (*UV, "python", "-c", "import ri"), BOTH),
+    Leg("pytest-unit", (*BASE_PYTEST, "-n", "4", "--dist", "loadfile", "--durations=25"), UNIT,
+        timeout=3600, extra="unit-ignores", rerun=RERUN),
+    Leg("pytest-system", (*BASE_PYTEST, "-n", "2", "--dist", "loadfile", "--durations=25"), SYSTEM,
+        timeout=3600, extra="system-files", rerun=RERUN),
     # Checks only the merge tier runs: the documentation gate (the push guard is added by merge_tier).
     Leg("docs", (*UV, "levi", "docs", "check"), local_only=True),
     Leg("bun-install", ("{bun}", "install", "--frozen-lockfile"), FRONTEND, FRONTEND_ENV),
@@ -120,13 +133,12 @@ LEGS = (
 def jobs() -> list[str]:
     seen: list[str] = []
     for leg in LEGS:
-        if not leg.local_only and leg.job not in seen:
-            seen.append(leg.job)
+        seen += [job for job in leg.jobs if not leg.local_only and job not in seen]
     return seen
 
 
 def legs_of(job: str) -> list[Leg]:
-    return [leg for leg in LEGS if leg.job == job and not leg.local_only]
+    return [leg for leg in LEGS if job in leg.jobs and not leg.local_only]
 
 
 def rerun_junit_path(junit: str) -> str:
@@ -135,7 +147,7 @@ def rerun_junit_path(junit: str) -> str:
 
 
 def resolve(leg: Leg, root: Path, base: str, bun: str, junit: str, basetemp: str) -> Leg:
-    values = {"{base}": base, "{bun}": bun, "{junit}": junit, "{rerun_junit}": rerun_junit_path(junit),
+    values = {"{self}": str(Path(__file__).resolve()), "{base}": base, "{bun}": bun, "{junit}": junit, "{rerun_junit}": rerun_junit_path(junit),
               "{basetemp}": basetemp, "{root}": str(root)}  # fmt: skip
 
     def fill(text: str) -> str:
@@ -147,7 +159,19 @@ def resolve(leg: Leg, root: Path, base: str, bun: str, junit: str, basetemp: str
                    rerun=tuple(fill(x) for x in leg.rerun), junit=junit)  # fmt: skip
 
 
+def registry(root: Path) -> list[str]:
+    lines = (root / SYSTEM_REGISTRY).read_text(encoding="utf-8").splitlines()
+    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
+
+
 def extra_args(leg: Leg, root: Path, env: dict[str, str]) -> list[str]:
+    if leg.extra == "unit-ignores":
+        return [f"--ignore={path}" for path in registry(root)]
+    if leg.extra == "system-files":
+        files = registry(root)
+        if not files:
+            raise RuntimeError(f"{SYSTEM_REGISTRY} lists no test file, so the system job would run nothing")
+        return files
     if leg.extra == "no-extras-files":
         listed = subprocess.run(["python3", "scripts/no_extras_check.py", "tests"], cwd=root, env=env,
                                 capture_output=True, text=True, check=False)  # fmt: skip
@@ -156,6 +180,39 @@ def extra_args(leg: Leg, root: Path, env: dict[str, str]) -> list[str]:
                                f"{listed.stderr.strip()[-400:]}")  # fmt: skip
         return listed.stdout.split()
     return []
+
+
+def collect_ids(root: Path, pytest: list[str], args: list[str], env: dict[str, str]) -> set[str]:
+    done = subprocess.run([*pytest, "--collect-only", "-q", "-p", "no:cacheprovider", *args], cwd=root, env=env,
+                          capture_output=True, text=True, check=False)  # fmt: skip
+    if done.returncode != 0:
+        raise RuntimeError(f"`pytest --collect-only {' '.join(args)[:200]}` exited {done.returncode}:\n{done.stdout[-1500:]}{done.stderr[-500:]}")  # fmt: skip
+    return {line for line in done.stdout.splitlines() if "::" in line}
+
+
+# The unit and system jobs together must run every test, each once: the node ids their commands
+# collect equal the node ids of one full collection (a wrong registry entry moves a file between jobs,
+# a broken one drops it).
+def partition_check(root: Path, pytest: list[str], env: dict[str, str]) -> int:
+    try:
+        full = collect_ids(root, pytest, [], env)
+        unit = collect_ids(root, pytest, [f"--ignore={path}" for path in registry(root)], env)
+        system = collect_ids(root, pytest, registry(root), env)
+    except (RuntimeError, OSError) as error:
+        print(f"ci_legs: partition check cannot collect: {error}", flush=True)
+        return 1
+    problems = [
+        ("collected by neither job", sorted(full - unit - system)),
+        ("collected by a job but not by the full collection", sorted((unit | system) - full)),
+        ("collected by both jobs", sorted(unit & system)),
+    ]
+    for what, ids in problems:
+        if ids:
+            print(f"ci_legs: {len(ids)} test(s) {what}, for example {ids[:5]}; see {SYSTEM_REGISTRY}", flush=True)
+    if any(ids for _, ids in problems):
+        return 1
+    print(f"ci_legs: {len(full)} tests = {len(unit)} unit + {len(system)} system", flush=True)
+    return 0
 
 
 def execute(name: str, argv: list[str], timeout: int, root: Path, env: dict[str, str]) -> int:
@@ -266,14 +323,17 @@ def main(argv: list[str]) -> int:
     run = sub.add_parser("run", help="run the legs of one job")
     run.add_argument("job", choices=jobs())
     run.add_argument("--base", default=CI_BASE)
+    sub.add_parser("partition-check", help="the unit and system jobs collect what one full collection finds")
     show = sub.add_parser("list", help="print the table")
-    show.add_argument("job", nargs="?", choices=[*jobs(), LOCAL])
+    show.add_argument("job", nargs="?", choices=[*jobs(), *LOCAL])
     a = ap.parse_args(argv)
     if a.command == "list":
         for leg in LEGS:
-            if a.job in (None, leg.job):
-                print(f"{leg.job:12} {leg.name:18} {' '.join(leg.argv)}")
+            if a.job in (None, *leg.jobs):
+                print(f"{','.join(leg.jobs):22} {leg.name:18} {' '.join(leg.argv)}")
         return 0
+    if a.command == "partition-check":
+        return partition_check(repo_root(), ["uv", "run", "--no-sync", "pytest"], dict(os.environ))
     return run_job(a.job, a.base)
 
 

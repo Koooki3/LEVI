@@ -104,11 +104,16 @@ jobs:
           retention-days: 14
 
   # The whole suite, once, with the `agent` extra installed (a superset of the
-  # default install: the two differed in exactly 3 skipped tests). Four
-  # workers, one test file per worker at a time (--dist loadfile), so the tests
-  # of one file keep their order and their module-level state.
-  python:
-    name: python (full, agent extra)
+  # default install: the two differed in exactly 3 skipped tests), split in two
+  # jobs that run side by side. The test files that start processes, open sockets
+  # or read /proc (tests/system_tests.txt) run in `python (system)` with two
+  # workers, so they do not compete with the fast tests for the runner's four
+  # cpus; every other file runs in `python (unit)` with four. One test file per
+  # worker at a time (--dist loadfile), so the tests of one file keep their order
+  # and their module-level state. The `collect` leg of python-base checks that
+  # the two jobs together collect exactly the tests one full collection finds.
+  python-unit:
+    name: python (unit)
     runs-on: ubuntu-24.04
     # On 4 workstation cores the suite took 527 s with 4 workers (about 28 min
     # in one process); a hung test fails on its own after the per-test timeout
@@ -142,9 +147,9 @@ jobs:
           if git cat-file -e origin/main:scripts/ci_legs.py; then
             mkdir -p .state/tmp
             git show origin/main:scripts/ci_legs.py > .state/tmp/ci_legs.py
-            python3 -I .state/tmp/ci_legs.py run python
+            python3 -I .state/tmp/ci_legs.py run python-unit
           else
-            python3 -I scripts/ci_legs.py run python
+            python3 -I scripts/ci_legs.py run python-unit
           fi
       # The failed tests' names, assertion lines, durations and the runner load in
       # the run's summary page and as annotations (readable without signing in), so
@@ -156,7 +161,65 @@ jobs:
         if: ${{ !cancelled() && (contains(steps.legs.outputs.failed, 'pytest') || steps.legs.outputs.rerun == 'true') }}
         uses: actions/upload-artifact@v7
         with:
-          name: pytest-junit-full
+          name: pytest-junit-unit
+          # junit-rerun.xml exists when failed tests were rerun (a rerun that passes leaves the job green).
+          path: |
+            .state/tmp/build/junit.xml
+            .state/tmp/build/junit-rerun.xml
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
+  python-system:
+    name: python (system)
+    runs-on: ubuntu-24.04
+    # On 4 workstation cores the suite took 527 s with 4 workers (about 28 min
+    # in one process); a hung test fails on its own after the per-test timeout
+    # (pyproject.toml), so this limit only catches the runner itself.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tests read files of earlier commits (`git show <sha>:…`, e.g. the
+          # old_config fixture of tests/test_live_gpu.py); a shallow clone
+          # skips them.
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          # Caching is on by default; one cache per job, since the two jobs
+          # install different package sets. The directory is the table's
+          # UV_CACHE_DIR (scripts/ci_legs.py; tests/test_ci_legs.py compares them).
+          cache-local-path: ${{ github.workspace }}/.state/.cache/uv
+          cache-suffix: ${{ github.job }}
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: "1.3.10"
+      - run: scripts/ci_install_ffmpeg.sh
+        timeout-minutes: 3
+      # The checks are the legs of scripts/ci_legs.py (the table the merge tier runs too). The
+      # base's copy of the table runs when main has one, so a branch cannot loosen the checks it
+      # is held to; python -I keeps the script's directory off sys.path.
+      - id: legs
+        run: |
+          git rev-parse -q --verify origin/main > /dev/null
+          if git cat-file -e origin/main:scripts/ci_legs.py; then
+            mkdir -p .state/tmp
+            git show origin/main:scripts/ci_legs.py > .state/tmp/ci_legs.py
+            python3 -I .state/tmp/ci_legs.py run python-system
+          else
+            python3 -I scripts/ci_legs.py run python-system
+          fi
+      # The failed tests' names, assertion lines, durations and the runner load in
+      # the run's summary page and as annotations (readable without signing in), so
+      # a failure is identifiable without the logs.
+      - name: Failed tests summary
+        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
+        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml .state/tmp/build/junit-rerun.xml
+      - name: Upload pytest results
+        if: ${{ !cancelled() && (contains(steps.legs.outputs.failed, 'pytest') || steps.legs.outputs.rerun == 'true') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pytest-junit-system
           # junit-rerun.xml exists when failed tests were rerun (a rerun that passes leaves the job green).
           path: |
             .state/tmp/build/junit.xml

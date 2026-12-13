@@ -121,7 +121,7 @@ def test_ci_fails_when_there_is_no_origin_main_to_read_the_table_from(tmp_path):
     (repo / "scripts").mkdir(parents=True)
     (repo / "scripts" / "ci_legs.py").write_text("print('BRANCH COPY')\n")
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    step = legs_step(workflow_jobs()["python"])["run"]
+    step = legs_step(workflow_jobs()["python-unit"])["run"]
     done = subprocess.run(["bash", "-e", "-c", step], cwd=repo, capture_output=True, text=True, check=False)
     assert done.returncode != 0 and "BRANCH COPY" not in done.stdout
 
@@ -134,7 +134,7 @@ def test_leg_names_are_unique_and_every_job_has_legs():
 
 def test_the_python_legs_share_one_environment_and_the_frontend_has_its_own():
     for leg in ci_legs.LEGS:
-        assert leg.env == (ci_legs.FRONTEND_ENV if leg.job == ci_legs.FRONTEND else ci_legs.PYTHON_ENV), leg.name
+        assert leg.env == (ci_legs.FRONTEND_ENV if leg.jobs == ci_legs.FRONTEND else ci_legs.PYTHON_ENV), leg.name
 
 
 def run_legs(legs: list, expected: list[str], tmp_path: Path, extra_env: dict):
@@ -352,3 +352,54 @@ def test_the_workflow_summarizes_and_uploads_both_junit_files():
         assert "junit-rerun.xml" in upload["with"]["path"], name
         assert "outputs.rerun" in upload["if"], f"{name}: a green rerun must upload the junit files too"
         assert steps["Failed tests summary"]["run"].endswith("junit.xml .state/tmp/build/junit-rerun.xml"), name
+
+
+def split_project(tmp_path: Path, registry: str) -> Path:
+    root = tmp_path / "split"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "test_fast.py").write_text("def test_one():\n    pass\n\n\ndef test_two():\n    pass\n")
+    (root / "tests" / "test_proc.py").write_text("class TestGroup:\n    def test_a(self):\n        pass\n\n\ndef test_b():\n    pass\n")
+    (root / ci_legs.SYSTEM_REGISTRY).write_text(registry)
+    return root
+
+
+def partition(root: Path) -> subprocess.CompletedProcess:
+    code = (
+        "import sys, pathlib, ci_legs\n"
+        "sys.exit(ci_legs.partition_check(pathlib.Path(sys.argv[1]), [sys.executable, '-m', 'pytest'], {}))\n"
+    )
+    return subprocess.run([sys.executable, "-c", code, str(root)], cwd=root, capture_output=True, text=True, check=False,
+                          env={**os.environ, "PYTHONPATH": str(ROOT / "scripts")}, timeout=120)  # fmt: skip
+
+
+def test_the_unit_and_system_commands_get_the_registry_files(tmp_path):
+    root = split_project(tmp_path, "# a comment\n\ntests/test_proc.py\n")
+    unit, system = (ci_legs.extra_args(ci_legs.Leg("x", (), extra=name), root, {}) for name in ("unit-ignores", "system-files"))
+    assert unit == ["--ignore=tests/test_proc.py"] and system == ["tests/test_proc.py"]
+    with pytest.raises(RuntimeError, match="would run nothing"):
+        ci_legs.extra_args(ci_legs.Leg("x", (), extra="system-files"), split_project(tmp_path / "empty", "# none\n"), {})
+
+
+def test_the_two_jobs_together_collect_exactly_what_one_full_collection_finds(tmp_path):
+    done = partition(split_project(tmp_path, "tests/test_proc.py\n"))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "4 tests = 2 unit + 2 system" in done.stdout
+
+
+def test_a_registry_entry_that_splits_a_file_makes_both_jobs_collect_its_tests(tmp_path):
+    done = partition(split_project(tmp_path, "tests/test_proc.py::TestGroup\n"))
+    assert done.returncode == 1
+    assert "collected by both jobs" in done.stdout and "tests/test_proc.py::TestGroup::test_a" in done.stdout
+
+
+def test_a_registry_entry_for_a_file_that_is_gone_fails_the_check(tmp_path):
+    done = partition(split_project(tmp_path, "tests/test_renamed.py\n"))
+    assert done.returncode == 1 and "cannot collect" in done.stdout
+
+
+def test_the_python_jobs_run_the_unit_and_the_system_tests_with_two_and_four_workers():
+    unit, system = ci_legs.legs_of("python-unit")[-1], ci_legs.legs_of("python-system")[-1]
+    assert (unit.name, unit.extra, "4" == unit.argv[unit.argv.index("-n") + 1]) == ("pytest-unit", "unit-ignores", True)
+    assert (system.name, system.extra, "2" == system.argv[system.argv.index("-n") + 1]) == ("pytest-system", "system-files", True)
+    shared = [leg.name for leg in ci_legs.LEGS if len(leg.jobs) == 2]
+    assert shared == ["venv", "research-import"], "both python jobs set up the same environment"
