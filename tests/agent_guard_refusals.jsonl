@@ -1204,3 +1204,11 @@
 {"cwd": "@W@/LEVI", "cmd": "echo x >> \"${HOME}/.claude/CLAUDE.md\"", "kind": "review-1213"}
 {"cwd": "@W@/LEVI", "cmd": "cp /tmp/x ${HOME}/.codex/config.toml", "kind": "review-1213"}
 {"cwd": "@W@/LEVI", "cmd": "rm -rf $(echo {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n}{o,p})", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cat <<'EOF' | python3 - out.txt\nimport shutil\nshutil.rmtree('.state/x')\nEOF", "kind": "review-1213-r2"}
+{"cwd": "@W@/LEVI", "cmd": "cat <<'EOF' | python3 - .state/x\nimport shutil,sys\nshutil.rmtree(sys.argv[1])\nEOF", "kind": "review-1213-r2"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 - .state/x", "kind": "review-1213-r2"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 -W ignore - .state/x", "kind": "review-1213-r2"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 /dev/stdin .state/x", "kind": "review-1213-r2"}
+{"cwd": "@W@/LEVI", "cmd": "printf 'import os,sys\\nos.remove(sys.argv[1])\\n' | python3 -X utf8 -- - .state/x", "kind": "review-1213-r2"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo || return; rm -rf .state/tmp", "kind": "review-1213-r2"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo || { }; rm -rf .state/tmp", "kind": "review-1213-r2"}

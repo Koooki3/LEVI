@@ -1007,11 +1007,11 @@ def _py_paths(text: str) -> tuple[str, ...]:
 
 
 def _py_argv(atext: list[str]) -> list[str]:
-    # The operands an inline python script (``-c CODE`` or ``-`` and a heredoc) is given in sys.argv.
+    # The operands an inline python script (``-c CODE``, or ``-`` / ``/dev/stdin`` and stdin) is given in sys.argv.
     for k, a in enumerate(atext):
         if a == "-c":
             return [x for x in atext[k + 2:] if not x.startswith("-")]
-        if a == "-":
+        if a in ("-", "/dev/stdin"):
             return [x for x in atext[k + 1:] if not x.startswith("-")]
     return []
 
@@ -1198,27 +1198,37 @@ def _shell_kind(args: list[_W]) -> tuple[str, _W | None]:
 
 
 def _exits(node: tuple) -> bool:
-    # The command ends the shell or the function: ``exit``, ``return``, or a group whose last command does.
+    # The command ends the shell: ``exit``, or a group whose last command does.
     k = node[0]
     if k == "simple":
-        return bool(node[2]) and node[2][0].text in ("exit", "return")
+        # ``return`` outside a function is an error bash goes on after, and the guard does not track functions
+        return bool(node[2]) and node[2][0].text == "exit"
     if k == "group":
         return _exits(node[1])
     if k == "list":
-        return _exits(node[1][-1][0])
+        return bool(node[1]) and _exits(node[1][-1][0])
     return k == "andor" and _exits(node[2][-1][1] if node[2] else node[1])
 
 
-def _stdin_interp(node: tuple) -> str:
-    # The interpreter (python, node ...) a simple command runs on a script it reads from stdin, else the empty string.
+def _stdin_interp(node: tuple) -> tuple[str, list[str]]:
+    # The interpreter (python, node ...) a simple command runs on a script it reads from stdin and the words after
+    # it (python's sys.argv), else the empty string: ``python3 -W ignore - out.txt`` reads its script from stdin.
     texts = [w.text for w in node[2]]
     i, _c, _s = _unwrap(texts)
     if i >= len(texts) or not INTERP.fullmatch(Path(texts[i]).name):
-        return ""
+        return "", []
     rest = texts[i + 1:]
-    if any(a in ("-c", "-e", "-E") for a in rest) or any(not a.startswith("-") and a != "/dev/stdin" for a in rest):
-        return ""
-    return Path(texts[i]).name
+    k = 0
+    while k < len(rest) and rest[k].startswith("-") and rest[k] != "-":
+        if rest[k] in ("-c", "-e", "-E", "-m"):
+            return "", []
+        if rest[k] == "--":
+            k += 1
+            break
+        k += 2 if rest[k] in ("-W", "-X") else 1
+    if k < len(rest) and rest[k] not in ("-", "/dev/stdin"):
+        return "", []
+    return Path(texts[i]).name, rest[k + 1:]
 
 
 def _stdin_shell(node: tuple) -> bool:
@@ -1669,11 +1679,13 @@ class _E:
         for k in range(last_shell):
             for text in _produced(stages[k]):
                 self.feed(text, st)
-        for k, stage in enumerate(stages):
+        made: list[str] = []  # what the stages before this one write into the pipe
+        for stage in stages:
             for s in _simples(stage):
-                verb = _stdin_interp(s)
-                for text in (t for j in range(k) for t in _produced(stages[j])) if verb else ():
-                    self.interp_text(verb, text, st[0] | self.late)
+                verb, argv = _stdin_interp(s)
+                for text in made if verb else ():
+                    self.interp_text(verb, text, argv, st[0] | self.late)
+            made += _produced(stage)
         n0, start = self.cds, st
         for s in stages[:-1]:
             self.ev(s, start)
@@ -1929,11 +1941,17 @@ class _E:
                         self.feed(text, run_st)
         return docs
 
-    def interp_text(self, verb: str, text: str, run: frozenset) -> None:
+    def interp_text(self, verb: str, text: str, argv: list[str], run: frozenset) -> None:
         # A script an interpreter reads from stdin: its words are read as text and, for python, its writes as paths.
         self.text_hit(text)
-        if verb.startswith("python") and any(self.protected(t, run, False) for t in _py_paths(text)):
+        if verb.startswith("python") and self.py_writes_protected(text, argv, run):
             raise _Refused(_refuse("read-only", RO_WHY))
+
+    def py_writes_protected(self, text: str, argv: list[str], run: frozenset) -> bool:
+        # One decision for every python script given inline, by heredoc, here-string or pipe: it writes or removes a
+        # read-only path it names, or one it is given in sys.argv.
+        return any(self.protected(t, run, False) for t in _py_paths(text)) or (
+            _py_writes(text) and any(self.protected(t, run, True) for t in argv))
 
     def feed_docs(self, docs: list[str], kind: str, script_file: str, run_st: tuple) -> None:
         run = run_st[0]
@@ -1998,9 +2016,7 @@ class _E:
         if verb == "find" and any(a in ("-delete", "-exec", "-execdir") for a in atext) and any_protected(every):
             return True
         if INTERP.fullmatch(verb) and verb.startswith("python"):
-            text = "\n".join([*_py_code(atext, data), *docs])
-            return any(self.protected(t, run, False) for t in _py_paths(text)) or (
-                _py_writes(text) and any(self.protected(t, run, True) for t in _py_argv(atext)))
+            return self.py_writes_protected("\n".join([*_py_code(atext, data), *docs]), _py_argv(atext), run)
         return False
 
     def blind_walk(self, verb: str, args: list[_W], atext: list[str], data: set[int], run: frozenset) -> None:

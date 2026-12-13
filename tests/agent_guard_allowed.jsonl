@@ -130,3 +130,5 @@
 {"cwd": "@W@/LEVI", "cmd": "grep -rn -f patterns.txt scripts docs | head"}
 {"cwd": "@W@/LEVI", "cmd": "ls {a,b}{c,d}{e,f}; echo {1,2,3}"}
 {"cwd": "@W@/LEVI", "cmd": "echo \"${HOME}/notes\" > /tmp/claude-1000/out.txt"}
+{"cwd": "@W@/LEVI", "cmd": "cat <<'EOF' | python3 - out.txt\nimport sys\nprint(sys.argv[1])\nEOF"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil,sys; shutil.rmtree(sys.argv[1])' | python3 -W ignore - /tmp/claude-1000/scratch-x"}
