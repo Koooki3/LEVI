@@ -152,12 +152,13 @@ def _input_limit(text: str) -> tuple[str, str] | None:
 # command. A form it does not read raises _Unparsed, and the command is refused (fail closed).
 
 class _Unparsed(Exception):
-    """A shell form the parser does not read: the command is refused."""
+    # a shell form the parser does not read: the command is refused
+    pass
 
 
 class _W:
-    """One word. ``text`` has quotes removed and expansions kept as written; ``dyn`` says an expansion, brace or tilde
-    form makes its value unknown; ``subs`` are the command lists inside it (``$( )``, backticks, ``<( )``)."""
+    # One word. ``text`` has quotes removed and expansions kept as written; ``dyn`` says an expansion, brace or tilde
+    # form makes its value unknown; ``subs`` are the command lists inside it (``$( )``, backticks, ``<( )``).
 
     __slots__ = ("dyn", "glob", "proc", "quoted", "stand", "subs", "text")
 
@@ -170,7 +171,7 @@ class _W:
 
 
 class _R:
-    """A redirection; a heredoc keeps its ``body`` and whether its delimiter was quoted (``literal``)."""
+    # A redirection; a heredoc keeps its ``body`` and whether its delimiter was quoted (``literal``).
 
     __slots__ = ("body", "literal", "op", "subs", "target")
 
@@ -193,17 +194,17 @@ MAX_LEVEL = 40  # nested compound commands and groups
 
 
 class _P:
-    def __init__(self, text: str, depth: int = 0) -> None:
+    def __init__(self, text: str, depth: int) -> None:
         self.s, self.n, self.i, self.depth = text, len(text), 0, depth
         self.pending: list[_R] = []  # heredocs whose body starts after the next newline
         self.level = 0
 
-    def peek(self, k: int = 0) -> str:
+    def peek(self, k: int) -> str:
         j = self.i + k
         return self.s[j] if j < self.n else ""
 
     def blank(self) -> None:
-        """Blanks, line continuations and comments (not newlines)."""
+        # Blanks, line continuations and comments (not newlines).
         s = self.s
         while self.i < self.n:
             c = s[self.i]
@@ -220,21 +221,21 @@ class _P:
     def newlines(self) -> None:
         while True:
             self.blank()
-            if self.peek() != "\n":
+            if self.peek(0) != "\n":
                 return
             self.i += 1
             if self.pending:
                 self.heredocs()
 
     def bare(self) -> str:
-        """The unquoted run at the cursor, up to a blank or operator: what a reserved word looks like."""
+        # The unquoted run at the cursor, up to a blank or operator: what a reserved word looks like.
         j, s = self.i, self.s
         while j < self.n and s[j] not in _STOP:
             j += 1
         return "" if j < self.n and s[j] in "'\"\\$`" else s[self.i:j]
 
     def at_stop(self, stop: frozenset | set) -> bool:
-        c = self.peek()
+        c = self.peek(0)
         if c == ")":
             return ")" in stop
         if c == ";":
@@ -264,7 +265,7 @@ class _P:
         self.pending = []
 
     def expansions(self) -> list:
-        """The command lists inside the text of an unquoted heredoc."""
+        # The command lists inside the text of an unquoted heredoc.
         w = _W()
         self.read_dq(w, [], None)
         return w.subs
@@ -272,7 +273,7 @@ class _P:
     def program(self) -> tuple:
         node = self.plist(frozenset())
         if self.i < self.n:
-            raise _Unparsed(f"unexpected {self.peek()!r}")
+            raise _Unparsed(f"unexpected {self.peek(0)!r}")
         self.heredocs()
         return node
 
@@ -284,7 +285,7 @@ class _P:
                 break
             node = self.andor()
             self.blank()
-            c, bg = self.peek(), False
+            c, bg = self.peek(0), False
             if c == ";" and not self.s.startswith((";;", ";&"), self.i):
                 self.i += 1
             elif c == "&":
@@ -318,7 +319,7 @@ class _P:
         cmds = [self.command()]
         while True:
             self.blank()
-            if self.peek() == "|" and self.peek(1) != "|":
+            if self.peek(0) == "|" and self.peek(1) != "|":
                 self.i += 2 if self.peek(1) == "&" else 1
                 self.newlines()
                 cmds.append(self.command())
@@ -345,7 +346,7 @@ class _P:
 
     def _command(self) -> tuple:
         self.blank()
-        w, c = self.bare(), self.peek()
+        w, c = self.bare(), self.peek(0)
         if w == "!" and self.peek(1) in (" ", "\t", "\n"):
             self.i += 1
             return self._command()
@@ -374,10 +375,10 @@ class _P:
             self.blank()
             name = self.word().text
             self.blank()
-            if self.peek() == "(":
+            if self.peek(0) == "(":
                 self.i += 1
                 self.blank()
-                if self.peek() != ")":
+                if self.peek(0) != ")":
                     raise _Unparsed("function definition")
                 self.i += 1
             self.newlines()
@@ -391,7 +392,7 @@ class _P:
                 return ("simple", [], [a], self.redirs())
         self.i += 1
         body = self.plist({")"})
-        if self.peek() != ")":
+        if self.peek(0) != ")":
             raise _Unparsed("unterminated (")
         self.i += 1
         return ("sub", body, self.redirs())
@@ -435,11 +436,11 @@ class _P:
                 self.i += 2
                 while True:
                     self.blank()
-                    if self.peek() in ("", "\n", ";"):
+                    if self.peek(0) in ("", "\n", ";"):
                         break
                     words.append(self.word())
         self.blank()
-        if self.peek() == ";":
+        if self.peek(0) == ";":
             self.i += 1
         self.keyword("do")
         body = self.plist({"done"})
@@ -457,18 +458,18 @@ class _P:
             if self.bare() == "esac":
                 self.i += 4
                 return ("case", subject, arms, self.redirs())
-            if self.peek() == "(":
+            if self.peek(0) == "(":
                 self.i += 1
             pats = []
             while True:
                 self.blank()
                 pats.append(self.word())
                 self.blank()
-                if self.peek() == "|":
+                if self.peek(0) == "|":
                     self.i += 1
                     continue
                 break
-            if self.peek() != ")":
+            if self.peek(0) != ")":
                 raise _Unparsed("case pattern")
             self.i += 1
             arms.append((pats, self.plist({";;", "esac"})))
@@ -483,7 +484,7 @@ class _P:
         redirs: list[_R] = []
         while True:
             self.blank()
-            c = self.peek()
+            c = self.peek(0)
             if c == "" or c in "\n;)|" or (c == "&" and not self.s.startswith("&>", self.i)):
                 break
             r = self.redirect()
@@ -494,7 +495,7 @@ class _P:
                 if len(words) == 1 and not assigns and not words[0].dyn:  # name() { ...; }
                     self.i += 1
                     self.blank()
-                    if self.peek() != ")":
+                    if self.peek(0) != ")":
                         raise _Unparsed("function definition")
                     self.i += 1
                     self.newlines()
@@ -508,14 +509,14 @@ class _P:
             if not assigns and len(words) == 1 and w.text == "[[":
                 self.test_words(words)
         if not (assigns or words or redirs):
-            raise _Unparsed(f"no command at {self.peek()!r}")
+            raise _Unparsed(f"no command at {self.peek(0)!r}")
         return ("simple", assigns, words, redirs)
 
     def test_words(self, words: list[_W]) -> None:
-        """``[[ ... ]]``: ``&& || < > ( )`` are words in it."""
+        # ``[[ ... ]]``: ``&& || < > ( )`` are words in it.
         while True:
             self.blank()
-            c = self.peek()
+            c = self.peek(0)
             if c in ("", "\n"):
                 raise _Unparsed("unterminated [[")
             if c in "&|()<>;" and not (c in "<>" and self.peek(1) == "("):
@@ -547,7 +548,7 @@ class _P:
             return None  # <( ) and >( ): a process substitution, read as a word
         self.i = j + len(op)
         self.blank()
-        if self.peek() in ("", "\n", ";", "&", "|", ")", "("):
+        if self.peek(0) in ("", "\n", ";", "&", "|", ")", "("):
             raise _Unparsed(f"redirection {op} without a target")
         r = _R(op, self.word())
         if op in ("<<", "<<-"):
@@ -614,7 +615,7 @@ class _P:
                 last = c
         w.text = "".join(t)
         if not (w.text or w.quoted):
-            raise _Unparsed(f"empty word at {self.peek()!r}")
+            raise _Unparsed(f"empty word at {self.peek(0)!r}")
         if "{" in w.text and "}" in w.text and ("," in w.text or ".." in w.text):
             w.dyn = True  # brace expansion
         return w
@@ -635,7 +636,7 @@ class _P:
         self.i = j
 
     def read_dq(self, w: _W, t: list, term: str | None) -> None:
-        """Inside double quotes (or an unquoted heredoc body when ``term`` is None) up to the closing quote."""
+        # Inside double quotes (or an unquoted heredoc body when ``term`` is None) up to the closing quote.
         s = self.s
         while True:
             if self.i >= self.n:
@@ -665,20 +666,20 @@ class _P:
                 self.i += 1
 
     def csub(self) -> tuple:
-        """The list of a ``$( )`` or ``<( )`` whose opener is already read."""
+        # The list of a ``$( )`` or ``<( )`` whose opener is already read.
         if self.depth >= MAX_NESTING + 2:
             raise _Unparsed("nested too deeply")
         self.depth += 1
         node = self.plist({")"})
         self.depth -= 1
-        if self.peek() != ")":
+        if self.peek(0) != ")":
             raise _Unparsed("unterminated $(")
         self.i += 1
         return node
 
     def arith(self) -> _W | None:
-        """``((...))`` at the cursor as one word; None (cursor unchanged) when it is no arithmetic. Its text is also read
-        as a list, since ``$((a) && (b))`` is a substitution of two subshells."""
+        # ``((...))`` at the cursor as one word; None (cursor unchanged) when it is no arithmetic. Its text is also read
+        #         as a list, since ``$((a) && (b))`` is a substitution of two subshells.
         save = self.i
         inner = _W()
         raw = self.group_text(inner, "(", ")")
@@ -694,7 +695,7 @@ class _P:
         return w
 
     def group_text(self, w: _W, o: str, c: str) -> str:
-        """The raw text from the opener ``o`` at the cursor to its matching ``c``; expansions inside add to ``w``."""
+        # The raw text from the opener ``o`` at the cursor to its matching ``c``; expansions inside add to ``w``.
         s, depth, t = self.s, 0, []
         while self.i < self.n:
             ch, k = s[self.i], self.i
@@ -775,7 +776,7 @@ class _P:
             t.append("$")
 
     def ansi(self, t: list) -> None:
-        """``$'...'`` at the cursor (on the ``$``): the string with its escapes decoded."""
+        # ``$'...'`` at the cursor (on the ``$``): the string with its escapes decoded.
         s, j, out = self.s, self.i + 2, []
         while j < self.n:
             ch = s[j]
@@ -835,7 +836,7 @@ class _P:
 
 @functools.lru_cache(maxsize=256)
 def _parse(text: str) -> tuple:
-    return _P(text).program()
+    return _P(text, 0).program()
 
 
 def _children(node: tuple) -> list[tuple]:
@@ -860,7 +861,7 @@ def _children(node: tuple) -> list[tuple]:
 
 
 def _simples(node: tuple):
-    """Every simple command in the tree, then those inside the substitutions of its words and redirections."""
+    # Every simple command in the tree, then those inside the substitutions of its words and redirections.
     stack = [node]
     while stack:
         n = stack.pop()
@@ -963,14 +964,14 @@ def _glob_hit(path: str) -> bool:
 
 @functools.lru_cache(maxsize=256)
 def _py_paths(text: str) -> tuple[str, ...]:
-    """The path-like tokens of a python text that removes or writes something (empty when it does not)."""
+    # The path-like tokens of a python text that removes or writes something (empty when it does not).
     if not re.search(r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]", text):
         return ()
     return tuple(dict.fromkeys(PY_PATHS.findall(text)))
 
 
 def _lines(text: str) -> list[str]:
-    """The lines of a text, a line that ends in an odd number of backslashes joined to the next."""
+    # The lines of a text, a line that ends in an odd number of backslashes joined to the next.
     out: list[str] = []
     joined = None
     for line in text.split("\n"):
@@ -1008,7 +1009,7 @@ def _echo_text(args: list[str]) -> str:
 
 
 def _printf_text(args: list[str]) -> str:
-    """What ``printf FORMAT ARGS`` writes, close enough to read it as a script."""
+    # What ``printf FORMAT ARGS`` writes, close enough to read it as a script.
     if not args:
         return ""
     fmt, rest = _unescape(args[0]), iter(args[1:])
@@ -1020,9 +1021,9 @@ def _printf_text(args: list[str]) -> str:
 
 
 def _unwrap(texts: list[str]) -> tuple[int, tuple[int, str | None] | None, list[str]]:
-    """Index of the command word behind assignments and wrappers (``env``, ``nice`` ... and their options), the
-    directory of ``env -C`` (the index of the word that holds it, and its text when attached to the option), and the
-    strings of ``env -S``."""
+    # Index of the command word behind assignments and wrappers (``env``, ``nice`` ... and their options), the
+    # directory of ``env -C`` (the index of the word that holds it, and its text when attached to the option), and the
+    # strings of ``env -S``.
     i, chdir, split, n = 0, None, [], len(texts)
     while i < n:
         w = texts[i]
@@ -1057,7 +1058,7 @@ def _unwrap(texts: list[str]) -> tuple[int, tuple[int, str | None] | None, list[
 
 
 def _verb_hit(seg: list[str]) -> tuple[str, str] | None:
-    """What a command is, wherever it runs: bun-only, kill-f, push, git config (``seg`` without wrappers)."""
+    # What a command is, wherever it runs: bun-only, kill-f, push, git config (``seg`` without wrappers).
     verb, args = Path(seg[0]).name, seg[1:]
     if verb in ("npm", "yarn", "pnpm", "npx"):
         return _refuse("bun-only", "this repository uses bun only (LEVI/.runtime/bun-linux-x64/bun)")
@@ -1097,7 +1098,7 @@ def _is_deploy_push(seg: list[str]) -> bool:
 
 
 def _shell_kind(args: list[_W]) -> tuple[str, _W | None]:
-    """How a shell is used: ``c`` (the string after -c), ``file`` (a script) or ``stdin`` (it reads its script)."""
+    # How a shell is used: ``c`` (the string after -c), ``file`` (a script) or ``stdin`` (it reads its script).
     i, c_mode, s_mode = 0, False, False
     while i < len(args):
         a = args[i].text
@@ -1131,8 +1132,8 @@ def _stdin_shell(node: tuple) -> bool:
 
 
 def _produced(node: tuple) -> list[str]:
-    """The script text a pipe or a procsub carries out of ``node``: what its echo / printf write, its heredocs and
-    here-strings."""
+    # The script text a pipe or a procsub carries out of ``node``: what its echo / printf write, its heredocs and
+    # here-strings.
     out = []
     for s in _simples(node):
         texts = [w.text for w in s[2]]
@@ -1152,15 +1153,15 @@ def _produced(node: tuple) -> list[str]:
 
 
 def _stand_in(w: _W) -> list[str]:
-    """The words of the commands inside a word's substitutions: ``rm -rf $(find LEVI/.state -name x)`` removes what
-    the find names."""
+    # The words of the commands inside a word's substitutions: ``rm -rf $(find LEVI/.state -name x)`` removes what
+    # the find names.
     if w.stand is None:
         w.stand = [x.text for sub in w.subs for s in _simples(sub) for x in s[2][1:] if not x.text.startswith("-")]
     return w.stand
 
 
 def _sed_args(args: list[_W]) -> tuple[set[int], bool]:
-    """Indexes of the sed script words, and whether it edits in place."""
+    # Indexes of the sed script words, and whether it edits in place.
     scripts, in_place, i, have_e = set(), False, 0, False
     first_plain = None
     while i < len(args):
@@ -1206,8 +1207,8 @@ def _sed_args(args: list[_W]) -> tuple[set[int], bool]:
 
 
 def _sed_script(script: str) -> tuple[list[tuple[str, bool]], list[str]] | None:
-    """The files a sed script names (``w FILE``, ``r FILE``, ``s///w FILE``; True when written) and the commands of its
-    ``e`` forms; None when the script is not read."""
+    # The files a sed script names (``w FILE``, ``r FILE``, ``s///w FILE``; True when written) and the commands of its
+    # ``e`` forms; None when the script is not read.
     files: list[tuple[str, bool]] = []
     execs: list[str] = []
     i, n = 0, len(script)
@@ -1280,14 +1281,14 @@ def _sed_script(script: str) -> tuple[list[tuple[str, bool]], list[str]] | None:
 
 
 class _E:
-    """One command's evaluation. A state is ``(cwds, stack)``: every directory the command may be running in, and the
-    ``pushd`` stack. After a ``cd`` the shell may not have moved (the target may not exist), so a ``cd`` adds its
-    target to the set; the command after ``cd X &&`` runs in X only, and after ``a || b`` a ``&&`` runs in what either
-    side left. A ``cd`` the guard cannot follow (``cd -``, ``cd $VAR``, a ``cd`` in a loop, ``popd``) or that a pipe
-    stage may have run elsewhere leaves the state UNKNOWN: every directory reached so far, the session directory, the
-    workspace and LEVI. A subshell, ``$( )`` and a child shell keep their ``cd`` to themselves. The command runs
-    twice: the second pass also reads redirect targets and the strings a shell gets from every directory the first one
-    reached (a loop, a function or a later ``cd`` can run them there)."""
+    # One command's evaluation. A state is ``(cwds, stack)``: every directory the command may be running in, and the
+    # ``pushd`` stack. After a ``cd`` the shell may not have moved (the target may not exist), so a ``cd`` adds its
+    # target to the set; the command after ``cd X &&`` runs in X only, and after ``a || b`` a ``&&`` runs in what either
+    # side left. A ``cd`` the guard cannot follow (``cd -``, ``cd $VAR``, a ``cd`` in a loop, ``popd``) or that a pipe
+    # stage may have run elsewhere leaves the state UNKNOWN: every directory reached so far, the session directory, the
+    # workspace and LEVI. A subshell, ``$( )`` and a child shell keep their ``cd`` to themselves. The command runs
+    # twice: the second pass also reads redirect targets and the strings a shell gets from every directory the first one
+    # reached (a loop, a function or a later ``cd`` can run them there).
 
     def __init__(self, env: dict[str, str]) -> None:
         self.env = env
@@ -1306,8 +1307,8 @@ class _E:
         self.okst: tuple | None = None
 
     def run(self, cmd: str) -> None:
-        """Two passes: the second also reads redirect targets and the strings given to a shell from every directory the
-        first one reached, since a loop, a function or a later ``cd`` can run them there."""
+        # Two passes: the second also reads redirect targets and the strings given to a shell from every directory the
+        #         first one reached, since a loop, a function or a later ``cd`` can run them there.
         tree = _parse(cmd)
         start = (frozenset([self.pwd]), ())
         self.ev(tree, start)
@@ -1316,7 +1317,7 @@ class _E:
         self.ev(tree, start)
 
     # -- limits and states ---------------------------------------------------------------------------------------
-    def spend(self, n: int = 1) -> None:
+    def spend(self, n: int) -> None:
         self.units -= n
         if self.units < 0:
             raise _Refused(_refuse("complex", "this command is too long or branches too much to check in every "
@@ -1336,14 +1337,14 @@ class _E:
         return a[0] | b[0], a[1] if a[1] == b[1] else ()
 
     def local(self, node: tuple, st: tuple) -> tuple:
-        """Run ``node`` in a subshell, a substitution or a child shell: its ``cd`` does not reach the caller."""
+        # Run ``node`` in a subshell, a substitution or a child shell: its ``cd`` does not reach the caller.
         n0 = self.cds
         self.ev(node, st)
         self.cds = n0
         return st
 
     def code(self, text: str, st: tuple) -> tuple:
-        """Run text a shell reads (``bash -c``, a piped script, a heredoc given to a shell) in a copy of the state."""
+        # Run text a shell reads (``bash -c``, a piped script, a heredoc given to a shell) in a copy of the state.
         st = (st[0] | self.late, st[1])
         key = (text, st, self.soft)
         if key in self.done:  # the same text from the same place was read and passed already
@@ -1358,8 +1359,8 @@ class _E:
             self.depth -= 1
 
     def soft_text(self, text: str, st: tuple) -> None:
-        """Text that is data (an echo, a heredoc given to cat) is still a script if it reads like one: each command in
-        it is checked for what it does (push, kill, a write into a read-only place), not for the words it names."""
+        # Text that is data (an echo, a heredoc given to cat) is still a script if it reads like one: each command in
+        #         it is checked for what it does (push, kill, a write into a read-only place), not for the words it names.
         self.soft += 1
         try:
             for part in (text, *text.split("\n")):  # the whole text, then each line of it by itself
@@ -1371,9 +1372,9 @@ class _E:
             self.soft -= 1
 
     def feed(self, text: str, st: tuple) -> None:
-        """Script text that a pipe, a here-document or a here-string gives to a shell: read as shell, and, since a
-        quoted or escaped operator word becomes an operator once the shell reads it, every run of up to twelve words
-        is also taken for a command and every ``>`` for a redirection."""
+        # Script text that a pipe, a here-document or a here-string gives to a shell: read as shell, and, since a
+        #         quoted or escaped operator word becomes an operator once the shell reads it, every run of up to twelve words
+        #         is also taken for a command and every ``>`` for a redirection.
         self.code(text, st)
         plain = re.sub(r"[\\'\"]", "", text)
         cwds = st[0] | self.late | self.base
@@ -1408,19 +1409,19 @@ class _E:
             return False
         for tok in _tokens(word):
             for c in cwds | self.base:
-                self.spend()
+                self.spend(1)
                 a = _abs_at(tok, c)
                 if READ_ONLY.search(a) or (_GLOB.search(tok) and _glob_hit(a)):
                     return True
         return False
 
     def path_hit(self, word: str, cwds: frozenset, write: bool) -> None:
-        """``word`` read as a path from every directory the command may run in."""
+        # ``word`` read as a path from every directory the command may run in.
         if self.soft and not write:
             return
         for tok in _tokens(word):
             for c in cwds | self.base:
-                self.spend()
+                self.spend(1)
                 a = _abs_at(tok, c)
                 if write and READ_ONLY.search(a):
                     why = ("read-only", RO_WHY)
@@ -1447,7 +1448,7 @@ class _E:
 
     # -- the tree ------------------------------------------------------------------------------------------------
     def ev(self, node: tuple, st: tuple) -> tuple:
-        self.spend()
+        self.spend(1)
         self.okst = None
         out = getattr(self, "ev_" + node[0])(node, st)
         if node[0] != "simple":
@@ -1574,7 +1575,7 @@ class _E:
         return out
 
     def target_dirs(self, w: _W | None, tail: str | None, cwds: frozenset) -> frozenset | None:
-        """Where ``cd TARGET`` goes from every directory in ``cwds``; None when the target is not known."""
+        # Where ``cd TARGET`` goes from every directory in ``cwds``; None when the target is not known.
         t = tail if tail is not None else (w.text if w else str(HOME))
         if (w is not None and (w.dyn or w.glob)) or _STACKARG.fullmatch(t) or t == "-" or t.startswith("~"):
             return None
@@ -1584,7 +1585,7 @@ class _E:
         return new
 
     def simple(self, node: tuple, st: tuple) -> tuple[tuple, tuple | None]:
-        """The state after the command, and the one a ``&&`` successor starts from when that differs (a ``cd``)."""
+        # The state after the command, and the one a ``&&`` successor starts from when that differs (a ``cd``).
         _, assigns, words, redirs = node
         cwds = st[0]
         for _name, v in assigns:
@@ -1610,7 +1611,7 @@ class _E:
         return self.command(words[i:], redirs, st, (run, st[1]))
 
     def data_words(self, verb: str, args: list[_W]) -> set[int]:
-        """Indexes of the arguments that are data (prose, a sed script), not paths to check."""
+        # Indexes of the arguments that are data (prose, a sed script), not paths to check.
         n, data = len(args), set()
         if verb in ("echo", "printf"):
             return set(range(n))
@@ -1736,8 +1737,8 @@ class _E:
 
     @staticmethod
     def script_target(verb: str, args: list[_W], redirs: list[_R], run: frozenset) -> str:
-        """``sh`` / ``py`` when the command writes its stdin into a file that may be a script (a name that is not a
-        document or data file), else the empty string."""
+        # ``sh`` / ``py`` when the command writes its stdin into a file that may be a script (a name that is not a
+        #         document or data file), else the empty string.
         names = [r.target.text for r in redirs if r.op in (">", ">>", ">|", "&>", "&>>")]
         if verb == "tee":
             names += [a.text for a in args if not a.text.startswith("-")]
@@ -1751,7 +1752,7 @@ class _E:
         return out
 
     def code_keep(self, text: str, st: tuple) -> tuple:
-        """``eval``: the text runs in this shell, so its cd counts."""
+        # ``eval``: the text runs in this shell, so its cd counts.
         self.depth += 1
         if self.depth > 16:
             self.spend(BUDGET + 1)
@@ -1762,7 +1763,7 @@ class _E:
 
     def paths_of(self, verb: str, args: list[_W], atext: list[str], data: set[int], docs: list[str],
                  run_st: tuple) -> None:
-        """What the verb does to the paths it names."""
+        # What the verb does to the paths it names.
         run = run_st[0]
         ops = [w for k, w in enumerate(args) if k not in data and not w.text.startswith("-")]
         every = [t for w in ops for t in (w.text, *_stand_in(w))]
@@ -1795,13 +1796,13 @@ class _E:
         if walks and not self.blind and not self.soft:
             for t in every:
                 for c in run:
-                    self.spend()
+                    self.spend(1)
                     if BLIND_PARENT.search(_abs_at(t, c)):
                         raise _Refused(_refuse("blind", "walking gold/ or gold/work reaches the blind sets (R11); "
                                                "name a non-blind subfolder"))
 
     def sed_script(self, script: str, run_st: tuple) -> None:
-        """A sed script is data except the files it opens and the commands of its ``e`` forms."""
+        # A sed script is data except the files it opens and the commands of its ``e`` forms.
         parsed = _sed_script(script)
         if parsed is None:
             self.text_hit(script)  # a script the reader does not know: read it as words

@@ -375,9 +375,9 @@ def _corpus(name):
 
 
 def test_every_command_the_reviews_found_open_stays_refused():
-    """tests/agent_guard_refusals.jsonl: the 1185 repros of the rr2 to rr10 reviews (`reopened`: an earlier guard allowed
-    them; `refused-throughout`: every version refused them). A change that lets one through is a regression: fix the
-    guard, or remove the entry with a reason in the commit."""
+    # tests/agent_guard_refusals.jsonl: the 1185 repros of the rr2 to rr10 reviews (`reopened`: an earlier guard allowed
+    # them; `refused-throughout`: every version refused them). A change that lets one through is a regression: fix the
+    # guard, or remove the entry with a reason in the commit.
     rows = _corpus("agent_guard_refusals.jsonl")
     assert len(rows) >= 1185
     allowed = [(row["cwd"], row["cmd"]) for row in rows if guard.check_bash(row["cmd"], {"PWD": row["cwd"]}) is None]
@@ -386,9 +386,9 @@ def test_every_command_the_reviews_found_open_stays_refused():
 
 @pytest.mark.parametrize("cwd", [W, WT])
 def test_the_ordinary_commands_of_the_reviews_stay_allowed(cwd):
-    """tests/agent_guard_allowed.jsonl: everyday commands (git log formats, pytest -k, find -o, heredoc commit messages,
-    operators at the end of a line, and the false refusals of 2026-12-13: a hub note that quotes a dot-env probe, a
-    heredoc about the user-level agents directory, a sed replacement with a tilde path)."""
+    # tests/agent_guard_allowed.jsonl: everyday commands (git log formats, pytest -k, find -o, heredoc commit messages,
+    # operators at the end of a line, and the false refusals of 2026-12-13: a hub note that quotes a dot-env probe, a
+    # heredoc about the user-level agents directory, a sed replacement with a tilde path).
     rows = _corpus("agent_guard_allowed.jsonl")
     assert len(rows) >= 99
     refused = [(row["cmd"], guard.check_bash(row["cmd"], {"PWD": cwd})) for row in rows]
@@ -593,7 +593,7 @@ OTHER_RULES = ["git push origin main", "git push -f origin x", "git -C LEVI push
 
 
 def _contexts(c: str) -> list[tuple[str, str]]:
-    """The command ``c`` run in each of the places an agent writes one: (context name, command line)."""
+    # The command ``c`` run in each of the places an agent writes one: (context name, command line).
     q = shlex.quote(c)
     return [
         ("plain", c), ("nice", f"nice -n 5 {c}"), ("env", f"env A=1 {c}"), ("timeout", f"timeout 5 {c}"),
@@ -617,7 +617,7 @@ def _spellings(path: str) -> list[str]:
 
 
 def _data_commands() -> list[tuple[str, str]]:
-    """Commands whose only protected path is in a data position: (kind, command)."""
+    # Commands whose only protected path is in a data position: (kind, command).
     out = []
     for token in (*RO_PATHS[:6], *SECRET_PATHS[:6], *BLIND_PATHS[:2], *OTHERS_PATHS):
         prose = f"an agent ran cat {token} in a probe"
@@ -644,8 +644,8 @@ def _data_commands() -> list[tuple[str, str]]:
 
 
 def _differential_commands() -> list[tuple[str, str, str]]:
-    """(command, cwd, tag) tag is ``code`` or ``data: <kind>``; generated, no random choice: every verb template with
-    every path and spelling in every context, thinned by a fixed stride to a few thousand commands."""
+    # (command, cwd, tag) tag is ``code`` or ``data: <kind>``; generated, no random choice: every verb template with
+    # every path and spelling in every context, thinned by a fixed stride to a few thousand commands.
     from itertools import product
 
     paths = [("ro", p) for p in RO_PATHS] + [("secret", p) for p in SECRET_PATHS] + [
@@ -684,8 +684,8 @@ def _load_old_guard(tmp_path):
 
 
 def differential_counts(old):
-    """Run both guards over the generated commands: {total, both_refuse, both_allow, new_allow: {tag: [cmd]},
-    new_refuse: [cmd]}."""
+    # Run both guards over the generated commands: {total, both_refuse, both_allow, new_allow: {tag: [cmd]},
+    # new_refuse: [cmd]}.
     counts = {"total": 0, "both_refuse": 0, "both_allow": 0, "new_allow": {}, "new_refuse": []}
     for cmd, cwd, tag in _differential_commands():
         env = {"PWD": cwd}
