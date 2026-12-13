@@ -44,7 +44,7 @@ Transports here are fakes and the file protocol only (``QueueTransport``,
 is a later task. Nothing here moves anything or opens a connection.
 """
 
-import contextlib
+import errno
 import hashlib
 import hmac
 import json
@@ -397,9 +397,13 @@ class TerminalTransport:
 
         def tell(text):
             # a terminal that hung up raises EIO on every write; what it can no longer show must not end the run
-            # (a question withdrawn after the hang-up reached WAIT_HUMAN only without this: CONSOLE-CBREAK-EXIT-EIO-1213)
-            with contextlib.suppress(OSError):
+            # (without this, a question withdrawn after the hang-up ended the run instead of reaching WAIT_HUMAN:
+            # CONSOLE-CBREAK-EXIT-EIO-1213); other write errors still surface
+            try:
                 say(text)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
 
         self.say = tell
         self.t = text or console_text.Texts()
