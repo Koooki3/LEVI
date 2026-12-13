@@ -16,14 +16,14 @@ MAX_LIST = 60
 MAX_MESSAGE = 300
 
 
-def _data(text: str) -> str:
+def escape_data(text: str) -> str:
     """Escape a workflow-command message (percent, CR and LF)."""
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
-def _prop(text: str) -> str:
+def escape_prop(text: str) -> str:
     """Escape a workflow-command property value (also ``:`` and ``,``)."""
-    return _data(text).replace(":", "%3A").replace(",", "%2C")
+    return escape_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
 def lines(failures: list[tuple[str, str, str]]) -> list[str]:
@@ -35,15 +35,15 @@ def lines(failures: list[tuple[str, str, str]]) -> list[str]:
     if len(names) > MAX_LIST:
         shown.append(f"... and {len(names) - MAX_LIST} more")
     out = [
-        f"::error title={_prop(f'pytest: {len(failures)} failed or errored')}::"
-        + _data("\n".join(shown))
+        f"::error title={escape_prop(f'pytest: {len(failures)} failed or errored')}::"
+        + escape_data("\n".join(shown))
     ]
     for kind, nodeid, message in failures[: MAX_ANNOTATIONS - 1]:
         first = message.strip().splitlines()[0] if message.strip() else ""
         path = nodeid.split("::", 1)[0]
-        where = f"file={_prop(path)}," if path.endswith(".py") else ""
+        where = f"file={escape_prop(path)}," if path.endswith(".py") else ""
         out.append(
-            f"::error {where}title={_prop(f'{kind}: {nodeid}'[:200])}::"
-            + _data(first[:MAX_MESSAGE])
+            f"::error {where}title={escape_prop(f'{kind}: {nodeid}'[:200])}::"
+            + escape_data(first[:MAX_MESSAGE])
         )
     return out

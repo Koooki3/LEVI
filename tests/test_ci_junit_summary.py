@@ -1,7 +1,11 @@
 """The CI job summary names the failed tests (scripts/ci_junit_summary.py)."""
 
 import importlib.util
+import os
+import subprocess
+import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ci_junit_summary.py"
 
@@ -47,3 +51,139 @@ def test_names_and_messages_cannot_break_the_table(tmp_path):
     assert (
         "| failure | `tests.test_a::test_bad[a\\|b'c<d]` | &lt;details&gt; x |" in text
     )
+
+
+def run_script(junit, tmp_path, github=True):
+    """The script as CI runs it; returns (stdout, step summary file text)."""
+    step_summary = tmp_path / "step_summary.md"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+    env["GITHUB_STEP_SUMMARY"] = str(step_summary)
+    if github:
+        env["GITHUB_ACTIONS"] = "true"
+    done = subprocess.run(
+        [sys.executable, str(SCRIPT), str(junit)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    text = step_summary.read_text() if step_summary.exists() else ""
+    return done.stdout, text
+
+
+def test_a_real_pytest_failure_carries_where_lines_duration_and_load(tmp_path):
+    (tmp_path / "test_x.py").write_text(
+        "def f():\n    return False\n\n\ndef test_x():\n    assert f()\n"
+    )
+    junit = tmp_path / "junit.xml"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            f"--rootdir={tmp_path}",
+            f"--junitxml={junit}",
+            str(tmp_path / "test_x.py"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+        timeout=120,
+    )
+    out, md = run_script(junit, tmp_path)
+    annotation = unquote(out.strip())
+    assert out.count("::error") == 1 and "\n" not in out.strip()
+    for text in (annotation, md):
+        assert "E        +  where False = f()" in text
+        assert "test_x.py:6: AssertionError" in text
+        assert "duration " in text and "runner load average " in text
+    assert "| failure | `test_x::test_x` | assert False |" in md
+
+
+def unescape(text):
+    return (
+        text.replace("%0D", "\r")
+        .replace("%0A", "\n")
+        .replace("%3A", ":")
+        .replace("%2C", ",")
+        .replace("%25", "%")
+    )
+
+
+def test_annotations_are_escaped_as_workflow_commands(tmp_path):
+    # A raw newline, CR or percent sign in a name or message would end or change the command.
+    junit = tmp_path / "junit.xml"
+    junit.write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="2" failures="2" errors="0" skipped="0">
+<testcase classname="tests.test_a" name="test_p[a,b:c%0A&#13;&#10;d]" time="1.5"><failure message="100% sure&#10;next">def test_p():
+E       assert '100%' == 'x'
+E        +  where '100%' = f(%0A)</failure></testcase>
+<testcase classname="tests.test_a" name="test_q" time="0.1"><failure message="boom">E  ::error::injected</failure></testcase>
+</testsuite>"""
+    )
+    out, _ = run_script(junit, tmp_path)
+    lines = out.split("\n")[:-1]
+    assert len(lines) == 2 and "\r" not in out
+    assert all(line.startswith("::error title=") for line in lines)
+    first, second = lines
+    title, body = first[len("::error title=") :].split("::", 1)
+    assert unescape(title) == "failure: tests.test_a::test_p[a,b:c%0A\r\nd]"
+    assert "," not in title and ":" not in title
+    assert unescape(body).startswith("100% sure\nE       assert '100%' == 'x'\n")
+    assert "f(%250A)" in body
+    assert "duration 1.5 s" in unescape(body)
+    # text that looks like a command stays inside its own line
+    assert second.startswith(
+        "::error title=failure%3A tests.test_a%3A%3Atest_q::boom%0A"
+    )
+    assert "E  ::error::injected%0Aduration 0.1 s" in second
+
+
+def test_detail_is_bounded(tmp_path):
+    junit = tmp_path / "junit.xml"
+    lines = "\n".join(f"E   line {i} " + "x" * 200 for i in range(40))
+    junit.write_text(
+        f"""<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
+<testcase classname="tests.test_a" name="test_big" time="0.2"><failure message="m">{lines}</failure></testcase>
+</testsuite>"""
+    )
+    out, _ = run_script(junit, tmp_path)
+    body = unquote(out.strip().split("::", 2)[2])
+    assert "line 0 " in body and "line 39 " not in body
+    assert "... cut" in body
+    assert len(body) < 1500 + 200
+
+
+def test_annotations_only_on_github_and_summary_goes_to_the_step_file(tmp_path):
+    junit = tmp_path / "junit.xml"
+    junit.write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
+<testcase classname="tests.test_a" name="test_bad" time="0.2"><failure message="m">E   x</failure></testcase>
+</testsuite>"""
+    )
+    out, md = run_script(junit, tmp_path, github=False)
+    assert out == "" and "test_bad" in md
+    out, md = run_script(junit, tmp_path, github=True)
+    assert out.startswith("::error ") and "::error" not in md
+
+
+def test_ten_annotations_at_most_but_every_failure_in_the_summary(tmp_path):
+    junit = tmp_path / "junit.xml"
+    cases = "".join(
+        f'<testcase classname="t" name="test_{i}" time="0"><failure message="m">E   x</failure></testcase>'
+        for i in range(12)
+    )
+    junit.write_text(
+        '<?xml version="1.0" encoding="utf-8"?>'
+        f'<testsuite name="pytest" tests="12" failures="12" errors="0" skipped="0">{cases}</testsuite>'
+    )
+    out, md = run_script(junit, tmp_path)
+    assert out.count("::error") == 10
+    assert "t::test_11" in md

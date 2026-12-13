@@ -99,7 +99,15 @@ jobs:
             --junitxml=.state/tmp/build/junit.xml -rfE
       - name: Failed tests summary
         if: ${{ failure() && steps.pytest.conclusion == 'failure' }}
-        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml
+      - name: Upload pytest results
+        if: ${{ failure() && steps.pytest.conclusion == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pytest-junit-base
+          path: .state/tmp/build/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The whole suite, once, with the `agent` extra installed (a superset of the
   # default install: the two differed in exactly 3 skipped tests). Four
@@ -147,11 +155,12 @@ jobs:
           uv run --no-sync pytest -n 4 --dist loadfile
           --basetemp=.state/tmp/build/pytest
           --junitxml=.state/tmp/build/junit.xml --durations=25 -rfE
-      # The failed tests' names (and first lines of their messages) in the
-      # run's summary page, so a failure is identifiable without the logs.
+      # The failed tests' names, assertion lines, durations and the runner load in
+      # the run's summary page and as annotations (readable without signing in), so
+      # a failure is identifiable without the logs.
       - name: Failed tests summary
         if: ${{ failure() && steps.pytest.conclusion == 'failure' }}
-        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml
       - name: Upload pytest results
         if: ${{ failure() && steps.pytest.conclusion == 'failure' }}
         uses: actions/upload-artifact@v7
