@@ -44,6 +44,7 @@ Transports here are fakes and the file protocol only (``QueueTransport``,
 is a later task. Nothing here moves anything or opens a connection.
 """
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -364,6 +365,7 @@ class BothTransport:
 
 
 ANSWER_KEYS = {"y": True, "n": False, "u": None}
+HANGUP_EOFS = 3  # consecutive EOFs in one read of the keys: the terminal is gone, not a typed Ctrl-D
 
 
 class TerminalTransport:
@@ -417,6 +419,7 @@ class TerminalTransport:
 
     def ask(self, question: dict) -> None:
         required = [p for p in question["predicates"] if p["required"]]
+        self._hung_up = False
         with self._lock:
             self._pending = {
                 "question": question,
@@ -500,15 +503,22 @@ class TerminalTransport:
         return out
 
     def _poll(self) -> None:
+        eofs = 0
         while self._pending is not None:
             key = self.keys.poll(0)
             if key is None:
                 return
             if key == "\x04":
-                # The terminal went away (console.poll returns EOF as \x04 on every call from then on): stop reading
-                # it, or this loop spins a CPU on the robot host. The question stays open for its timeout or the page.
-                self._hung_up = True
-                return
+                # A hung-up terminal returns \x04 on every read; a typed Ctrl-D (cbreak) gives one. Repeated EOF stops
+                # the reading of this question, or the loop spins a CPU on the robot host; it stays open for its timeout.
+                eofs += 1
+                if eofs >= HANGUP_EOFS:
+                    self._hung_up = True
+                    with contextlib.suppress(Exception):  # writing to a hung-up terminal may raise EIO
+                        self.say(self.t("scene_terminal_gone"))
+                    return
+                continue
+            eofs = 0
             self._handle(key)
 
     def _handle(self, key: str) -> None:

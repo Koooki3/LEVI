@@ -855,9 +855,22 @@ def test_terminal_transport_stops_reading_a_hung_up_terminal():
     transport = human.TerminalTransport(keys, lambda t: None)
     transport.ask(question(("a",)))
     assert transport.take_answers() == []
-    assert keys.calls == 1
-    assert transport.take_answers() == [] and keys.calls == 1  # never read again
+    assert keys.calls == human.HANGUP_EOFS
+    assert transport.take_answers() == [] and keys.calls == human.HANGUP_EOFS  # not read again for this question
     assert transport.waiting()
+
+
+def test_a_typed_ctrl_d_does_not_stop_the_terminal_from_answering():
+    # review F1 (20261213-human-hangup-review): cbreak delivers a typed Ctrl-D as one "\x04", like EOF
+    out = Out()
+    keys = Keys(out)
+    transport = human.TerminalTransport(keys, lambda t: None)
+    transport.ask(question(("a",)))
+    keys.buffer.extend("\x04")
+    assert transport.take_answers() == []
+    keys.buffer.extend("y")
+    (answer,) = transport.take_answers()
+    assert answer == human.answer_for(question(("a",)), {"a": True})
 
 
 def test_terminal_transport_warns_once_per_status_change():
