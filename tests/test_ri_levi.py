@@ -1,12 +1,4 @@
-"""scripts/ri_levi.py: the research half of the EI+RI workflow (docs/RESEARCH_WORKFLOW.md).
-
-Each test names the property it holds: the plan and the digest of what will be measured are in the
-ledger before anything runs, the verdict is RI's and follows from the preregistered thresholds, a
-repetition is visible and needs a reason, each arm imports only its own export, a failed run stops
-the claim at once and keeps its plan, a stopped claim leaves no process or work directory, the
-operator key is whole, private and never printed, and an attestation binds its commit, tree and
-files. The measured commits come from a scratch repository whose ``value.txt`` is 2 then 1."""
-
+# scripts/ri_levi.py (docs/RESEARCH_WORKFLOW.md) on a scratch repository whose value.txt is 2 then 1.
 from __future__ import annotations
 
 import hashlib
@@ -76,22 +68,23 @@ def repo(tmp_path):
     return SimpleNamespace(path=path, git=git, two=shas[0], one=shas[1])
 
 
-def argv_of(
-    repo, *, base=None, candidate=None, support=1.0, oppose=-1.0, extra=(), command=None
-):
+def argv_of(repo, base, candidate, support, oppose, extra, command):
     return ["claim", "--repo", str(repo.path), "--question", "q", "--prediction", "p", "--falsifier", "f", "--alternative", "a",
             "--metric", "v", "--unit", "u", "--direction", "min", "--support", str(support), "--oppose",
             str(oppose), "--pairs", "2", "--warmup", "0", "--value-regex", r"value (\d+)", "--base",
-            base or repo.two, "--candidate", candidate or repo.one, *extra, "--",
-            *(command or READ_VALUE)]  # fmt: skip
+            base, "--candidate", candidate, *extra, "--",
+            *command]  # fmt: skip
 
 
-def claim(capsys, repo, **kwargs):
-    assert ri_levi.main(argv_of(repo, **kwargs)) == 0
+def claim(capsys, repo, base, candidate, support, oppose, extra, command):
+    assert (
+        ri_levi.main(argv_of(repo, base, candidate, support, oppose, extra, command))
+        == 0
+    )
     return json.loads(capsys.readouterr().out)
 
 
-def records(home, question="q"):
+def records(home, question):
     ledger = Ledger(home / "ledger.sqlite3")
     return Discovery(ledger).records(ledger.question(question))
 
@@ -108,9 +101,7 @@ def test_the_verdict_follows_from_the_preregistered_thresholds(
     home, repo, capsys, arms, support, oppose, verdict, effect
 ):
     base, candidate = (getattr(repo, arm) for arm in arms)
-    out = claim(
-        capsys, repo, base=base, candidate=candidate, support=support, oppose=oppose
-    )
+    out = claim(capsys, repo, base, candidate, support, oppose, (), READ_VALUE)
     assert out["verdict"] == verdict
     assert out["effect"]["min"] == effect  # direction min: lower is better
     values = (
@@ -118,7 +109,7 @@ def test_the_verdict_follows_from_the_preregistered_thresholds(
     )
     assert out["values"] == {"0": values, "1": values}
     assert out["commits"] == {"base": base, "candidate": candidate}
-    ids = [r["id"] for r in records(home)]
+    ids = [r["id"] for r in records(home, "q")]
     assert (
         ids.index(out["plan"])
         < ids.index(out["observation"])
@@ -157,7 +148,9 @@ def test_pairs_on_both_sides_of_zero_are_inconclusive_under_min(
     counter = tmp_path / "n"
     code = (f"import pathlib; c = pathlib.Path({str(counter)!r}); n = int(c.read_text()) if c.exists() else 0; "
             "c.write_text(str(n + 1)); v = open('value.txt').read(); print('value', v if v == '2' else (1 if n < 2 else 4))")  # fmt: skip
-    out = claim(capsys, repo, command=["{python}", "-c", code])
+    out = claim(
+        capsys, repo, repo.two, repo.one, 1.0, -1.0, (), ["{python}", "-c", code]
+    )
     assert out["values"] == {
         "0": {"base": 2, "candidate": 1},
         "1": {"base": 2, "candidate": 4},
@@ -179,7 +172,9 @@ def test_the_plan_and_the_digest_of_what_is_measured_come_before_any_run(
             "for row in db.execute(f'SELECT * FROM \"{n}\"') for v in row if isinstance(v, (str, bytes))]; "
             "found = sorted({m for c in cells for m in re.findall(r'\\[levi-spec [0-9a-f]{64}; trees [0-9a-f.]+\\]', c)}); "
             f"open({str(seen)!r}, 'a').write(repr(found) + chr(10)); print('value', open('value.txt').read())")  # fmt: skip
-    out = claim(capsys, repo, command=["{python}", "-c", look])
+    out = claim(
+        capsys, repo, repo.two, repo.one, 1.0, -1.0, (), ["{python}", "-c", look]
+    )
     trees = [repo.git("rev-parse", f"{sha}^{{tree}}") for sha in (repo.two, repo.one)]
     expected = [f"[levi-spec {out['spec_sha256']}; trees {trees[0]}..{trees[1]}]"]
     assert (
@@ -210,25 +205,34 @@ def test_the_plan_and_the_digest_of_what_is_measured_come_before_any_run(
 def test_the_same_metric_on_the_same_trees_needs_a_reason_and_is_listed(
     home, repo, capsys
 ):
-    first = claim(capsys, repo)
+    first = claim(capsys, repo, repo.two, repo.one, 1.0, -1.0, (), READ_VALUE)
     with pytest.raises(SystemExit, match="already measured on these two trees"):
-        ri_levi.main(argv_of(repo))
-    reworded = argv_of(repo)
+        ri_levi.main(argv_of(repo, repo.two, repo.one, 1.0, -1.0, (), READ_VALUE))
+    reworded = argv_of(repo, repo.two, repo.one, 1.0, -1.0, (), READ_VALUE)
     reworded[reworded.index("--prediction") + 1] = (
         "p."  # a reworded hypothesis is the same test
     )
     with pytest.raises(SystemExit, match="already measured on these two trees"):
         ri_levi.main(reworded)
-    assert [r["kind"] for r in records(home)].count(
+    assert [r["kind"] for r in records(home, "q")].count(
         "plan"
     ) == 1  # refused before a plan
-    again = claim(capsys, repo, extra=("--again", "noise check"))
+    again = claim(
+        capsys,
+        repo,
+        repo.two,
+        repo.one,
+        1.0,
+        -1.0,
+        ("--again", "noise check"),
+        READ_VALUE,
+    )
     assert again["attempt"] == 2
     assert [(e["plan"], e["verdict"]) for e in again["earlier"]] == [
         (first["plan"], "SUPPORTS")
     ]
     analysis = next(
-        r["analysis"] for r in records(home) if r["id"] == again["assessment"]
+        r["analysis"] for r in records(home, "q") if r["id"] == again["assessment"]
     )
     assert (
         "attempt 2" in analysis
@@ -242,7 +246,7 @@ def test_the_same_metric_on_the_same_trees_needs_a_reason_and_is_listed(
         (again["plan"], "SUPPORTS"),
     ]
     other = claim(
-        capsys, repo, base=repo.one, candidate=repo.two
+        capsys, repo, repo.one, repo.two, 1.0, -1.0, (), READ_VALUE
     )  # other trees: no reason needed
     assert other["attempt"] == 3 and other["verdict"] == "OPPOSES"
 
@@ -261,7 +265,7 @@ def test_the_same_metric_on_the_same_trees_needs_a_reason_and_is_listed(
 )
 def test_an_arm_imports_only_its_own_export(home, repo, capsys, command):
     with pytest.raises(SystemExit, match="base run 0 did not pass"):
-        claim(capsys, repo, command=command)
+        claim(capsys, repo, repo.two, repo.one, 1.0, -1.0, (), command)
 
 
 def test_the_import_probe_names_code_from_outside_the_export(tmp_path):
@@ -294,10 +298,12 @@ def test_a_program_from_another_virtual_environment_is_not_measured(
     monkeypatch.setenv("PATH", f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}")
     for program in ("probe-cli", str(tool)):
         with pytest.raises(SystemExit, match="runs from a virtual environment"):
-            ri_levi.main(argv_of(repo, command=[program]))
+            ri_levi.main(argv_of(repo, repo.two, repo.one, 1.0, -1.0, (), [program]))
     assert not (home / "ledger.sqlite3").exists()  # refused before a plan
     with pytest.raises(SystemExit, match="base run 0 did not pass"):
-        claim(capsys, repo, command=["sh", "-c", "probe-cli"])
+        claim(
+            capsys, repo, repo.two, repo.one, 1.0, -1.0, (), ["sh", "-c", "probe-cli"]
+        )
 
 
 def test_a_failed_run_stops_the_claim_at_once_says_why_and_keeps_its_plan(
@@ -311,13 +317,13 @@ def test_a_failed_run_stops_the_claim_at_once_says_why_and_keeps_its_plan(
     with pytest.raises(
         SystemExit, match=r"candidate run 0 did not pass: exit 1, FAIL.*broken"
     ):
-        claim(capsys, repo, command=command)
+        claim(capsys, repo, repo.two, repo.one, 1.0, -1.0, (), command)
     (evidence,) = (home / "evidence").glob("*.json")
     assert [r["id"] for r in json.loads(evidence.read_text())["records"]] == [
         "base-0",
         "candidate-0",
     ]
-    kinds = [r["kind"] for r in records(home)]
+    kinds = [r["kind"] for r in records(home, "q")]
     assert "plan" in kinds and "observation" not in kinds and "assessment" not in kinds
     assert not list((home / "work").iterdir())
 
@@ -336,12 +342,17 @@ def test_a_failed_run_stops_the_claim_at_once_says_why_and_keeps_its_plan(
 )
 def test_bad_options_are_refused_before_a_plan(home, repo, extra):
     with pytest.raises(SystemExit) as stop:
-        ri_levi.main(argv_of(repo, extra=extra))
+        ri_levi.main(argv_of(repo, repo.two, repo.one, 1.0, -1.0, extra, READ_VALUE))
     assert stop.value.code == 2 and not (home / "ledger.sqlite3").exists()
 
 
 def test_a_short_timeout_still_covers_the_frozen_attempt(home, repo, capsys):
-    assert claim(capsys, repo, extra=("--timeout", "5"))["verdict"] == "SUPPORTS"
+    assert (
+        claim(
+            capsys, repo, repo.two, repo.one, 1.0, -1.0, ("--timeout", "5"), READ_VALUE
+        )["verdict"]
+        == "SUPPORTS"
+    )
 
 
 def test_a_method_file_is_bound_and_a_change_during_the_measurement_is_refused(
@@ -349,7 +360,9 @@ def test_a_method_file_is_bound_and_a_change_during_the_measurement_is_refused(
 ):
     method = tmp_path / "method.py"
     method.write_text("print('value', open('value.txt').read())\n")
-    out = claim(capsys, repo, command=["{python}", str(method)])
+    out = claim(
+        capsys, repo, repo.two, repo.one, 1.0, -1.0, (), ["{python}", str(method)]
+    )
     assert out["verdict"] == "SUPPORTS"
     method.write_text(
         "import sys\nopen(sys.argv[0], 'a').write('#\\n')\nprint('value', open('value.txt').read())\n"
@@ -360,11 +373,24 @@ def test_a_method_file_is_bound_and_a_change_during_the_measurement_is_refused(
         claim(
             capsys,
             repo,
-            command=["{python}", str(method)],
-            extra=("--again", "changed method"),
+            repo.two,
+            repo.one,
+            1.0,
+            -1.0,
+            ("--again", "changed method"),
+            ["{python}", str(method)],
         )
     with pytest.raises(SystemExit, match="--method-file needs absolute paths"):
-        claim(capsys, repo, extra=("--method-file", "method.py", "--again", "relative"))
+        claim(
+            capsys,
+            repo,
+            repo.two,
+            repo.one,
+            1.0,
+            -1.0,
+            ("--method-file", "method.py", "--again", "relative"),
+            READ_VALUE,
+        )
 
 
 def alive(pid: int) -> bool:
@@ -388,7 +414,7 @@ def test_a_stopped_claim_leaves_no_process_and_no_work_directory(home, repo, tmp
         tmp_path / "err"
     )  # a file: the measured command inherits it, a pipe would wait for it
     with err.open("wb") as stream:
-        proc = subprocess.Popen([sys.executable, "-c", driver, *argv_of(repo, command=command)],
+        proc = subprocess.Popen([sys.executable, "-c", driver, *argv_of(repo, repo.two, repo.one, 1.0, -1.0, (), command)],
                                 env=dict(os.environ, LEVI_RI_HOME=str(home)), stdout=subprocess.DEVNULL,
                                 stderr=stream)  # fmt: skip
     deadline = time.monotonic() + scaled(120)
@@ -414,7 +440,9 @@ def test_the_key_is_whole_private_made_once_and_never_printed(home, repo, capsys
     assert len(first) == 32 and stat.S_IMODE(key.stat().st_mode) == 0o600
     assert ri_levi.main(["init"]) == 0 and key.read_bytes() == first
     assert not list(home.glob(f".{ri_levi.KEY_NAME}.*"))  # no temporary key left
-    out = capsys.readouterr().out + json.dumps(claim(capsys, repo))
+    out = capsys.readouterr().out + json.dumps(
+        claim(capsys, repo, repo.two, repo.one, 1.0, -1.0, (), READ_VALUE)
+    )
     assert ri_levi.main(["status"]) == 0
     out += capsys.readouterr().out
     assert first.hex() not in out and first.hex().upper() not in out

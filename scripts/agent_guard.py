@@ -303,6 +303,13 @@ def check_path(path: str, writing: bool, env: dict[str, str]) -> tuple[str, str]
     return None
 
 
+def _check_ri_search(tool: str, path: str, env: dict[str, str]) -> tuple[str, str] | None:
+    if tool == "Grep" and path and re.search(r"(?:^|/)lab/ri(?:/|$)", _abs(path, env)):
+        return _refuse("secrets", "searching lab/ri reaches RI's operator key; read the ledger with "
+                       "scripts/ri_levi.py status")
+    return None
+
+
 def decide(event: dict, env: dict[str, str] | None = None) -> tuple[str, str] | None:
     env = dict(os.environ if env is None else env)
     if event.get("cwd"):
@@ -317,12 +324,10 @@ def decide(event: dict, env: dict[str, str] | None = None) -> tuple[str, str] | 
         return _refuse("robot-ports", PORT_WHY) if PORT_RX.search(str(data.get("url", ""))) else None
     if tool in ("Read", "Grep", "Glob"):
         path = str(data.get("file_path") or data.get("path") or "")
-        hit = check_path(path, False, env) or _check_text(str(data.get("pattern", "")) if tool == "Glob" else "", env)
+        hit = (check_path(path, False, env) or _check_text(str(data.get("pattern", "")) if tool == "Glob" else "", env)
+               or _check_ri_search(tool, path, env))
         if hit:
             return hit
-        if tool == "Grep" and path and re.search(r"(?:^|/)lab/ri(?:/|$)", _abs(path, env)):
-            return _refuse("secrets", "searching lab/ri reaches RI's operator key; read the ledger with "
-                           "scripts/ri_levi.py status")
         if tool in ("Grep", "Glob") and env.get("LEVI_BLIND_ACCESS") != "1" and path and BLIND_PARENT.search(
                 _abs(path, env)):
             return _refuse("blind", "searching gold/ or gold/work reaches the blind sets (R11); name a non-blind "

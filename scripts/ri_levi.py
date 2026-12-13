@@ -411,24 +411,13 @@ def verdict(observation: dict, aggregate: str, support: float, oppose: float) ->
     )
 
 
-def claim(a: argparse.Namespace) -> dict:
-    r = _ri()
-    where = home()
-    ledger_path, key_path = init(where)
-    key = key_path.read_bytes()
-    ledger = r.ledger.Ledger(ledger_path)
-    campaigns, discovery = r.campaign.Campaigns(ledger), r.discovery.Discovery(ledger)
-    question = ledger.question(a.question)
-    hypothesis = ledger.hypothesis(question, a.prediction, a.falsifier, a.alternative)
-    aggregation = AGGREGATE[a.aggregate]
-    canonical = r.contracts.canonical
-    shas = {arm: _git(a.repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
-            for arm, ref in (("base", a.base), ("candidate", a.candidate))}  # fmt: skip
-    trees = {
-        arm: _git(a.repo, "rev-parse", f"{full}^{{tree}}") for arm, full in shas.items()
-    }
-    method = _method_files(a.command, a.method_file)
-    spec = {
+def _spec(
+    a: argparse.Namespace,
+    shas: dict[str, str],
+    trees: dict[str, str],
+    method: dict[str, str],
+) -> dict:
+    return {
         "commits": shas,
         "trees": trees,
         "command": a.command,
@@ -442,8 +431,11 @@ def claim(a: argparse.Namespace) -> dict:
         "ewk_sha256": _sha256(EWK.read_bytes()),
         "python": [sys.version, _dependencies()],
     }
-    spec_sha = _sha256(canonical(spec).encode())
-    pair = [trees["base"], trees["candidate"]]
+
+
+def _earlier_attempts(
+    discovery, question: str, a: argparse.Namespace, pair: list[str]
+) -> list[dict]:
     # Repeats are found by question, metric and trees: rewording the hypothesis is not a new test.
     earlier = [p for p in plans(discovery, question) if p["metric"] == a.metric]
     same = [p["plan"] for p in earlier if p["trees"] == pair]
@@ -452,17 +444,30 @@ def claim(a: argparse.Namespace) -> dict:
             f"{a.metric} was already measured on these two trees for this question (plans {same}); "
             "a new attempt needs --again '<reason>' and is listed with the earlier ones"
         )
-    stamp = time.strftime("%Y%m%dT%H%M%S") + f"-{secrets.token_hex(3)}"
+    return earlier
+
+
+def _warn_unfinished_work(where: Path) -> None:
     stale = sorted(p.name for p in (where / "work").glob("*"))
     if stale:
         print(
             f"ri_levi: work directories of unfinished claims: {stale}", file=sys.stderr
         )
-    task = (
-        f"{a.task or a.metric}: {shas['base'][:12]}..{shas['candidate'][:12]} @ {stamp}"
-    )
+
+
+def _register_plan(
+    r: SimpleNamespace,
+    discovery,
+    question: str,
+    hypothesis: str,
+    a: argparse.Namespace,
+    task: str,
+    spec_sha: str,
+    pair: list[str],
+    aggregation,
+) -> str:
     # The plan, its thresholds and the specification's digest are in the ledger before anything runs.
-    plan = discovery.plan(
+    return discovery.plan(
         question,
         r.discovery.ResearchPlan(
             hypothesis,
@@ -482,6 +487,17 @@ def claim(a: argparse.Namespace) -> dict:
             aggregation=aggregation,
         ),
     )
+
+
+def _measure_arms(
+    a: argparse.Namespace,
+    where: Path,
+    shas: dict[str, str],
+    trees: dict[str, str],
+    method: dict[str, str],
+    stamp: str,
+    plan: str,
+) -> tuple[dict, Path]:
     work = where / "work" / f"{stamp}-{plan[:12]}"
     evidence = where / "evidence" / f"{stamp}-{plan[:12]}.json"
     evidence.parent.mkdir(parents=True, exist_ok=True)
@@ -497,15 +513,26 @@ def claim(a: argparse.Namespace) -> dict:
         shutil.rmtree(work, ignore_errors=True)
     if _method_files(a.command, a.method_file) != method:
         raise SystemExit("a method file changed during the measurement")
-    dataset = canonical(
-        {
-            "values": values,
-            "spec": spec,
-            "spec_sha256": spec_sha,
-            "evidence_sha256": _sha256(evidence.read_bytes()),
-            "evidence_file": evidence.name,
-        }
-    ).encode()
+    return values, evidence
+
+
+def _run_campaign(
+    r: SimpleNamespace,
+    campaigns,
+    discovery,
+    key: bytes,
+    a: argparse.Namespace,
+    *,
+    question: str,
+    hypothesis: str,
+    plan: str,
+    aggregation,
+    dataset: bytes,
+    shas: dict[str, str],
+    pair: list[str],
+    stamp: str,
+) -> tuple[str, str]:
+    canonical = r.contracts.canonical
     seeds = tuple(range(a.pairs))
     # One family per question, metric and pair of trees: RI refuses an overlapping split in a family,
     # so a repetition without --again is refused by RI as well as above.
@@ -548,6 +575,50 @@ def claim(a: argparse.Namespace) -> dict:
     run = r.runner.execute(
         campaigns, trial, "levi-ri-claim", key, r.contracts.digest(LOOKUP)
     )["run"]
+    return trial, run
+
+
+def claim(a: argparse.Namespace) -> dict:
+    r = _ri()
+    where = home()
+    ledger_path, key_path = init(where)
+    key = key_path.read_bytes()
+    ledger = r.ledger.Ledger(ledger_path)
+    campaigns, discovery = r.campaign.Campaigns(ledger), r.discovery.Discovery(ledger)
+    question = ledger.question(a.question)
+    hypothesis = ledger.hypothesis(question, a.prediction, a.falsifier, a.alternative)
+    aggregation = AGGREGATE[a.aggregate]
+    shas = {arm: _git(a.repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
+            for arm, ref in (("base", a.base), ("candidate", a.candidate))}  # fmt: skip
+    trees = {
+        arm: _git(a.repo, "rev-parse", f"{full}^{{tree}}") for arm, full in shas.items()
+    }
+    method = _method_files(a.command, a.method_file)
+    spec = _spec(a, shas, trees, method)
+    spec_sha = _sha256(r.contracts.canonical(spec).encode())
+    pair = [trees["base"], trees["candidate"]]
+    earlier = _earlier_attempts(discovery, question, a, pair)
+    stamp = time.strftime("%Y%m%dT%H%M%S") + f"-{secrets.token_hex(3)}"
+    _warn_unfinished_work(where)
+    task = (
+        f"{a.task or a.metric}: {shas['base'][:12]}..{shas['candidate'][:12]} @ {stamp}"
+    )
+    plan = _register_plan(
+        r, discovery, question, hypothesis, a, task, spec_sha, pair, aggregation
+    )
+    values, evidence = _measure_arms(a, where, shas, trees, method, stamp, plan)
+    dataset = r.contracts.canonical(
+        {
+            "values": values,
+            "spec": spec,
+            "spec_sha256": spec_sha,
+            "evidence_sha256": _sha256(evidence.read_bytes()),
+            "evidence_file": evidence.name,
+        }
+    ).encode()
+    trial, run = _run_campaign(r, campaigns, discovery, key, a, question=question, hypothesis=hypothesis,
+                               plan=plan, aggregation=aggregation, dataset=dataset, shas=shas, pair=pair,
+                               stamp=stamp)  # fmt: skip
     observation = discovery.observe_run(
         question, trial, run, key, f"{a.metric}: {a.pairs} paired runs via ewk"
     )
