@@ -394,7 +394,14 @@ class TerminalTransport:
         self, keys, say, *, run_dir=None, stopped=None, status=None, text=None, tag=None
     ):
         self.keys = keys
-        self.say = say
+
+        def tell(text):
+            # a terminal that hung up raises EIO on every write; what it can no longer show must not end the run
+            # (a question withdrawn after the hang-up reached WAIT_HUMAN only without this: CONSOLE-CBREAK-EXIT-EIO-1213)
+            with contextlib.suppress(OSError):
+                say(text)
+
+        self.say = tell
         self.t = text or console_text.Texts()
         self.tag = tag or (lambda target=None: "")
         self.run_dir = None if run_dir is None else Path(run_dir)
@@ -514,8 +521,7 @@ class TerminalTransport:
                 eofs += 1
                 if eofs >= HANGUP_EOFS:
                     self._hung_up = True
-                    with contextlib.suppress(Exception):  # writing to a hung-up terminal may raise EIO
-                        self.say(self.t("scene_terminal_gone"))
+                    self.say(self.t("scene_terminal_gone"))
                     return
                 continue
             eofs = 0

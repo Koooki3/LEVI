@@ -952,6 +952,27 @@ def test_cbreak_on_a_terminal_that_hung_up_neither_enters_nor_leaves_with_an_err
         os.close(slave)
 
 
+def test_a_question_withdrawn_after_the_terminal_hung_up_returns_without_an_error():
+    # review 20261213-console-eio F1: keys and output on the same pty, as from_environment requires
+    import os
+    import pty
+
+    master, slave = pty.openpty()
+    keys = C.StdinKeys(slave)
+    transport = human.TerminalTransport(keys, lambda text: os.write(slave, (text + "\n").encode()))
+    try:
+        transport.ask(question(("a",)))
+        os.close(master)
+        master = None
+        assert transport.take_answers() == []
+        transport.withdraw("r1", "timeout")
+        assert not transport.waiting()
+    finally:
+        if master is not None:
+            os.close(master)
+        os.close(slave)
+
+
 # --- Ctrl+C ----------------------------------------------------------------------------------------
 # The run is on the main thread, as in ``fr3_run``: ``signal.raise_signal`` runs
 # the entry's real SIGINT handler (a flag; the heartbeat then holds the arm and
