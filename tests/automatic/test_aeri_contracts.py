@@ -888,5 +888,9 @@ def test_unreadable_base_is_not_reported_as_a_contract_difference(capsys, monkey
 
 
 def test_ci_compares_with_origin_main():
-    workflow = (ROOT / ".github/workflows/test.yml").read_text()
-    assert "levi dev check-contracts --base origin/main" in workflow
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import ci_legs
+
+    [leg] = [x for x in ci_legs.LEGS if x.name == "contracts" and not x.local_only]
+    argv = ci_legs.resolve(leg, ROOT, ci_legs.CI_BASE, "bun", "", "").argv
+    assert " ".join(argv).endswith("levi dev check-contracts --base origin/main")

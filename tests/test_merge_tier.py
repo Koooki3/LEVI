@@ -1,12 +1,11 @@
-"""scripts/merge_tier.py: the local merge tier runs every command CI runs, word for word, so a green tier
-predicts a green CI run (2026-12-11/12: the tier lived in a scratch script and CI found three failures
-after it), and it can run again on the same tree (review 2026-12-12: a fixed evidence file refused
-every leg the second time)."""
+"""scripts/merge_tier.py: the local merge tier runs the legs of scripts/ci_legs.py, the table CI runs, so a
+green tier predicts a green CI run (2026-12-11/12: the tier lived in a scratch script and CI found three
+failures after it), and it can run again on the same tree (review 2026-12-12: a fixed evidence file
+refused every leg the second time). tests/test_ci_legs.py checks the workflow against the table."""
 
 import contextlib
 import fcntl
 import os
-import re
 import shutil
 import signal
 import subprocess
@@ -23,113 +22,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import merge_tier as mt
 
 SCRIPT = ROOT / "scripts" / "merge_tier.py"
-WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
-# CI steps that prepare the runner or report on it rather than check the code (exact command starts).
-SETUP = (
-    "scripts/ci_install_ffmpeg.sh",
-    "mkdir -p .state/tmp/build",
-    "python3 scripts/ci_junit_summary.py ",
-)
-RUN = re.compile(r"^(?P<indent>\s*)(?:-\s+)?run:\s*(?P<body>.*)$")
-
-
-def norm(command: str) -> str:
-    return " ".join(command.split())
-
-
-def ci_commands(text: str) -> list[str]:
-    """The shell commands of every `run:` step: a `|` block line by line, a `>` block folded into one,
-    a line ending in a backslash joined with the next, and `a && b` split into a and b."""
-    commands: list[str] = []
-    block: list[str] | None = None
-    indent, literal = 0, True
-
-    def flush(lines: list[str]) -> None:
-        if not literal:
-            lines = [" ".join(lines)]
-        joined: list[str] = []
-        for line in lines:
-            if joined and joined[-1].endswith("\\"):
-                joined[-1] = joined[-1][:-1].rstrip() + " " + line
-            else:
-                joined.append(line)
-        commands.extend(
-            norm(part) for x in joined for part in x.split("&&") if part.strip()
-        )
-
-    for line in text.splitlines():
-        if block is not None:
-            if not line.strip() or len(line) - len(line.lstrip()) > indent:
-                if line.strip():
-                    block.append(line.strip())
-                continue
-            flush(block)
-            block = None
-        m = RUN.match(line)
-        if not m:
-            continue
-        body = m["body"].strip()
-        if body[:1] in ("|", ">"):
-            block, indent, literal = [], len(m["indent"]), body.startswith("|")
-        else:
-            literal = True
-            flush([body])
-    if block:
-        flush(block)
-    return commands
-
-
 def all_legs():
     return mt.legs("origin/main", "bun", Path("run"))
 
 
-def test_the_parser_reads_every_kind_of_step():
-    cmds = ci_commands(WORKFLOW.read_text(encoding="utf-8"))
-    assert "bun run validate" in cmds
-    assert any(
-        c.startswith("uv run --no-sync pytest -n 4 --dist loadfile --basetemp")
-        for c in cmds
-    )  # > block
-    assert (
-        "files=$(python3 scripts/no_extras_check.py tests)" in cmds
-    )  # | block, first line
-    assert any(
-        c.startswith("uv run --no-sync pytest $files --basetemp") for c in cmds
-    )  # backslash
-    assert "scripts/ci_install_ffmpeg.sh" in cmds  # plain step
-
-
-def test_the_parser_splits_a_chain_into_its_commands():
-    # The workflow has no `a && b` step since the ffmpeg install moved into a script; the split
-    # stays covered on a step of the shape it had (.github/workflows/test.yml before ci-diag).
-    text = "    steps:\n      - run: sudo apt-get update && sudo apt-get install -y ffmpeg\n"
-    assert ci_commands(text) == ["sudo apt-get update", "sudo apt-get install -y ffmpeg"]
-
-
-@pytest.mark.parametrize(
-    "command", [c for c in ci_commands(WORKFLOW.read_text(encoding="utf-8")) if not c.startswith(SETUP)]
-)
-def test_every_ci_command_has_a_leg(command):
-    mirrors = [leg.id for leg in all_legs() if command in {norm(c) for c in leg.ci}]
-    assert mirrors, (
-        f"CI runs `{command}` ({WORKFLOW.relative_to(ROOT)}) but no leg of scripts/merge_tier.py names it "
-        "word for word in `ci`: add a leg that runs the same check locally (and its CI text), or add the "
-        "step to SETUP here if it only prepares the runner"
-    )
-
-
-def test_every_ci_text_of_a_leg_is_a_ci_command():
-    cmds = set(ci_commands(WORKFLOW.read_text(encoding="utf-8")))
-    stale = [
-        (leg.id, ci) for leg in all_legs() for ci in leg.ci if norm(ci) not in cmds
-    ]
-    assert not stale, (
-        f"legs whose `ci` text is no longer a command of {WORKFLOW.name}: {stale}"
-    )
-
-
 def test_leg_ids_are_unique():
-    ids = [leg.id for leg in all_legs()]
+    ids = [leg.name for leg in all_legs()]
     assert len(ids) == len(set(ids)), ids
 
 
@@ -142,7 +40,7 @@ def test_an_unknown_leg_is_refused(capsys):
 def test_list_names_every_leg(capsys):
     assert mt.main(["--list"]) == 0
     out = capsys.readouterr().out
-    assert all(leg.id in out for leg in all_legs())
+    assert all(leg.name in out for leg in all_legs())
 
 
 @pytest.fixture
@@ -238,7 +136,7 @@ def test_the_push_guard_leg_carries_the_allowances(monkeypatch, tmp_path):
     monkeypatch.setattr(mt, "hub", lambda: tmp_path)
     allow = ("--allow-github-dir", "abc")
     guard = mt.legs("origin/main", "bun", tmp_path, allow)[0]
-    assert guard.id == "push-guard" and guard.argv[-2:] == allow
+    assert guard.name == "push-guard" and guard.argv[-2:] == allow
 
 
 @pytest.mark.parametrize("arm", [0, 1])
@@ -320,7 +218,7 @@ def test_an_interrupted_tier_leaves_no_leg_running(tmp_path):
 
 def run_norms(repo: Path, bin_dir: Path, base: str) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
-    [leg] = [x for x in mt.legs(base, "bun", Path("run")) if x.id == "norms"]
+    [leg] = [x for x in mt.legs(base, "bun", Path("run")) if x.name == "norms"]
     return subprocess.run(
         leg.argv,
         cwd=repo,
@@ -413,3 +311,12 @@ def test_the_norms_leg_fails_when_the_base_copy_cannot_be_read(tmp_path):
         subprocess.run([real_git, "-C", str(repo), *ident, *args], check=True, capture_output=True)
     done = run_norms(repo, bin_dir, "main")
     assert done.returncode != 0, done.stdout + done.stderr
+
+
+def test_the_tier_runs_the_table_of_ci_legs_without_repeating_it():
+    import ci_legs
+
+    names = [leg.name for leg in all_legs()]
+    assert [x for x in names if x != "push-guard"] == [leg.name for leg in ci_legs.LEGS]
+    for leg in all_legs():
+        assert "{" not in " ".join(leg.argv), f"{leg.name} still has a placeholder: {leg.argv}"

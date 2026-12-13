@@ -23,18 +23,27 @@ jobs:
     # GitHub announces the end of the 24.04 image). Same for every job below.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      NEXT_TELEMETRY_DISABLED: "1"
-      # The frontend tests' wait helper reads this (src/components/ds/__tests__/dom.ts).
-      LEVI_TEST_TIME_SCALE: "2"
     steps:
       - uses: actions/checkout@v7
+        with:
+          # origin/main holds the leg table that runs (below).
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: "1.3.10"
-      - run: bun install --frozen-lockfile
-      - run: bun run validate
-      - run: bun run build
+      # The checks are the legs of scripts/ci_legs.py (the table the merge tier runs too). The
+      # base's copy of the table runs when main has one, so a branch cannot loosen the checks it
+      # is held to; python -I keeps the script's directory off sys.path.
+      - id: legs
+        run: |
+          git rev-parse -q --verify origin/main > /dev/null
+          if git cat-file -e origin/main:scripts/ci_legs.py; then
+            mkdir -p .state/tmp
+            git show origin/main:scripts/ci_legs.py > .state/tmp/ci_legs.py
+            python3 -I .state/tmp/ci_legs.py run frontend
+          else
+            python3 -I scripts/ci_legs.py run frontend
+          fi
 
   # Without the optional `agent` extra a default install can differ from the
   # full run below in three ways: a module or an import statement that needs an
@@ -46,18 +55,6 @@ jobs:
     name: python (no extras)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Keep in step with the env of the `python` job below.
-    env:
-      LEVI_WORKSPACE: ${{ github.workspace }}/.state
-      # LEVI keeps managed caches inside its workspace (levi/paths.py).
-      UV_CACHE_DIR: ${{ github.workspace }}/.state/.cache/uv
-      NEXT_TELEMETRY_DISABLED: "1"
-      # A fresh CI workspace must not download the DROID test sample.
-      LEVI_DROID_SAMPLE: "off"
-      CUDA_VISIBLE_DEVICES: ""
-      # Shared runners are slower than a workstation: the tests' wait helpers
-      # get twice their wall-clock budget (tests/conftest.py, scaled()).
-      LEVI_TEST_TIME_SCALE: "2"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,43 +64,34 @@ jobs:
       # setup-uv publishes no floating major tag since v8; pin the release.
       - uses: astral-sh/setup-uv@v10.2.0
         with:
-          # Caching is on by default (UV_CACHE_DIR); one cache per job, since
-          # the two jobs install different package sets.
+          # Caching is on by default; one cache per job, since the two jobs
+          # install different package sets. The directory is the table's
+          # UV_CACHE_DIR (scripts/ci_legs.py; tests/test_ci_legs.py compares them).
+          cache-local-path: ${{ github.workspace }}/.state/.cache/uv
           cache-suffix: ${{ github.job }}
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: "1.3.10"
-      - run: mkdir -p .state/tmp/build
       - run: scripts/ci_install_ffmpeg.sh
         timeout-minutes: 3
-      - run: uv sync --locked --group dev
-      # Compare the AERI schemas with main's (actions/checkout leaves no local
-      # main on pull requests and tag pushes); needs the full history.
-      - run: uv run --no-sync levi dev check-contracts --base origin/main
-      - run: uv run --no-sync ruff check .
-      # Added lines: secrets, machine-local paths, mojibake, protected paths, and no agent
-      # instruction file outside the reviewed list in .ewk.json (vendored EI skill).
-      - run: python3 .claude/skills/engineering-workflow/scripts/ewk.py guard --base origin/main
-      # Same changed files: no complexity, mocks, stubs, docstrings, defaults or listed Chinese
-      # phrasings beyond what each file had at the merge base. The base's copy of the check runs
-      # when it has one, so a branch cannot loosen the rules it is checked by. python -I keeps the
-      # script's directory off sys.path: a committed .state/tmp/argparse.py would replace the module.
-      - run: if git cat-file -e origin/main:scripts/check_norms.py; then mkdir -p .state/tmp; git show origin/main:scripts/check_norms.py > .state/tmp/check_norms.py; uv run --no-sync python -I .state/tmp/check_norms.py --base origin/main; else uv run --no-sync python -I scripts/check_norms.py --base origin/main; fi
-      - run: python3 scripts/check_skills.py
-      - run: uv run --no-sync python scripts/no_extras_check.py imports
-      - run: uv run --no-sync pytest --collect-only -q
-      - id: pytest
-        # The list on its own line: if it fails, the step fails here instead of
-        # an empty list running the whole suite.
+      # The checks are the legs of scripts/ci_legs.py (the table the merge tier runs too). The
+      # base's copy of the table runs when main has one, so a branch cannot loosen the checks it
+      # is held to; python -I keeps the script's directory off sys.path.
+      - id: legs
         run: |
-          files=$(python3 scripts/no_extras_check.py tests)
-          uv run --no-sync pytest $files --basetemp=.state/tmp/build/pytest \
-            --junitxml=.state/tmp/build/junit.xml -rfE
+          git rev-parse -q --verify origin/main > /dev/null
+          if git cat-file -e origin/main:scripts/ci_legs.py; then
+            mkdir -p .state/tmp
+            git show origin/main:scripts/ci_legs.py > .state/tmp/ci_legs.py
+            python3 -I .state/tmp/ci_legs.py run python-base
+          else
+            python3 -I scripts/ci_legs.py run python-base
+          fi
       - name: Failed tests summary
-        if: ${{ failure() && steps.pytest.conclusion == 'failure' }}
+        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
         run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml
       - name: Upload pytest results
-        if: ${{ failure() && steps.pytest.conclusion == 'failure' }}
+        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
         uses: actions/upload-artifact@v7
         with:
           name: pytest-junit-base
@@ -123,14 +111,6 @@ jobs:
     # in one process); a hung test fails on its own after the per-test timeout
     # (pyproject.toml), so this limit only catches the runner itself.
     timeout-minutes: 45
-    # Keep in step with the env of the `python-base` job above.
-    env:
-      LEVI_WORKSPACE: ${{ github.workspace }}/.state
-      UV_CACHE_DIR: ${{ github.workspace }}/.state/.cache/uv
-      NEXT_TELEMETRY_DISABLED: "1"
-      LEVI_DROID_SAMPLE: "off"
-      CUDA_VISIBLE_DEVICES: ""
-      LEVI_TEST_TIME_SCALE: "2"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -140,34 +120,37 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.2.0
         with:
-          # Caching is on by default (UV_CACHE_DIR); one cache per job, since
-          # the two jobs install different package sets.
+          # Caching is on by default; one cache per job, since the two jobs
+          # install different package sets. The directory is the table's
+          # UV_CACHE_DIR (scripts/ci_legs.py; tests/test_ci_legs.py compares them).
+          cache-local-path: ${{ github.workspace }}/.state/.cache/uv
           cache-suffix: ${{ github.job }}
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: "1.3.10"
-      - run: mkdir -p .state/tmp/build
       - run: scripts/ci_install_ffmpeg.sh
         timeout-minutes: 3
-      # research: RI, pinned in uv.lock, for tests/test_ri_levi.py (docs/RESEARCH_WORKFLOW.md)
-      - run: uv sync --locked --group dev --group research --extra agent
-        timeout-minutes: 10
-      # tests/test_ri_levi.py skips itself when ri is missing: fail here if the research group is
-      # dropped from the sync above, instead of the tests silently not running.
-      - run: uv run --no-sync python -c "import ri"
-      - id: pytest
-        run: >-
-          uv run --no-sync pytest -n 4 --dist loadfile
-          --basetemp=.state/tmp/build/pytest
-          --junitxml=.state/tmp/build/junit.xml --durations=25 -rfE
+      # The checks are the legs of scripts/ci_legs.py (the table the merge tier runs too). The
+      # base's copy of the table runs when main has one, so a branch cannot loosen the checks it
+      # is held to; python -I keeps the script's directory off sys.path.
+      - id: legs
+        run: |
+          git rev-parse -q --verify origin/main > /dev/null
+          if git cat-file -e origin/main:scripts/ci_legs.py; then
+            mkdir -p .state/tmp
+            git show origin/main:scripts/ci_legs.py > .state/tmp/ci_legs.py
+            python3 -I .state/tmp/ci_legs.py run python
+          else
+            python3 -I scripts/ci_legs.py run python
+          fi
       # The failed tests' names, assertion lines, durations and the runner load in
       # the run's summary page and as annotations (readable without signing in), so
       # a failure is identifiable without the logs.
       - name: Failed tests summary
-        if: ${{ failure() && steps.pytest.conclusion == 'failure' }}
+        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
         run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml
       - name: Upload pytest results
-        if: ${{ failure() && steps.pytest.conclusion == 'failure' }}
+        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
         uses: actions/upload-artifact@v7
         with:
           name: pytest-junit-full
