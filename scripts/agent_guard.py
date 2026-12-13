@@ -983,7 +983,7 @@ def _braces(word: str) -> list[str]:
 
 
 _HERE = r"pwd(?:\s+-[LP])?|realpath(?:\s+\.)?|readlink\s+-f\s+\.|(?P<top>git\s+rev-parse\s+--show-toplevel)"
-_EXPAND = re.compile(rf"\$\{{(\w+|[@*])(?::?[-=+?]([^{{}}]*))?\}}|\$([A-Za-z_]\w*|\d|[@*])|\$\(\s*(?:{_HERE})\s*\)"
+_EXPAND = re.compile(rf"\$\{{(\w+|[@*])(?:\[[^\]]*\])?(?::?[-=+?]([^{{}}]*))?\}}|\$([A-Za-z_]\w*|\d|[@*])|\$\(\s*(?:{_HERE})\s*\)"
                      rf"|`\s*(?:{_HERE.replace('?P<top>', '')})\s*`")
 
 
@@ -1137,12 +1137,6 @@ def _lines(text: str) -> list[str]:
             out.append(line)
             joined = None
     return out + ([joined] if joined is not None else [])
-
-
-def _word(text: str) -> _W:
-    w = _W()
-    w.text = text
-    return w
 
 
 def _prose(text: str) -> bool:
@@ -1372,11 +1366,60 @@ def _listed(node: tuple) -> list[str]:
         if i >= len(texts):
             continue
         verb, rest = Path(texts[i]).name, texts[i + 1:]
-        if verb == "find":
-            out += _find_names(rest)
-        elif verb in LISTERS or (verb == "git" and "ls-files" in rest):
+        if verb in LISTERS:
+            out += _lister_names(verb, rest)
+        elif verb == "git" and "ls-files" in rest:
             out += [a for a in rest if not a.startswith("-") and a != "ls-files"]
     return out
+
+
+# secret files a listing below a relative folder can name in any project folder (the dot-env files, LEVI's human key
+# and the RI operator key)
+_RELATIVE_SECRETS = (".env", ".env.local", ".env.production", "human.key", "ri-operator.key")
+_FD_VALUE = {"-t", "--type", "-e", "--extension", "-E", "--exclude", "-d", "--max-depth", "--min-depth", "--exact-depth",
+             "-S", "--size", "-c", "--color", "-j", "--threads", "--changed-within", "--changed-before", "-o", "--owner",
+             "--base-directory", "--path-separator", "--search-path", "--max-results", "--ignore-file"}
+_FD_EXEC = {"-x", "--exec", "-X", "--exec-batch"}
+_ALL_FLAG = re.compile(r"-[a-zA-Z]*[aA][a-zA-Z]*|--all|--almost-all|-H|--hidden")
+
+
+def _secret_under(folder: str) -> list[str]:
+    # The secret files of this machine below a folder given from ``~`` or ``/`` (``find ~/.codex`` names auth.json).
+    if not folder.startswith(("~", "/")):
+        return []
+    top = os.path.expanduser(folder).rstrip("/") + "/"
+    return [f for f in _SECRET_FILES if f.startswith(top)]
+
+
+def _folder_names(folder: str, hidden: bool) -> list[str]:
+    top = folder.rstrip("/") + "/"
+    return [folder, top + "*", *([top + ".*"] if hidden else []), *_secret_under(folder)]
+
+
+def _fd_positionals(rest: list[str]) -> list[str]:
+    out, k = [], 0
+    while k < len(rest) and rest[k] not in _FD_EXEC:
+        out += [] if rest[k].startswith("-") else [rest[k]]
+        k += 2 if rest[k] in _FD_VALUE else 1
+    return out
+
+
+def _lister_names(verb: str, rest: list[str]) -> list[str]:
+    # What a listing command writes: ls the names in its folders (``*``, ``.*`` with -a), find what its tests let
+    # through, fd / tree / du the paths below their folders, realpath / readlink their operands.
+    hidden = any(_ALL_FLAG.fullmatch(a) for a in rest)
+    if verb == "find":
+        return _find_names(rest)
+    if verb in ("fd", "fdfind"):
+        return [n for d in (_fd_positionals(rest)[1:] or ["."]) for n in _folder_names(d, hidden)]
+    ops = [a for a in rest if not a.startswith("-")]
+    if verb == "ls":  # a folder operand (or none) lists the names inside it; a glob or -d prints the operands
+        inside = not any(re.fullmatch(r"-[a-zA-Z]*d[a-zA-Z]*", a) for a in rest) and (
+            not ops or any(not _GLOB.search(a) for a in ops))
+        return [*ops, *(["*", *([".*"] if hidden else [])] if inside else [])]
+    if verb in ("tree", "du"):
+        return [n for d in (ops or ["."]) for n in _folder_names(d, hidden)]
+    return ops
 
 
 _FIND_NAME = {"-name", "-iname"}
@@ -1404,14 +1447,25 @@ def _find_names(rest: list[str]) -> list[str]:
     kept = [j for j in range(end, len(rest) - 1) if not _find_excluded(rest, j)]
     names = [rest[j + 1] for j in kept if rest[j] in _FIND_NAME]
     paths = [rest[j + 1] for j in kept if rest[j] in _FIND_PATH]
+    # a pattern of wildcards only (``-name '*'``) lets everything through, like no test
+    tests = [(rest[j + 1], rest[j] == "-iname") for j in kept if rest[j] in _FIND_NAME and re.sub(r"[*?]", "", rest[j + 1])]
     out = []
     for start in starts:
         top = start.rstrip("/") + "/"
         # a -path pattern matches the whole name, which begins with the start folder; its ``*`` also matches ``/``
         under = [p if p.startswith((top, "/")) else top + p.removeprefix("*/") for p in paths]
         under += [top + n for n in names] if names or paths else [top + "*"]
+        # the secret files it can reach at any depth: those of this machine below the start, and the project ones
+        # whose names its -name tests let through (``find . -name '*env*'`` reaches ``.env``)
+        found = [*_secret_under(start), *(top + n for n in _RELATIVE_SECRETS if tests)] if not paths else []
+        under += [f for f in found if not tests or any(_find_match(f.rpartition("/")[2], t, i) for t, i in tests)]
         out += [start, *under]
     return out
+
+
+def _find_match(name: str, pattern: str, icase: bool) -> bool:
+    # find's -name: a shell pattern on the last name, whose ``*`` matches a leading dot
+    return fnmatch.fnmatchcase(name.lower(), pattern.lower()) if icase else fnmatch.fnmatchcase(name, pattern)
 
 
 def _xargs_mark(words: list[str]) -> str | None:
@@ -1435,6 +1489,10 @@ def _read_vars(node: tuple) -> list[str]:
     # The variables a ``read`` sets (``REPLY`` when it names none), else nothing.
     texts = [w.text for w in node[2]]
     i, _c, _s = _unwrap(texts)
+    if i < len(texts) and texts[i] in ("mapfile", "readarray"):
+        names = [a for k, a in enumerate(texts[i + 1:]) if not a.startswith("-")
+                 and not (k > 0 and re.fullmatch(r"-[dnOsuCc]", texts[i + k]))]
+        return names[-1:] or ["MAPFILE"]
     if i >= len(texts) or texts[i] != "read":
         return []
     rest, out, k = texts[i + 1:], [], 0
@@ -1448,6 +1506,16 @@ def _read_vars(node: tuple) -> list[str]:
         out.append(a)
         k += 1
     return out or ["REPLY"]
+
+
+def _placed(w: _W, names: list[_W], mark: str) -> list[_W]:
+    # A word of an -exec / -x command with the names in place of its mark: ``{}`` becomes every name, and a word that
+    # holds it (``sh -c 'cat {}'``) the names joined into it.
+    if mark not in w.text:
+        return [w]
+    if w.text in ("{}", "{/}", "{//}", "{.}", "{/.}"):
+        return names
+    return [_word(re.sub(r"\{[/.]*\}", " ".join(n.text for n in names), w.text))]
 
 
 def _word(text: str) -> _W:
@@ -1468,9 +1536,18 @@ def _stand_in(w: _W) -> list[str]:
 
 def _operands(node: tuple) -> list[str]:
     words = [x.text for x in node[2][1:]]
-    if node[2] and Path(node[2][0].text).name == "find":
-        return _find_names(words)
-    return [t for t in words if not t.startswith("-")]
+    verb = Path(node[2][0].text).name if node[2] else ""
+    return _lister_names(verb, words) if verb in LISTERS else [t for t in words if not t.startswith("-")]
+
+
+def _named(w: _W) -> list[str]:
+    # The names the listing commands, echo and printf in a word's substitutions write: ``cat $(find . -name '.env*')``
+    # reads what the find names.
+    out = []
+    for sub in w.subs:
+        out += _listed(sub)
+        out += [t for text in _produced(sub) for t in text.split()]
+    return out
 
 
 GREPS = frozenset({"grep", "egrep", "fgrep", "rg", "ag", "ack"})
@@ -1854,8 +1931,22 @@ class _E:
             self.text_hit(w.text)
             if not (w.text.startswith("-") and "=" not in w.text):
                 self.path_hit(w.text, cwds, False)
-                if w.glob:  # only an unquoted glob is expanded by the shell (a quoted `-k "a/.*"` is a pattern)
-                    self.secret_glob(w.text, cwds)
+                self.secret_names(w, cwds)
+
+    def secret_names(self, w: _W, cwds: frozenset) -> None:
+        # The globs a word may stand for that can name a secret file: an unquoted glob (a quoted `-k "a/.*"` is a
+        # pattern), a listed name a variable holds (``for f in $(ls ~/.codex/*); do cat "$f"``), what a listing in a
+        # substitution writes (``cat $(find . -name '.env*')``).
+        if w.glob:
+            self.secret_glob(w.text, cwds)
+        elif w.dyn:  # the values the variables hold, not a script or a substitution's text (``H=$(grep ...)``)
+            for spelled in _expansions(w.text, self.values)[1:]:
+                if not (_prose(spelled) or "$(" in spelled or "`" in spelled):
+                    self.secret_glob(spelled, cwds)
+        for t in _named(w):
+            self.path_hit(t, cwds, False)
+            if _GLOB.search(t):
+                self.secret_glob(t, cwds)
 
     # -- the tree ------------------------------------------------------------------------------------------------
     def ev(self, node: tuple, st: tuple) -> tuple:
@@ -2020,6 +2111,8 @@ class _E:
         for r in node[3]:
             for s in (*r.subs, *r.target.subs):
                 self.sub(s, st)
+        fed = [t for r in node[3] if r.op == "<" for s in r.target.subs for t in (*_produced(s), *_listed(s))]
+        self.read_into(node, fed)  # ``mapfile -t a < <(find DIR)``, ``read f < <(ls)``
         self.exact_new = None
         out, ok = self.simple(node, st)
         self.okst, self.exact, self.exact_new = ok, self.exact_new, None
@@ -2048,8 +2141,8 @@ class _E:
         # The state after the command, and the one a ``&&`` successor starts from when that differs (a ``cd``).
         _, assigns, words, redirs = node
         cwds = st[0]
-        for name, v in assigns:
-            self.assign(name, [_ASSIGN.sub("", v.text, count=1)])  # the word is ``NAME=VALUE``
+        for name, v in assigns:  # the word is ``NAME=VALUE``; ``F=$(find DIR)`` holds what the find names
+            self.assign(name, [_ASSIGN.sub("", v.text, count=1), *_named(v)])
             if not _prose(v.text):
                 self.text_hit(v.text)
         for r in redirs:
@@ -2333,6 +2426,8 @@ class _E:
                 self.sed_script(args[k].text, run_st)
         if verb == "find":
             self.find_exec(args, run_st)
+        if verb in ("fd", "fdfind"):
+            self.fd_exec(args, run_st)
         self.blind_walk(verb, args, atext, data, run)
 
     def sed_script(self, script: str, run_st: tuple) -> None:
@@ -2347,6 +2442,18 @@ class _E:
         for cmd in parsed[1]:
             self.code(cmd, run_st)
 
+    def fd_exec(self, args: list[_W], run_st: tuple) -> None:
+        # ``fd ... -x CMD``: CMD runs on each name, in place of ``{}`` (and its ``{/}`` ``{.}`` kin) or after it.
+        k = next((j for j, a in enumerate(args) if a.text in _FD_EXEC), None)
+        if k is None or k + 1 >= len(args):
+            return
+        names = [_word(t) for t in _lister_names("fd", [a.text for a in args[:k]])]
+        cmd = [x for a in args[k + 1:] if a.text != ";" for x in _placed(a, names, "{")]
+        if not any("{" in a.text for a in args[k + 1:]):
+            cmd += names
+        self.spend(len(cmd))
+        self.ev(("simple", [], cmd, []), run_st)
+
     def find_exec(self, args: list[_W], run_st: tuple) -> None:
         # The command of ``-exec`` runs on what the find names: ``{}`` stands for every name of ``_find_names``.
         names = [_word(t) for t in _find_names([a.text for a in args])]
@@ -2355,7 +2462,7 @@ class _E:
             if args[k].text in ("-exec", "-execdir", "-ok", "-okdir"):
                 end = next((j for j in range(k + 1, len(args)) if args[j].text in (";", "+")), len(args))
                 if end > k + 1:
-                    cmd = [x for a in args[k + 1:end] for x in (names if a.text == "{}" else [a])]
+                    cmd = [x for a in args[k + 1:end] for x in _placed(a, names, "{}")]
                     self.spend(len(cmd))  # starts x names x marks words: refused as complex past the budget
                     self.ev(("simple", [], cmd, []), run_st)
                 k = end

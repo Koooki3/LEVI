@@ -527,9 +527,9 @@ def test_a_glob_that_can_name_a_secret_file_is_refused(cmd):
 # Review 20261213-guard-p2 B2-B4: the files a find or a pipe hands to a loop, xargs or -exec, and perl/ruby -i.
 P2_REFUSED = [
     ("find .state -name '*.tmp' | while read f; do rm -f \"$f\"; done", "read-only"),
-    ("find .state -print0 | while IFS= read -r -d '' f; do rm -f \"$f\"; done", "read-only"),
+    ("find .state -print0 | while IFS= read -r -d '' f; do rm -f \"$f\"; done", "secrets"),  # .state/* has the key
     ("while read -r f; do rm -f \"$f\"; done < <(find .state -name x)", "read-only"),
-    ("ls .state | while read; do rm -rf \".state/$REPLY\"; done", "read-only"),
+    ("ls .state | while read; do rm -rf \".state/$REPLY\"; done", "secrets"),
     ("find .state -name x | xargs -I{} rm -rf {}", "read-only"),
     ("perl -pi -e 's/a/b/' .state/x", "read-only"),
     ("perl -i.bak -pe 's/a/b/' .state/x", "read-only"),
@@ -600,6 +600,54 @@ P2_ALLOWED = [
     # H1: python's open(...) followed by a '>' string is a read
     ("python3 -c \"import sys; print(open(sys.argv[1]).read().split('>')[0])\" .state/x.html", "LEVI"),
 ]
+
+
+# GUARD-SECRET-NAMES-UNMARKED-1213: names a listing hands to a variable, a loop, a substitution or an -exec / -x
+NAMES_REFUSED = [
+    "cat $(find . -name '.env*')",
+    "cat `find . -name '.env*'`",
+    "for f in $(find . -name '.env*'); do cat $f; done",
+    "find . -name '.env*' | while read f; do cat \"$f\"; done",
+    "find . -iname '.ENV*' | xargs cat",
+    "find . -name '*env*' | xargs cat",
+    "find . -name '*.key' -exec cat {} +",
+    "find . -name '.env*' -exec sh -c 'cat {}' \\;",
+    "find ~ -maxdepth 2 -name auth.json | xargs cat",
+    "cat $(find ~/.codex -type f)",
+    "ls ~/.codex | xargs -I{} cat ~/.codex/{}",
+    "ls ~/.codex | while read f; do cat ~/.codex/$f; done",
+    "ls -a | grep env | xargs cat",
+    "cat $(echo .env*)",
+    "fd . ~/.codex | xargs cat",
+    "fd -t f . ~/.codex -x cat {}",
+    "tree -fi ~/.codex | xargs cat",
+    "mapfile -t files < <(find .state); cat \"${files[@]}\"",
+    "F=$(find .state -name x); rm $F",
+    "find .state -name x | while read -r -a arr; do rm \"${arr[0]}\"; done",
+]
+NAMES_ALLOWED = [
+    "find . -name '*.py' | xargs grep -n foo",
+    "find . -name '*.json' | xargs wc -l",
+    "find . -type f -name '*.md' | while read f; do wc -l \"$f\"; done",
+    "for f in $(ls docs); do echo $f; done",
+    "ls | xargs wc -l",
+    "F=$(find lab -name x.json); cat $F",
+    "mapfile -t files < <(git ls-files scripts); wc -l \"${files[@]}\"",
+    "fd -e py -x wc -l {}",
+    "find scripts -name '*.py' -exec sh -c 'ruff check {}' \\;",
+    "find . -name '*.pyc' -delete",
+]
+
+
+@pytest.mark.parametrize("cmd", NAMES_REFUSED)
+def test_names_a_listing_hands_on_are_checked_for_secrets(cmd):
+    hit = guard.check_bash(cmd, {"PWD": f"{W}/LEVI"})
+    assert hit is not None and hit[0] in ("secrets", "read-only"), (cmd, hit)
+
+
+@pytest.mark.parametrize("cmd", NAMES_ALLOWED)
+def test_ordinary_listings_handed_on_stay_allowed(cmd):
+    assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI/lab/worktrees/x"}) is None
 
 
 @pytest.mark.parametrize(("cmd", "why"), P2_REFUSED)
