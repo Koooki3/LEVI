@@ -232,16 +232,36 @@ def execute(name: str, argv: list[str], timeout: int, root: Path, env: dict[str,
             child.wait()
 
 
-def junit_tool(root: Path, *args: str) -> subprocess.CompletedProcess:
+# The scripts that decide what counts as failed or flaky. CI runs main's copies when main has them, so a
+# branch cannot loosen them (ci_annotations.py is loaded by ci_junit_summary.py from its own directory).
+HELPERS = ("ci_junit_summary.py", "ci_annotations.py")
+# GitHub keeps at most 10 annotations of one level per step, so 9 flaky tests are the most that are reported.
+MAX_FLAKY = 9
+
+
+def trusted_tools(root: Path, base: str) -> Path:
+    # python -I runs them: a planted module in the copies' directory cannot replace a standard one.
+    shown = [subprocess.run(["git", "show", f"{base}:scripts/{name}"], cwd=root, capture_output=True, check=False)
+             for name in HELPERS]  # fmt: skip
+    if any(done.returncode != 0 for done in shown):
+        return root / "scripts"
+    target = root / ".state" / "tmp" / "ci-helpers"
+    target.mkdir(parents=True, exist_ok=True)
+    for name, done in zip(HELPERS, shown):
+        (target / name).write_bytes(done.stdout)
+    return target
+
+
+def junit_tool(tools: Path, *args: str) -> subprocess.CompletedProcess:
     # -I: the checkout's own scripts directory is not put on sys.path
-    tool = root / "scripts" / "ci_junit_summary.py"
+    tool = tools / "ci_junit_summary.py"
     return subprocess.run([sys.executable, "-I", str(tool), *args], capture_output=True, text=True, check=False)
 
 
-def rerun_failed(leg: Leg, root: Path, env: dict[str, str]) -> int:
+def rerun_failed(leg: Leg, root: Path, env: dict[str, str], tools: Path) -> int:
     first, second = root / leg.junit, root / rerun_junit_path(leg.junit)
     second.unlink(missing_ok=True)
-    listed = junit_tool(root, "--failed", str(first))
+    listed = junit_tool(tools, "--failed", str(first))
     if listed.returncode != 0:
         print(f"ci_legs: {leg.name} failed and its failed tests cannot be named, so no rerun: {listed.stderr.strip()}", flush=True)
         return 1
@@ -252,7 +272,12 @@ def rerun_failed(leg: Leg, root: Path, env: dict[str, str]) -> int:
     if code != 0:
         print(f"ci_legs: {leg.name} failed again on the rerun (exit {code})", flush=True)
         return code
-    flaky = junit_tool(root, "--flaky", str(first), str(second))
+    if len(ids) > MAX_FLAKY:
+        print(f"ci_legs: {len(ids)} tests of {leg.name} failed first and passed on the rerun; GitHub shows at most 10 "
+              f"annotations per step, so their FLAKY-ON-RERUN annotations cannot all be shown and the job fails. "
+              "The tests:\n" + "\n".join(ids), flush=True)  # fmt: skip
+        return 1
+    flaky = junit_tool(tools, "--flaky", str(first), str(second))
     print(flaky.stdout, end="", flush=True)
     if flaky.stdout.count("::warning title=FLAKY-ON-RERUN::") != len(ids):
         print(f"ci_legs: the rerun passed but did not run all {len(ids)} failed tests", flush=True)
@@ -261,7 +286,7 @@ def rerun_failed(leg: Leg, root: Path, env: dict[str, str]) -> int:
     return 0
 
 
-def run_leg(leg: Leg, root: Path, env: dict[str, str]) -> int:
+def run_leg(leg: Leg, root: Path, env: dict[str, str], tools: Path) -> int:
     try:
         argv = [*leg.argv, *extra_args(leg, root, env)]
     except RuntimeError as error:
@@ -270,8 +295,15 @@ def run_leg(leg: Leg, root: Path, env: dict[str, str]) -> int:
     code = execute(leg.name, argv, leg.timeout, root, env)
     # Only a failed-tests exit (1) is rerun; a crash, a timeout or an interrupt is not a flaky test.
     if code == 1 and leg.rerun:
-        return rerun_failed(leg, root, env)
+        return rerun_failed(leg, root, env, tools)
     return code
+
+
+# The failed tests' names, assertion lines, durations and the runner load go to the run's summary page and
+# to annotations (readable without signing in), so a failure is identifiable without the logs.
+def report_failure(leg: Leg, root: Path, tools: Path) -> None:
+    files = [str(root / leg.junit), str(root / rerun_junit_path(leg.junit))]
+    print(junit_tool(tools, *files).stdout, end="", flush=True)
 
 
 def set_output(name: str, value: str) -> None:
@@ -282,17 +314,19 @@ def set_output(name: str, value: str) -> None:
             handle.write(f"{name}={value}\n")
 
 
-def run_legs(chosen: list[Leg], expected: list[str], root: Path) -> int:
+def run_legs(chosen: list[Leg], expected: list[str], root: Path, tools: Path) -> int:
     ran: list[str] = []
     for leg in chosen:
         env = {**os.environ, **dict(leg.env)}
         print(f"== {leg.name}: {' '.join(leg.argv)}", flush=True)
         started = time.monotonic()
-        code = run_leg(leg, root, env)
+        code = run_leg(leg, root, env, tools)
         seconds = time.monotonic() - started
         if code != 0:
             print(f"ci_legs: leg {leg.name} FAILED (exit {code}, {seconds:.0f} s)", flush=True)
             set_output("failed", leg.name)
+            if leg.rerun:
+                report_failure(leg, root, tools)
             return 1
         print(f"-- {leg.name}: passed in {seconds:.0f} s", flush=True)
         ran.append(leg.name)
@@ -314,7 +348,7 @@ def run_job(job: str, base: str) -> int:
     chosen = [resolve(leg, root, base, "bun", ".state/tmp/build/junit.xml", ".state/tmp/build/pytest")
               for leg in legs_of(job)]  # fmt: skip
     (root / ".state" / "tmp" / "build").mkdir(parents=True, exist_ok=True)
-    return run_legs(chosen, [leg.name for leg in legs_of(job)], root)
+    return run_legs(chosen, [leg.name for leg in legs_of(job)], root, trusted_tools(root, base))
 
 
 def main(argv: list[str]) -> int:

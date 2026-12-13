@@ -47,8 +47,8 @@ def test_the_workflow_has_a_job_for_every_job_of_the_table_and_calls_run_for_it(
 
 
 def test_no_workflow_step_runs_a_check_the_table_does_not_have():
-    # Steps that prepare the runner or report on it; everything else belongs in the table.
-    allowed = ("scripts/ci_install_ffmpeg.sh", "python3 scripts/ci_junit_summary.py ")
+    # Steps that prepare the runner; everything else belongs in the table.
+    allowed = ("scripts/ci_install_ffmpeg.sh",)
     for name, job in workflow_jobs().items():
         for step in job["steps"]:
             run = step.get("run", "")
@@ -142,7 +142,7 @@ def run_legs(legs: list, expected: list[str], tmp_path: Path, extra_env: dict):
     code = (
         "import sys, pathlib, ci_legs\n"
         "legs = eval(sys.argv[1], vars(ci_legs))\n"
-        "sys.exit(ci_legs.run_legs(legs, eval(sys.argv[2]), pathlib.Path(sys.argv[3])))\n"
+        "sys.exit(ci_legs.run_legs(legs, eval(sys.argv[2]), pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[3])))\n"
     )
     env = {**os.environ, "PYTHONPATH": str(ROOT / "scripts"), **extra_env}
     return subprocess.run([sys.executable, "-c", code, repr(legs), repr(expected), str(tmp_path)],
@@ -285,12 +285,12 @@ def pytest_leg(root: Path) -> ci_legs.Leg:
     return ci_legs.resolve(leg, root, "main", "bun", "junit.xml", "tmp-pytest")
 
 
-def run_rerun(root: Path) -> tuple[subprocess.CompletedProcess, str]:
+def run_rerun(root: Path, extra_env: dict) -> tuple[subprocess.CompletedProcess, str]:
     out = root / "github_output"
     leg = pytest_leg(root)
     env = {**os.environ, "GITHUB_OUTPUT": str(out), "PYTHONPATH": str(ROOT / "scripts"),
-           "LEVI_TEST_TIME_SCALE": "1"}  # fmt: skip
-    code = "import sys, pathlib, ci_legs\nsys.exit(ci_legs.run_legs([eval(sys.argv[1], vars(ci_legs))], ['pytest'], pathlib.Path(sys.argv[2])))\n"
+           "LEVI_TEST_TIME_SCALE": "1", **extra_env}  # fmt: skip
+    code = "import sys, pathlib, ci_legs\nsys.exit(ci_legs.run_legs([eval(sys.argv[1], vars(ci_legs))], ['pytest'], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[2]) / 'scripts'))\n"
     done = subprocess.run([sys.executable, "-c", code, repr(leg), str(root)], cwd=root, env=env,
                           capture_output=True, text=True, check=False, timeout=240)  # fmt: skip
     return done, out.read_text() if out.exists() else ""
@@ -298,7 +298,7 @@ def run_rerun(root: Path) -> tuple[subprocess.CompletedProcess, str]:
 
 def test_failed_tests_pass_on_the_serial_rerun_and_the_job_is_green_with_one_warning_each(tmp_path):
     root = project(tmp_path, FLAKY_TESTS)
-    done, output = run_rerun(root)
+    done, output = run_rerun(root, {})
     assert done.returncode == 0, done.stdout + done.stderr
     warnings = [x for x in done.stdout.splitlines() if x.startswith("::warning")]
     assert warnings == [
@@ -315,7 +315,7 @@ def test_failed_tests_pass_on_the_serial_rerun_and_the_job_is_green_with_one_war
 
 def test_a_test_that_fails_twice_leaves_the_job_red_and_no_warning(tmp_path):
     root = project(tmp_path, ALWAYS_FAILS)
-    done, output = run_rerun(root)
+    done, output = run_rerun(root, {})
     assert done.returncode == 1, done.stdout
     assert "::warning" not in done.stdout and "failed again on the rerun" in done.stdout
     assert output == "rerun=true\nfailed=pytest\n"
@@ -324,26 +324,26 @@ def test_a_test_that_fails_twice_leaves_the_job_red_and_no_warning(tmp_path):
 
 def test_the_rerun_is_serial(tmp_path):
     root = project(tmp_path, SERIAL_ONLY)
-    done, _ = run_rerun(root)
+    done, _ = run_rerun(root, {})
     assert done.returncode == 0, done.stdout
     assert "::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN test_sample.py::test_needs_no_worker" in done.stdout
 
 
 def test_a_run_that_fails_to_collect_is_not_rerun(tmp_path):
     root = project(tmp_path, "def test_a(:\n")
-    done, output = run_rerun(root)
+    done, output = run_rerun(root, {})
     assert done.returncode == 1
     assert "rerunning" not in done.stdout and output == "failed=pytest\n"
 
 
 def test_a_passing_run_makes_no_rerun_file_and_no_output(tmp_path):
     root = project(tmp_path, "def test_a():\n    pass\n")
-    done, output = run_rerun(root)
+    done, output = run_rerun(root, {})
     assert done.returncode == 0 and output == ""
     assert not (root / "junit-rerun.xml").exists()
 
 
-def test_the_workflow_summarizes_and_uploads_both_junit_files():
+def test_the_workflow_uploads_both_junit_files_and_runs_no_summary_step_of_its_own():
     for name, job in workflow_jobs().items():
         steps = {s["name"]: s for s in job["steps"] if "name" in s}
         if "Upload pytest results" not in steps:
@@ -351,7 +351,7 @@ def test_the_workflow_summarizes_and_uploads_both_junit_files():
         upload = steps["Upload pytest results"]
         assert "junit-rerun.xml" in upload["with"]["path"], name
         assert "outputs.rerun" in upload["if"], f"{name}: a green rerun must upload the junit files too"
-        assert steps["Failed tests summary"]["run"].endswith("junit.xml .state/tmp/build/junit-rerun.xml"), name
+        assert "Failed tests summary" not in steps, f"{name}: ci_legs.py reports the failed tests with main's copy of the helpers"
 
 
 def split_project(tmp_path: Path, registry: str) -> Path:
@@ -403,3 +403,75 @@ def test_the_python_jobs_run_the_unit_and_the_system_tests_with_two_and_four_wor
     assert (system.name, system.extra, "2" == system.argv[system.argv.index("-n") + 1]) == ("pytest-system", "system-files", True)
     shared = [leg.name for leg in ci_legs.LEGS if len(leg.jobs) == 2]
     assert shared == ["venv", "research-import"], "both python jobs set up the same environment"
+
+
+MANY_FLAKY = """
+from pathlib import Path
+import pytest
+
+MARKS = Path({marks!r})
+
+
+@pytest.mark.parametrize("n", range(COUNT))
+def test_flaky(n):
+    marker = MARKS / str(n)
+    if not marker.exists():
+        marker.write_text("seen")
+        raise AssertionError("fails on its first run")
+"""
+
+
+def test_nine_flaky_tests_are_all_annotated_and_ten_fail_the_job_with_their_count(tmp_path):
+    root = project(tmp_path / "nine", MANY_FLAKY.replace("COUNT", str(ci_legs.MAX_FLAKY)))
+    done, _ = run_rerun(root, {})
+    assert done.returncode == 0, done.stdout
+    assert done.stdout.count("::warning title=FLAKY-ON-RERUN::") == ci_legs.MAX_FLAKY
+    root = project(tmp_path / "ten", MANY_FLAKY.replace("COUNT", str(ci_legs.MAX_FLAKY + 1)))
+    done, output = run_rerun(root, {})
+    assert done.returncode == 1
+    assert "::warning" not in done.stdout and "10 tests of pytest failed first and passed on the rerun" in done.stdout
+    assert "test_sample.py::test_flaky[9]" in done.stdout, "the job log still names every test"
+    assert output == "rerun=true\nfailed=pytest\n"
+
+
+def test_a_leg_that_fails_after_the_rerun_reports_what_still_fails_with_annotations(tmp_path):
+    root = project(tmp_path, ALWAYS_FAILS)
+    out = tmp_path / "step_summary.md"
+    done, _ = run_rerun(root, {"GITHUB_ACTIONS": "true", "GITHUB_STEP_SUMMARY": str(out)})
+    assert done.returncode == 1
+    assert done.stdout.count("::error") == 1 and "test_broken" in done.stdout
+    assert "1 test(s) failed on the first run" in out.read_text()
+
+
+def git_repo(root: Path) -> list[str]:
+    ident = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*ident, "init", "-q", "-b", "topic"], check=True)
+    return ident
+
+
+def test_ci_runs_the_copies_of_the_helpers_on_origin_main_when_main_has_both(tmp_path):
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    ident = git_repo(root)
+    for name in ci_legs.HELPERS:
+        (root / "scripts" / name).write_text(f"# main {name}\n")
+    subprocess.run([*ident, "add", "-A"], check=True)
+    subprocess.run([*ident, "commit", "-qm", "main"], check=True)
+    subprocess.run([*ident, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    for name in ci_legs.HELPERS:
+        (root / "scripts" / name).write_text(f"# branch {name}, looser\n")
+    tools = ci_legs.trusted_tools(root, "origin/main")
+    assert tools != root / "scripts"
+    assert [(tools / name).read_text() for name in ci_legs.HELPERS] == [f"# main {name}\n" for name in ci_legs.HELPERS]
+
+
+def test_ci_runs_the_branch_helpers_when_main_lacks_one_of_them(tmp_path):
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    ident = git_repo(root)
+    (root / "scripts" / "ci_junit_summary.py").write_text("# main summary\n")
+    subprocess.run([*ident, "add", "-A"], check=True)
+    subprocess.run([*ident, "commit", "-qm", "main"], check=True)
+    subprocess.run([*ident, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    assert ci_legs.trusted_tools(root, "origin/main") == root / "scripts"
+    assert ci_legs.trusted_tools(root, "origin/nowhere") == root / "scripts"

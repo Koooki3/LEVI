@@ -87,9 +87,6 @@ jobs:
           else
             python3 -I scripts/ci_legs.py run python-base
           fi
-      - name: Failed tests summary
-        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
-        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml .state/tmp/build/junit-rerun.xml
       - name: Upload pytest results
         if: ${{ !cancelled() && (contains(steps.legs.outputs.failed, 'pytest') || steps.legs.outputs.rerun == 'true') }}
         uses: actions/upload-artifact@v7
@@ -151,12 +148,6 @@ jobs:
           else
             python3 -I scripts/ci_legs.py run python-unit
           fi
-      # The failed tests' names, assertion lines, durations and the runner load in
-      # the run's summary page and as annotations (readable without signing in), so
-      # a failure is identifiable without the logs.
-      - name: Failed tests summary
-        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
-        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml .state/tmp/build/junit-rerun.xml
       - name: Upload pytest results
         if: ${{ !cancelled() && (contains(steps.legs.outputs.failed, 'pytest') || steps.legs.outputs.rerun == 'true') }}
         uses: actions/upload-artifact@v7
@@ -209,12 +200,6 @@ jobs:
           else
             python3 -I scripts/ci_legs.py run python-system
           fi
-      # The failed tests' names, assertion lines, durations and the runner load in
-      # the run's summary page and as annotations (readable without signing in), so
-      # a failure is identifiable without the logs.
-      - name: Failed tests summary
-        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
-        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml .state/tmp/build/junit-rerun.xml
       - name: Upload pytest results
         if: ${{ !cancelled() && (contains(steps.legs.outputs.failed, 'pytest') || steps.legs.outputs.rerun == 'true') }}
         uses: actions/upload-artifact@v7
