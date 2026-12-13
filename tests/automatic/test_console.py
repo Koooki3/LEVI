@@ -932,6 +932,26 @@ def test_stdin_keys_on_a_real_pty():
         os.close(slave)
 
 
+def test_cbreak_on_a_terminal_that_hung_up_neither_enters_nor_leaves_with_an_error():
+    # CONSOLE-CBREAK-EXIT-EIO-1213: after a hang-up termios raises termios.error (EIO), not OSError
+    import os
+    import pty
+
+    master, slave = pty.openpty()
+    keys = C.StdinKeys(slave)
+    try:
+        with keys.cbreak():
+            os.close(master)
+            master = None
+            assert keys.poll(0.5) == "\x04"
+        with keys.cbreak():
+            assert keys.poll(0.5) == "\x04"
+    finally:
+        if master is not None:
+            os.close(master)
+        os.close(slave)
+
+
 # --- Ctrl+C ----------------------------------------------------------------------------------------
 # The run is on the main thread, as in ``fr3_run``: ``signal.raise_signal`` runs
 # the entry's real SIGINT handler (a flag; the heartbeat then holds the arm and

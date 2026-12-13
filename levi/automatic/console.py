@@ -414,16 +414,22 @@ class StdinKeys:
         try:
             import termios
             import tty
-
+        except ImportError:
+            yield
+            return
+        try:
             saved = termios.tcgetattr(self.fd)
             tty.setcbreak(self.fd, termios.TCSAFLUSH if flush else termios.TCSANOW)
-        except (ImportError, OSError, ValueError):
+        except (OSError, ValueError, termios.error):
             yield
             return
         try:
             yield
         finally:
-            termios.tcsetattr(self.fd, termios.TCSADRAIN, saved)
+            # a hung-up terminal refuses the restore with termios.error (EIO), which is not an OSError: the run must
+            # go on to its WAIT_HUMAN, not end on this exception (CONSOLE-CBREAK-EXIT-EIO-1213)
+            with contextlib.suppress(termios.error, OSError):
+                termios.tcsetattr(self.fd, termios.TCSADRAIN, saved)
 
 
 def from_environment(*, stdin=None, stdout=None, environ=None, keys=None, **options):
