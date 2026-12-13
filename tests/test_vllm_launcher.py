@@ -85,18 +85,18 @@ def test_the_shipped_launcher_keeps_the_contract_levi_live_relies_on(
         assert vllm.start(profile), vllm.error
         pidfile = Path(c.vllm.pid_dir) / f"vllm_{c.vllm.port}.pid"
         pid = int(pidfile.read_text())
-        assert vllm.mine()
+        assert vllm.mine(), (pid, vllm.record_path.read_text())
         # The pid is the process-group leader (LEVI signals the group). serve.sh
         # writes `$!` of `setsid nohup ... &`, and that child is still in the
         # script's own group until its setsid() runs, so wait for it.
         deadline = time.monotonic() + scaled(10)
         while os.getpgid(pid) != pid and time.monotonic() < deadline:
             time.sleep(0.01)
-        assert os.getpgid(pid) == pid
+        assert os.getpgid(pid) == pid, (pid, os.getpgid(pid))
         deadline = time.monotonic() + scaled(20)
         while time.monotonic() < deadline and not gpumgr.healthy(c.vllm.port):
             time.sleep(0.1)
-        assert gpumgr.healthy(c.vllm.port)
+        assert gpumgr.healthy(c.vllm.port), (c.vllm.port, vllm.state, vllm.error)
         called = json.loads(record.read_text())
         argv, env = called["argv"], called["env"]
         assert argv[:2] == ["serve", c.vllm.model]
@@ -113,7 +113,7 @@ def test_the_shipped_launcher_keeps_the_contract_levi_live_relies_on(
         assert env["VLLM_SERVER_DEV_MODE"] == "1"
         assert env["GPU_UTIL"] == str(profile["gpu_memory_utilization"])
     finally:
-        assert vllm.stop()
+        assert vllm.stop(), (vllm.state, vllm.error)
     assert not (Path(c.vllm.pid_dir) / f"vllm_{c.vllm.port}.pid").exists()
     assert not gpumgr.healthy(c.vllm.port)
 
