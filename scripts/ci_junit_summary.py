@@ -12,6 +12,13 @@ the repository is public and local variables can hold paths or secrets, and
 home directories and token-shaped strings are scrubbed from what is published.
 A missing, empty or truncated junit (pytest killed) gives an "unreadable"
 summary and one annotation, and exit status 0: the pytest step already failed.
+
+Rerun (scripts/ci_legs.py reruns the failed tests once, serially, in a second junit file):
+``ci_junit_summary.py junit.xml [rerun.xml]`` summarizes the failures that remain after the
+rerun; ``--failed junit.xml`` prints the failed tests' node ids (exit 1 when one cannot be
+named); ``--flaky junit.xml rerun.xml`` prints one ``::warning title=FLAKY-ON-RERUN::
+FLAKY-ON-RERUN <nodeid>`` per test that failed first and passed on the rerun (the hub's
+ci_status.py reads those lines), and adds them to the step summary.
 Standard library only: it runs with the runner's system Python, before or
 without the venv.
 """
@@ -187,9 +194,102 @@ def annotations(path: Path, load: str | None = None) -> list[str]:
     return out
 
 
-def main(argv: list[str], environ: dict[str, str]) -> None:
-    path = Path(argv[1])
+# The junit files carry `file` only in family xunit1 (the pytest legs of scripts/ci_legs.py set it).
+def case_nodeid(case: ET.Element) -> str | None:
+    file = case.get("file") or ""
+    classname = case.get("classname") or ""
+    module = file[: -len(".py")].replace("/", ".") if file.endswith(".py") else ""
+    if not module or not (classname == module or classname.startswith(module + ".")):
+        return None
+    classes = classname[len(module) + 1 :].replace(".", "::")
+    return "::".join(part for part in (file, classes, case.get("name") or "") if part)
+
+
+# node id -> True when it passed; None as a key marks a failed case whose node id cannot be named.
+def outcomes(path: Path) -> dict[str | None, bool]:
+    found: dict[str | None, bool] = {}
+    for case in ET.parse(path).getroot().iter("testcase"):
+        bad = case.find("failure") is not None or case.find("error") is not None
+        skipped = case.find("skipped") is not None
+        nodeid = case_nodeid(case)
+        if nodeid is None and not bad:
+            continue
+        found[nodeid] = found.get(nodeid, True) and not bad and not skipped
+    return found
+
+
+def failed_ids(path: Path) -> list[str]:
+    got = outcomes(path)
+    if None in got:
+        raise ValueError("a failed test has no node id (junit_family=xunit1 gives the file)")
+    return sorted(name for name, passed in got.items() if not passed and name)
+
+
+def flaky_ids(first: Path, rerun: Path) -> list[str]:
+    again = outcomes(rerun)
+    return [name for name in failed_ids(first) if again.get(name) is True]
+
+
+def flaky_annotations(first: Path, rerun: Path) -> list[str]:
+    ann = _annotations_module()
+    return [
+        f"::warning title=FLAKY-ON-RERUN::{ann.escape_data(f'FLAKY-ON-RERUN {scrub(name)}')}"
+        for name in flaky_ids(first, rerun)
+    ]
+
+
+def flaky_summary(first: Path, rerun: Path) -> str:
+    names = flaky_ids(first, rerun)
+    if not names:
+        return ""
+    note = "failed on the first run and passed when only the failed tests were rerun serially"
+    head = [f"### pytest: FLAKY-ON-RERUN ({len(names)})", "", note, "", "| test | first run | rerun |", "|---|---|---|"]
+    return "\n".join([*head, *(f"| `{cell(scrub(n), code=True)}` | failed | passed |" for n in names)]) + "\n"
+
+
+def rerun_note(first: Path, rerun: Path) -> str:
+    before, after = failures(first)[0], failures(rerun)[0]
+    return (
+        f"### pytest rerun\n\n{before['failures'] + before['errors']} test(s) failed on the first run; "
+        f"the serial rerun of the failed tests had {after['failures'] + after['errors']} failure(s).\n\n"
+    )
+
+
+def emit_flaky(first: Path, rerun: Path, environ: dict[str, str]) -> None:
+    for line in flaky_annotations(first, rerun):
+        print(line)
+    text = flaky_summary(first, rerun)
+    target = environ.get("GITHUB_STEP_SUMMARY")
+    if target and text:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(text)
+
+
+def print_failed(path: Path) -> int:
+    try:
+        ids = failed_ids(path)
+    except (ValueError, OSError, ET.ParseError) as error:
+        print(f"ci_junit_summary: {error}", file=sys.stderr)
+        return 1
+    if not ids:
+        print("ci_junit_summary: no failed test in the junit file", file=sys.stderr)
+        return 1
+    print("\n".join(ids))
+    return 0
+
+
+def main(argv: list[str], environ: dict[str, str]) -> int:
+    if argv[1] == "--failed":
+        return print_failed(Path(argv[2]))
+    if argv[1] == "--flaky":
+        emit_flaky(Path(argv[2]), Path(argv[3]), environ)
+        return 0
+    first = Path(argv[1])
+    rerun = Path(argv[2]) if len(argv) > 2 and Path(argv[2]).is_file() else None
+    path = rerun or first
     text = summary(path)
+    if rerun and not isinstance(read(first), str) and not isinstance(read(rerun), str):
+        text = rerun_note(first, rerun) + text
     target = environ.get("GITHUB_STEP_SUMMARY")
     if target:
         with open(target, "a", encoding="utf-8") as handle:
@@ -199,7 +299,8 @@ def main(argv: list[str], environ: dict[str, str]) -> None:
     if environ.get("GITHUB_ACTIONS") == "true":
         for line in annotations(path):
             print(line)
+    return 0
 
 
 if __name__ == "__main__":
-    main(sys.argv, dict(os.environ))
+    sys.exit(main(sys.argv, dict(os.environ)))

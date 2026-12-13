@@ -241,3 +241,74 @@ E   short: sk-abc ghp_tooshort {home}/runner/policy/levi/x.py</failure></testcas
     assert "FileNotFoundError: ~/policy/x/.cfg" in body
     assert "E   FileNotFoundError: ~/Users" not in body and "~/code/repo/file" in body
     assert "short: sk-abc ghp_tooshort ~/policy/levi/x.py" in body
+
+
+FIRST = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest" tests="4" failures="3" errors="0" skipped="0">
+<testcase classname="tests.test_a" name="test_ok" file="tests/test_a.py"/>
+<testcase classname="tests.test_a" name="test_plain" file="tests/test_a.py"><failure message="assert 0">x</failure></testcase>
+<testcase classname="tests.test_a.TestX" name="test_m[a b]" file="tests/test_a.py"><failure message="boom">x</failure></testcase>
+<testcase classname="tests.sub.test_b" name="test_still" file="tests/sub/test_b.py"><failure message="bad">x</failure></testcase>
+</testsuite></testsuites>"""
+RERUN = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest" tests="3" failures="1" errors="0" skipped="0">
+<testcase classname="tests.test_a" name="test_plain" file="tests/test_a.py"/>
+<testcase classname="tests.test_a.TestX" name="test_m[a b]" file="tests/test_a.py"/>
+<testcase classname="tests.sub.test_b" name="test_still" file="tests/sub/test_b.py"><failure message="bad again">x</failure></testcase>
+</testsuite></testsuites>"""
+
+
+def run_main(args, tmp_path, extra_env):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+    env.update(extra_env)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *map(str, args)], env=env, capture_output=True, text=True, check=False, timeout=60
+    )
+
+
+def test_the_failed_tests_are_named_by_file_class_and_parameter(tmp_path):
+    (tmp_path / "junit.xml").write_text(FIRST)
+    done = run_main(["--failed", tmp_path / "junit.xml"], tmp_path, {})
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [
+        "tests/sub/test_b.py::test_still",
+        "tests/test_a.py::TestX::test_m[a b]",
+        "tests/test_a.py::test_plain",
+    ]
+
+
+def test_a_failed_test_without_a_file_cannot_be_named(tmp_path):
+    (tmp_path / "junit.xml").write_text(FIRST.replace(' file="tests/test_a.py"><failure message="assert 0"', "><failure message=\"assert 0\""))
+    done = run_main(["--failed", tmp_path / "junit.xml"], tmp_path, {})
+    assert done.returncode == 1 and "no node id" in done.stderr
+    assert run_main(["--failed", tmp_path / "absent.xml"], tmp_path, {}).returncode == 1
+
+
+def test_a_junit_without_failures_names_none(tmp_path):
+    (tmp_path / "junit.xml").write_text(RERUN.replace("<failure", "<skipped").replace("bad again", "x"))
+    assert run_main(["--failed", tmp_path / "junit.xml"], tmp_path, {}).returncode == 1
+
+
+def test_flaky_tests_get_one_warning_each_with_the_exact_title_and_prefix(tmp_path):
+    (tmp_path / "a.xml").write_text(FIRST)
+    (tmp_path / "b.xml").write_text(RERUN)
+    summary = tmp_path / "summary.md"
+    done = run_main(["--flaky", tmp_path / "a.xml", tmp_path / "b.xml"], tmp_path, {"GITHUB_STEP_SUMMARY": str(summary)})
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [
+        "::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN tests/test_a.py::TestX::test_m[a b]",
+        "::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN tests/test_a.py::test_plain",
+    ]
+    assert "FLAKY-ON-RERUN (2)" in summary.read_text()
+
+
+def test_the_summary_after_a_rerun_lists_what_still_fails(tmp_path):
+    (tmp_path / "a.xml").write_text(FIRST)
+    (tmp_path / "b.xml").write_text(RERUN)
+    done = run_main([tmp_path / "a.xml", tmp_path / "b.xml"], tmp_path, {"GITHUB_ACTIONS": "true"})
+    assert "3 test(s) failed on the first run" in done.stdout and "1 failure(s)" in done.stdout
+    assert "test_still" in done.stdout and "test_plain" not in done.stdout.split("### pytest\n")[-1]
+    assert done.stdout.count("::error") == 1
+    # without a rerun file the first run is summarized, as before
+    done = run_main([tmp_path / "a.xml", tmp_path / "absent.xml"], tmp_path, {})
+    assert "3 failed" in done.stdout and "pytest rerun" not in done.stdout

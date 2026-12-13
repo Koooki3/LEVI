@@ -224,3 +224,131 @@ def test_resolve_fills_every_placeholder_of_every_leg():
 def test_list_prints_the_table(tmp_path):
     done = subprocess.run([sys.executable, "-I", str(SCRIPT), "list", "frontend"], capture_output=True, text=True, check=False)
     assert done.returncode == 0 and "validate" in done.stdout and "ruff" not in done.stdout
+
+
+# The throwaway project below is real pytest in a temporary directory; a marker file under it makes a
+# test fail on its first run only.
+FLAKY_TESTS = """
+import os
+from pathlib import Path
+import pytest
+
+MARKS = Path({marks!r})
+
+
+def first_run_fails(name):
+    marker = MARKS / name
+    if marker.exists():
+        return
+    marker.write_text("seen")
+    raise AssertionError(name + " fails on its first run")
+
+
+def test_stable():
+    assert True
+
+
+def test_flaky_function():
+    first_run_fails("function")
+
+
+class TestGroup:
+    def test_flaky_method(self):
+        first_run_fails("method")
+
+
+@pytest.mark.parametrize("label", ["a b", "c"])
+def test_flaky_param(label):
+    first_run_fails("param-" + label.replace(" ", "_"))
+"""
+ALWAYS_FAILS = "def test_stable():\n    pass\n\n\ndef test_broken():\n    assert 1 == 2\n"
+SERIAL_ONLY = "import os\n\n\ndef test_needs_no_worker():\n    assert 'PYTEST_XDIST_WORKER' not in os.environ\n"
+
+
+def project(tmp_path: Path, test_source: str) -> Path:
+    root = tmp_path / "project"
+    (root / "scripts").mkdir(parents=True)
+    (root / "marks").mkdir()
+    for name in ("ci_junit_summary.py", "ci_annotations.py"):
+        (root / "scripts" / name).write_text((ROOT / "scripts" / name).read_text(encoding="utf-8"))
+    (root / "test_sample.py").write_text(test_source.replace("{marks!r}", repr(str(root / "marks"))))
+    return root
+
+
+def pytest_leg(root: Path) -> ci_legs.Leg:
+    # ci_legs' own pytest flags with the project's interpreter in place of `uv run --no-sync`
+    run = (sys.executable, "-m", "pytest")
+    flags = ("-n", "2", "--dist", "loadfile")
+    first = ci_legs.BASE_PYTEST[len(ci_legs.UV) + 1 :] + flags
+    again = ci_legs.RERUN[len(ci_legs.UV) + 1 :]
+    leg = ci_legs.Leg("pytest", (*run, *first), env=(), rerun=(*run, *again))
+    return ci_legs.resolve(leg, root, "main", "bun", "junit.xml", "tmp-pytest")
+
+
+def run_rerun(root: Path) -> tuple[subprocess.CompletedProcess, str]:
+    out = root / "github_output"
+    leg = pytest_leg(root)
+    env = {**os.environ, "GITHUB_OUTPUT": str(out), "PYTHONPATH": str(ROOT / "scripts"),
+           "LEVI_TEST_TIME_SCALE": "1"}  # fmt: skip
+    code = "import sys, pathlib, ci_legs\nsys.exit(ci_legs.run_legs([eval(sys.argv[1], vars(ci_legs))], ['pytest'], pathlib.Path(sys.argv[2])))\n"
+    done = subprocess.run([sys.executable, "-c", code, repr(leg), str(root)], cwd=root, env=env,
+                          capture_output=True, text=True, check=False, timeout=240)  # fmt: skip
+    return done, out.read_text() if out.exists() else ""
+
+
+def test_failed_tests_pass_on_the_serial_rerun_and_the_job_is_green_with_one_warning_each(tmp_path):
+    root = project(tmp_path, FLAKY_TESTS)
+    done, output = run_rerun(root)
+    assert done.returncode == 0, done.stdout + done.stderr
+    warnings = [x for x in done.stdout.splitlines() if x.startswith("::warning")]
+    assert warnings == [
+        "::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN test_sample.py::TestGroup::test_flaky_method",
+        "::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN test_sample.py::test_flaky_function",
+        "::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN test_sample.py::test_flaky_param[a b]",
+        "::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN test_sample.py::test_flaky_param[c]",
+    ]
+    assert output == "rerun=true\n"
+    first, second = (root / "junit.xml").read_text(), (root / "junit-rerun.xml").read_text()
+    assert 'tests="5"' in first and "<failure" in first
+    assert 'tests="4"' in second and "<failure" not in second, "only the failed tests run again"
+
+
+def test_a_test_that_fails_twice_leaves_the_job_red_and_no_warning(tmp_path):
+    root = project(tmp_path, ALWAYS_FAILS)
+    done, output = run_rerun(root)
+    assert done.returncode == 1, done.stdout
+    assert "::warning" not in done.stdout and "failed again on the rerun" in done.stdout
+    assert output == "rerun=true\nfailed=pytest\n"
+    assert 'tests="1"' in (root / "junit-rerun.xml").read_text()
+
+
+def test_the_rerun_is_serial(tmp_path):
+    root = project(tmp_path, SERIAL_ONLY)
+    done, _ = run_rerun(root)
+    assert done.returncode == 0, done.stdout
+    assert "::warning title=FLAKY-ON-RERUN::FLAKY-ON-RERUN test_sample.py::test_needs_no_worker" in done.stdout
+
+
+def test_a_run_that_fails_to_collect_is_not_rerun(tmp_path):
+    root = project(tmp_path, "def test_a(:\n")
+    done, output = run_rerun(root)
+    assert done.returncode == 1
+    assert "rerunning" not in done.stdout and output == "failed=pytest\n"
+
+
+def test_a_passing_run_makes_no_rerun_file_and_no_output(tmp_path):
+    root = project(tmp_path, "def test_a():\n    pass\n")
+    done, output = run_rerun(root)
+    assert done.returncode == 0 and output == ""
+    assert not (root / "junit-rerun.xml").exists()
+
+
+def test_the_workflow_summarizes_and_uploads_both_junit_files():
+    for name, job in workflow_jobs().items():
+        steps = {s["name"]: s for s in job["steps"] if "name" in s}
+        if "Upload pytest results" not in steps:
+            continue
+        upload = steps["Upload pytest results"]
+        assert "junit-rerun.xml" in upload["with"]["path"], name
+        assert "outputs.rerun" in upload["if"], f"{name}: a green rerun must upload the junit files too"
+        assert steps["Failed tests summary"]["run"].endswith("junit.xml .state/tmp/build/junit-rerun.xml"), name

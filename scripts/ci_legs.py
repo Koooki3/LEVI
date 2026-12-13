@@ -64,13 +64,24 @@ class Leg:
     timeout: int = 900
     local_only: bool = False  # a check CI does not run: merge_tier runs it by default
     extra: str = ""  # a name in extra_args(): arguments computed when the leg runs
+    rerun: tuple[str, ...] = ()  # the command that reruns the failed tests (their node ids follow); () for none
+    junit: str = ""  # set by resolve(): where the leg's junit file goes
 
 
 PYTHON_BASE = "python-base"
 PYTHON = "python"
 FRONTEND = "frontend"
+# xunit1 puts the test file in the junit file, which the rerun needs to name the failed tests.
 BASE_PYTEST = (
-    *UV, "pytest", "-p", "no:cacheprovider", "--basetemp={basetemp}", "--junitxml={junit}", "-rfE",
+    *UV, "pytest", "-p", "no:cacheprovider", "--basetemp={basetemp}", "--junitxml={junit}",
+    "-o", "junit_family=xunit1", "-rfE",
+)  # fmt: skip
+# When a pytest leg fails, only its failed tests run once more: serially (no xdist), in a new process
+# with the same environment, into a second junit file. Failing again fails the job; passing makes it
+# green with a FLAKY-ON-RERUN annotation per test (scripts/ci_junit_summary.py).
+RERUN = (
+    *UV, "pytest", "-p", "no:xdist", "-p", "no:cacheprovider", "--basetemp={basetemp}-rerun",
+    "--junitxml={rerun_junit}", "-o", "junit_family=xunit1", "-rfE",
 )  # fmt: skip
 
 # fmt: off
@@ -87,7 +98,7 @@ LEGS = (
     Leg("skills", ("python3", "scripts/check_skills.py"), PYTHON_BASE),
     Leg("no-extras-imports", (*UV, "python", "scripts/no_extras_check.py", "imports"), PYTHON_BASE),
     Leg("collect", (*UV, "pytest", "--collect-only", "-q"), PYTHON_BASE),
-    Leg("no-extras-pytest", BASE_PYTEST, PYTHON_BASE, timeout=1800, extra="no-extras-files"),
+    Leg("no-extras-pytest", BASE_PYTEST, PYTHON_BASE, timeout=1800, extra="no-extras-files", rerun=RERUN),
     # python: the whole suite once, with the agent extra and the research group (RI, pinned in
     # uv.lock, for tests/test_ri_levi.py). Four workers, one test file per worker at a time
     # (--dist loadfile), so the tests of one file keep their order and their module-level state.
@@ -96,7 +107,7 @@ LEGS = (
     # tests/test_ri_levi.py skips itself when ri is missing: fail here if the research group is
     # dropped from the sync above, instead of the tests silently not running.
     Leg("research-import", (*UV, "python", "-c", "import ri"), PYTHON),
-    Leg("pytest", (*BASE_PYTEST, "-n", "4", "--dist", "loadfile", "--durations=25"), PYTHON, timeout=3600),
+    Leg("pytest", (*BASE_PYTEST, "-n", "4", "--dist", "loadfile", "--durations=25"), PYTHON, timeout=3600, rerun=RERUN),
     # Checks only the merge tier runs: the documentation gate (the push guard is added by merge_tier).
     Leg("docs", (*UV, "levi", "docs", "check"), local_only=True),
     Leg("bun-install", ("{bun}", "install", "--frozen-lockfile"), FRONTEND, FRONTEND_ENV),
@@ -118,15 +129,22 @@ def legs_of(job: str) -> list[Leg]:
     return [leg for leg in LEGS if leg.job == job and not leg.local_only]
 
 
+def rerun_junit_path(junit: str) -> str:
+    path = Path(junit)
+    return str(path.with_name(f"{path.stem}-rerun{path.suffix}"))
+
+
 def resolve(leg: Leg, root: Path, base: str, bun: str, junit: str, basetemp: str) -> Leg:
-    values = {"{base}": base, "{bun}": bun, "{junit}": junit, "{basetemp}": basetemp, "{root}": str(root)}
+    values = {"{base}": base, "{bun}": bun, "{junit}": junit, "{rerun_junit}": rerun_junit_path(junit),
+              "{basetemp}": basetemp, "{root}": str(root)}  # fmt: skip
 
     def fill(text: str) -> str:
         for key, value in values.items():
             text = text.replace(key, value)
         return text
 
-    return replace(leg, argv=tuple(fill(x) for x in leg.argv), env=tuple((k, fill(v)) for k, v in leg.env))
+    return replace(leg, argv=tuple(fill(x) for x in leg.argv), env=tuple((k, fill(v)) for k, v in leg.env),
+                   rerun=tuple(fill(x) for x in leg.rerun), junit=junit)  # fmt: skip
 
 
 def extra_args(leg: Leg, root: Path, env: dict[str, str]) -> list[str]:
@@ -140,22 +158,63 @@ def extra_args(leg: Leg, root: Path, env: dict[str, str]) -> list[str]:
     return []
 
 
-def execute(leg: Leg, root: Path, env: dict[str, str]) -> int:
+def execute(name: str, argv: list[str], timeout: int, root: Path, env: dict[str, str]) -> int:
     try:
-        argv = [*leg.argv, *extra_args(leg, root, env)]
         child = subprocess.Popen(argv, cwd=root, env=env, start_new_session=True)
-    except (OSError, RuntimeError) as error:
-        print(f"ci_legs: cannot run {leg.name}: {error}", flush=True)
+    except OSError as error:
+        print(f"ci_legs: cannot run {name}: {error}", flush=True)
         return 127
     try:
-        return child.wait(timeout=leg.timeout)
+        return child.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        print(f"ci_legs: {leg.name} ran past its timeout of {leg.timeout} s", flush=True)
+        print(f"ci_legs: {name} ran past its timeout of {timeout} s", flush=True)
         return 124
     finally:
         if child.poll() is None:  # timeout or interrupt: end the leg's whole process group
             os.killpg(child.pid, signal.SIGTERM)
             child.wait()
+
+
+def junit_tool(root: Path, *args: str) -> subprocess.CompletedProcess:
+    # -I: the checkout's own scripts directory is not put on sys.path
+    tool = root / "scripts" / "ci_junit_summary.py"
+    return subprocess.run([sys.executable, "-I", str(tool), *args], capture_output=True, text=True, check=False)
+
+
+def rerun_failed(leg: Leg, root: Path, env: dict[str, str]) -> int:
+    first, second = root / leg.junit, root / rerun_junit_path(leg.junit)
+    second.unlink(missing_ok=True)
+    listed = junit_tool(root, "--failed", str(first))
+    if listed.returncode != 0:
+        print(f"ci_legs: {leg.name} failed and its failed tests cannot be named, so no rerun: {listed.stderr.strip()}", flush=True)
+        return 1
+    ids = [line for line in listed.stdout.split("\n") if line]
+    print(f"ci_legs: rerunning the {len(ids)} failed test(s) of {leg.name} once, serially", flush=True)
+    set_output("rerun", "true")
+    code = execute(f"{leg.name} rerun", [*leg.rerun, *ids], leg.timeout, root, env)
+    if code != 0:
+        print(f"ci_legs: {leg.name} failed again on the rerun (exit {code})", flush=True)
+        return code
+    flaky = junit_tool(root, "--flaky", str(first), str(second))
+    print(flaky.stdout, end="", flush=True)
+    if flaky.stdout.count("::warning title=FLAKY-ON-RERUN::") != len(ids):
+        print(f"ci_legs: the rerun passed but did not run all {len(ids)} failed tests", flush=True)
+        return 1
+    print(f"ci_legs: {leg.name} passed on the rerun: {len(ids)} test(s) are FLAKY-ON-RERUN", flush=True)
+    return 0
+
+
+def run_leg(leg: Leg, root: Path, env: dict[str, str]) -> int:
+    try:
+        argv = [*leg.argv, *extra_args(leg, root, env)]
+    except RuntimeError as error:
+        print(f"ci_legs: cannot run {leg.name}: {error}", flush=True)
+        return 127
+    code = execute(leg.name, argv, leg.timeout, root, env)
+    # Only a failed-tests exit (1) is rerun; a crash, a timeout or an interrupt is not a flaky test.
+    if code == 1 and leg.rerun:
+        return rerun_failed(leg, root, env)
+    return code
 
 
 def set_output(name: str, value: str) -> None:
@@ -172,7 +231,7 @@ def run_legs(chosen: list[Leg], expected: list[str], root: Path) -> int:
         env = {**os.environ, **dict(leg.env)}
         print(f"== {leg.name}: {' '.join(leg.argv)}", flush=True)
         started = time.monotonic()
-        code = execute(leg, root, env)
+        code = run_leg(leg, root, env)
         seconds = time.monotonic() - started
         if code != 0:
             print(f"ci_legs: leg {leg.name} FAILED (exit {code}, {seconds:.0f} s)", flush=True)

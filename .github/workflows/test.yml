@@ -89,13 +89,16 @@ jobs:
           fi
       - name: Failed tests summary
         if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
-        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml
+        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml .state/tmp/build/junit-rerun.xml
       - name: Upload pytest results
-        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
+        if: ${{ !cancelled() && (contains(steps.legs.outputs.failed, 'pytest') || steps.legs.outputs.rerun == 'true') }}
         uses: actions/upload-artifact@v7
         with:
           name: pytest-junit-base
-          path: .state/tmp/build/junit.xml
+          # junit-rerun.xml exists when failed tests were rerun (a rerun that passes leaves the job green).
+          path: |
+            .state/tmp/build/junit.xml
+            .state/tmp/build/junit-rerun.xml
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
@@ -148,13 +151,16 @@ jobs:
       # a failure is identifiable without the logs.
       - name: Failed tests summary
         if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
-        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml
+        run: python3 scripts/ci_junit_summary.py .state/tmp/build/junit.xml .state/tmp/build/junit-rerun.xml
       - name: Upload pytest results
-        if: ${{ failure() && contains(steps.legs.outputs.failed, 'pytest') }}
+        if: ${{ !cancelled() && (contains(steps.legs.outputs.failed, 'pytest') || steps.legs.outputs.rerun == 'true') }}
         uses: actions/upload-artifact@v7
         with:
           name: pytest-junit-full
-          path: .state/tmp/build/junit.xml
+          # junit-rerun.xml exists when failed tests were rerun (a rerun that passes leaves the job green).
+          path: |
+            .state/tmp/build/junit.xml
+            .state/tmp/build/junit-rerun.xml
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
