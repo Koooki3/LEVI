@@ -643,6 +643,20 @@ NAMES_REFUSED = [
     "xargs -a <(find . -name '.env*') cat",
     "while read f; do cat \"$f\"; done <<< \"$(ls -a)\"",
     "read -ra a <<< \"$(ls -a)\"; cat \"${a[@]}\"",
+    # re-review 20261214 r2: a pattern the guard cannot read exactly lets every name through (-regex, classes,
+    # escapes, braces, fd -p, an unknown option); -o makes find's tests alternatives; several substitutions
+    "find lab -name zzz -o -path '*ri-op*' | xargs cat",
+    "find lab -regex '.*/ri/\\(ri-op.*\\|x\\)' | xargs cat",
+    "find . -name '\\.env' | xargs cat",
+    "find . -name '[[:punct:]]env' | xargs cat",
+    "fdfind -g '*{operator,zzz}*' -H lab -x cat",
+    "fdfind -Hp 'ri/ri-oper' lab -x cat",
+    "fdfind -Hg 'ri-?perator.key' lab -x cat",
+    "fdfind --newer 2020-01-01 operator lab -x cat",
+    "cat ~/.codex/$(echo au)$(echo th.json)",
+    "cat \"$(echo ~/.codex)/$(ls ~/.codex | grep auth)\"",
+    "xargs -a lab/ri/$(ls lab/ri) echo",
+    "ls -f | xargs cat",
 ]
 NAMES_ALLOWED = [
     "find . -name '*.py' | xargs grep -n foo",
@@ -662,7 +676,6 @@ NAMES_ALLOWED = [
     "fdfind -H -g '*.toml' -x cat",
     "fdfind -a -e py | xargs grep -n foo",
     "find . -name '*.py' -path '*tests*' | xargs wc -l",
-    "find . -regex '.*\\.py' | xargs wc -l",
     "cat docs/$(ls docs | head -1)",
     "xargs wc -l < <(git ls-files scripts)",
     "while read f; do wc -l \"$f\"; done <<< \"$(ls docs)\"",

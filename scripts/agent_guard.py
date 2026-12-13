@@ -1383,7 +1383,16 @@ _SECRET_TAILS = tuple(sorted({*_RELATIVE_SECRETS, *("/".join(f.split("/")[k:]) f
                                                     for k in range(len(PRODUCT.parts), len(f.split("/"))))}))
 _FD_VALUE = {"-t", "--type", "-e", "--extension", "-E", "--exclude", "-d", "--max-depth", "--min-depth", "--exact-depth",
              "-S", "--size", "-c", "--color", "-j", "--threads", "--changed-within", "--changed-before", "-o", "--owner",
-             "--base-directory", "--path-separator", "--search-path", "--max-results", "--ignore-file"}
+             "--base-directory", "--path-separator", "--search-path", "--max-results", "--ignore-file", "--newer",
+             "--older", "--batch-size", "--format", "--and", "--max-buffer-time", "--hyperlink"}
+_FD_FLAGS = {"--hidden", "--no-ignore", "--unrestricted", "--case-sensitive", "--ignore-case", "--glob", "--regex",
+             "--fixed-strings", "--absolute-path", "--relative-path", "--list-details", "--follow", "--full-path",
+             "--print0", "--no-ignore-vcs", "--no-ignore-parent", "--one-file-system", "--prune", "--show-errors",
+             "--quiet", "--strip-cwd-prefix", "--no-require-git", "--no-follow", "--no-hidden", "--no-global-ignore-file"}
+# patterns the guard reads exactly: a glob without ``[ ] \ { }`` (fnmatch reads it as find and fd do), a regex of
+# plain characters and anchors; any other pattern may let every name through
+_PLAIN_GLOB = re.compile(r"[\w.*?/-]*")
+_PLAIN_RE = re.compile(r"\^?(?:[\w-]|\\?\.)*\$?")
 _FD_KEEP = {"-e": "ext", "--extension": "ext", "--search-path": "dir", "--base-directory": "base"}
 _FD_EXEC = {"-x", "--exec", "-X", "--exec-batch"}
 _ALL_FLAG = re.compile(r"-[a-zA-Z0-9]*[aA][a-zA-Z0-9]*|--all|--almost-all")  # ls -1a, tree -a
@@ -1420,6 +1429,11 @@ def _fd_args(rest: list[str]) -> tuple[list[str], dict[str, list[str]], set[str]
     while k < len(rest) and rest[k] not in _FD_EXEC:
         a = rest[k]
         opt, eq, val = a.partition("=") if a.startswith("--") else (a, "", "")
+        if re.fullmatch(r"-[a-zA-Z0-9]{2,}", a):  # a cluster (``-Hg``): each flag, the last may take a value
+            flags.update("-" + c for c in a[1:])
+            opt = "-" + a[-1]
+        elif a.startswith("--") and not eq and opt not in _FD_VALUE and opt not in _FD_FLAGS:
+            flags.add("?")  # an option the guard does not know may take the next word
         if not eq and opt in _FD_VALUE:
             val, k = (rest[k + 1] if k + 1 < len(rest) else ""), k + 1
         if opt in _FD_KEEP:
@@ -1436,15 +1450,13 @@ def _fd_match(path: str, pattern: str, flags: set[str], exts: list[str]) -> bool
     # fd lets a name through when its pattern finds it (a regex, or a glob with -g; on the whole path with -p) and
     # it ends in one of the -e extensions.
     name = path.rpartition("/")[2]
-    target = path if flags & {"-p", "--full-path"} else name
     if exts and not any(name.lower().endswith("." + e.lstrip(".").lower()) for e in exts):
         return False
-    if flags & {"-g", "--glob"}:
-        return fnmatch.fnmatchcase(target, pattern)
-    try:
-        return re.search(pattern, target, re.IGNORECASE) is not None
-    except re.error:
+    if not pattern or flags & {"?", "-p", "--full-path"}:  # -p matches the absolute path
         return True
+    if flags & {"-g", "--glob"}:
+        return _glob_keeps(name, pattern, False)
+    return not _PLAIN_RE.fullmatch(pattern) or re.search(pattern, name, re.IGNORECASE) is not None
 
 
 def _fd_names(rest: list[str]) -> list[str]:
@@ -1452,7 +1464,7 @@ def _fd_names(rest: list[str]) -> list[str]:
     # (``fd operator lab`` names lab/ri/ri-operator.key).
     pos, got, flags = _fd_args(rest)
     pattern = pos[0] if pos else ""
-    filtered = bool(got["ext"]) or bool(re.sub(r"[.*?^$+]", "", pattern))
+    filtered = bool(got["ext"]) or bool(re.sub(r"[.*?^$+]", "", pattern)) or "?" in flags
     hidden = not filtered and any(_FD_HIDDEN.fullmatch(f) for f in flags)
     base = got["base"][-1].rstrip("/") if got["base"] else ""
     out = []
@@ -1474,6 +1486,7 @@ def _lister_names(verb: str, rest: list[str]) -> list[str]:
         return _fd_names(rest)
     ops = [a for a in rest if not a.startswith("-")]
     if verb == "ls":  # a folder operand (or none) lists the names inside it; a glob or -d prints the operands
+        hidden = hidden or any(re.fullmatch(r"-[a-zA-Z0-9]*f[a-zA-Z0-9]*", a) for a in rest)
         inside = not any(re.fullmatch(r"-[a-zA-Z0-9]*d[a-zA-Z0-9]*", a) for a in rest) and (
             not ops or any(not _GLOB.search(a) for a in ops))
         return [*ops, *(["*", *([".*"] if hidden else [])] if inside else [])]
@@ -1504,19 +1517,17 @@ def _find_tests(rest: list[str], kept: list[int], kinds: set[str]) -> list[tuple
             if rest[j] in kinds and re.sub(r"[*?./]", "", rest[j + 1])]
 
 
-def _find_keeps(path: str, names: list, paths: list, regexes: list) -> bool:
-    # A path passes a find whose tests of each kind let it through (tests of one kind are read as alternatives).
+def _glob_keeps(name: str, pattern: str, icase: bool) -> bool:
+    return not _PLAIN_GLOB.fullmatch(pattern) or _find_match(name, pattern, icase)
+
+
+def _find_keeps(path: str, names: list, paths: list, regexes: list, union: bool) -> bool:
+    # A path passes a find whose tests of each kind let it through (tests of one kind are read as alternatives, all
+    # of them with a ``-o``); a -regex (emacs syntax by default) is not read and lets everything through.
     base = path.rpartition("/")[2]
-    return ((not names or any(_find_match(base, t, i) for t, i in names))
-            and (not paths or any(_find_match(path, t, i) for t, i in paths))
-            and (not regexes or any(_regex_full(t, path, i) for t, i in regexes)))
-
-
-def _regex_full(pattern: str, path: str, icase: bool) -> bool:
-    try:
-        return re.fullmatch(pattern, path, re.IGNORECASE if icase else 0) is not None
-    except re.error:
-        return True
+    kinds = [[_glob_keeps(base, t, i) for t, i in names], [_glob_keeps(path, t, i) for t, i in paths],
+             [True for _ in regexes]]
+    return any(any(k) for k in kinds) if union else all(any(k) for k in kinds if k)
 
 
 def _find_names(rest: list[str]) -> list[str]:
@@ -1531,6 +1542,7 @@ def _find_names(rest: list[str]) -> list[str]:
     names = [rest[j + 1] for j in kept if rest[j] in _FIND_NAME]
     paths = [rest[j + 1] for j in kept if rest[j] in _FIND_PATH]
     tests = [_find_tests(rest, kept, kinds) for kinds in (_FIND_NAME, _FIND_PATH, _FIND_REGEX)]
+    union = any(a in ("-o", "-or") for a in rest[end:])
     out = []
     for start in starts:
         top = start.rstrip("/") + "/"
@@ -1541,7 +1553,7 @@ def _find_names(rest: list[str]) -> list[str]:
         # '*env*'`` reaches ``./.env``, ``find lab -path '*ri-op*'`` lab/ri/ri-operator.key); without a test those of
         # this machine below it
         reach = _secret_reach(start) if any(tests) else _secret_under(start)
-        out += [start, *under, *(f for f in reach if _find_keeps(f, *tests))]
+        out += [start, *under, *(f for f in reach if _find_keeps(f, *tests, union))]
     return out
 
 
@@ -1648,11 +1660,11 @@ def _sub_spans(text: str) -> list[tuple[int, int]]:
     return [] if spans == [(0, len(text))] else spans
 
 
-def _put_in(text: str, spans: list[tuple[int, int]], name: str) -> list[str]:
+def _put_in(text: str, spans: list[tuple[int, int]], names: tuple[str, ...]) -> str:
     out, last = "", 0
-    for a, b in spans:
+    for (a, b), name in zip(spans, names, strict=True):
         out, last = out + text[last:a] + name, b
-    return [out + text[last:]]
+    return out + text[last:]
 
 
 def _fed(redirs: list, words: list[_W]) -> list[str]:
@@ -2068,13 +2080,16 @@ class _E:
             for spelled in _expansions(w.text, self.values)[1:]:
                 if not (_prose(spelled) or "$(" in spelled or "`" in spelled):
                     self.secret_glob(spelled, cwds)
+        named = _named(w)
         spans = _sub_spans(w.text)
-        for name in _named(w):
-            # ``cat ~/.codex/$(ls ~/.codex)`` reads ~/.codex/auth.json: the name in place of the substitution
-            for t in {name, *(_put_in(w.text, spans, name) if spans else ())}:
-                self.path_hit(t, cwds, False)
-                if _GLOB.search(t):
-                    self.secret_glob(t, cwds)
+        options = [*dict.fromkeys(named), "*"]
+        self.spend(min(len(options) ** len(spans), BUDGET + 1) if spans else 0)
+        # ``cat ~/.codex/$(ls ~/.codex)`` reads ~/.codex/auth.json: the names in place of the substitutions
+        placed = [_put_in(w.text, spans, combo) for combo in itertools.product(options, repeat=len(spans))] if spans else []
+        for t in {*named, *placed}:
+            self.path_hit(t, cwds, False)
+            if _GLOB.search(t):
+                self.secret_glob(t, cwds)
 
     # -- the tree ------------------------------------------------------------------------------------------------
     def ev(self, node: tuple, st: tuple) -> tuple:
@@ -2144,14 +2159,19 @@ class _E:
         # ``echo DIR | xargs rm -rf``: the command runs with the words the pipe writes as its arguments.
         texts = [w.text for w in node[2]]
         i, _c, _s = _unwrap(texts)
-        if not made or "xargs" not in (Path(t).name for t in texts[:i]):
+        if "xargs" not in (Path(t).name for t in texts[:i]):
+            return
+        for w in node[2][:i]:  # ``xargs -a ~/.codex/$(ls ~/.codex)`` reads the file it names
+            if w.subs:
+                self.secret_names(w, st[0])
+        if not made:
             return
         words = [t for text in made for t in text.split()]
         if len(words) > 64:  # beyond what is read word by word: a later word could be the path
             self.spend(BUDGET + 1)
         mark = _xargs_mark(texts[:i])
         # an option value read from a substitution (``-a <(find ...)``) is fed in already: not again in the command
-        head = [_word("-") if w.subs else w for w in node[2][:i]]
+        head = [_word(w.text) if w.subs else w for w in node[2][:i]]
         if mark is None:
             cmd = head + node[2][i:] + [_word(tok) for tok in words]
         else:  # ``xargs -I{} cp {} DEST``: each word takes the place of the mark
