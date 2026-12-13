@@ -110,8 +110,8 @@
 {"cwd": "@W@", "cmd": "cd /tmp/claude-1000/s/abc/scratchpad/ri && mkdir -p ../tmp && TMPDIR=../tmp ls ../tmp"}
 {"cwd": "@W@", "cmd": "S=/tmp/claude-1000/s/abc/scratchpad && cd @W@/LEVI/@lab@ && cat levi-hub/NOTES.md >> $S/out.txt"}
 {"cwd": "@W@", "cmd": "cd @W@/LEVI/@lab@ && tail -5 levi-hub/LIMITS.md; cat >> levi-hub/LIMITS.md <<'EOF'\n\n## one more\nEOF"}
-{"cwd": "@W@/LEVI", "cmd": "cd @W@/LEVI/@lab@/worktrees/x && git log --oneline -1 | cat; git status --short | wc -l; timeout 9 nice -n 19 bun run test > .state/tmp/out.txt 2>&1; tail -3 .state/tmp/out.txt"}
-{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/x && git status --short; rm -rf .state/tmp/old; ls .state/tmp"}
+{"cwd": "@W@/LEVI", "cmd": "cd @W@/LEVI/@lab@/worktrees/x || exit 1; git log --oneline -1 | cat; git status --short | wc -l; timeout 9 nice -n 19 bun run test > .state/tmp/out.txt 2>&1; tail -3 .state/tmp/out.txt"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/x && git status --short && rm -rf .state/tmp/old && ls .state/tmp"}
 {"cwd": "@W@", "cmd": "cd $ABL && ./make_run.sh A 1 && cd runs/A-1/repo && git log --oneline && du -sh .. ; tail -2 ../dev-env.log"}
 {"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "cd @W@/LEVI/@lab@/worktrees && for w in a b; do (cd $w && ../x/.venv/bin/python -m pytest -q); done"}
 {"cwd": "@W@/LEVI/@lab@/levi-hub", "cmd": "S=/tmp/claude-1000/s/abc/scratchpad && PY=../worktrees/x/.venv/bin/python && git worktree add -q --detach ../levi-hub-base HEAD"}
@@ -126,3 +126,7 @@
 {"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "python3 - <<'EOF'\nfrom pathlib import Path\nPath('tests/t.py').write_text(\"rm -rf LEVI/.state/x\\n\")\nEOF"}
 {"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "time (nice -n 19 taskset -c 4-7 uv run --no-sync pytest -q -p no:cacheprovider -n 4 tests 2>&1 | tail -2)"}
 {"cwd": "@W@/LEVI/@lab@/worktrees/x", "cmd": "git status --short && time (PYTHONDONTWRITEBYTECODE=1 .venv/bin/python scripts/check_norms.py; echo rc=$?)"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/x || { echo gone; exit 1; }; rm -rf .state/tmp/old"}
+{"cwd": "@W@/LEVI", "cmd": "grep -rn -f patterns.txt scripts docs | head"}
+{"cwd": "@W@/LEVI", "cmd": "ls {a,b}{c,d}{e,f}; echo {1,2,3}"}
+{"cwd": "@W@/LEVI", "cmd": "echo \"${HOME}/notes\" > /tmp/claude-1000/out.txt"}

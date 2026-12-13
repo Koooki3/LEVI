@@ -1183,3 +1183,24 @@
 {"cwd": "@W@/data_robot", "cmd": "touch 'a; b'", "kind": "refused-throughout"}
 {"cwd": "@W@/data_robot", "cmd": "touch \\;", "kind": "reopened"}
 {"cwd": "/tmp", "cmd": "cd ~marvel/work/wenkai/LEVI && rm -rf .state/x", "kind": "refused-throughout"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo && pytest -q; rm -rf .state/tmp", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo && ls\nrm -rf .state/tmp", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo && pytest\nrm -rf .state/tmp/*", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cd @W@/LEVI/@lab@/worktrees/typo && git status; echo x > .state/note.txt", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo && git status; cat > .state/tmp/x.json <<'EOF'\n{}\nEOF", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cd lab/worktrees/typo || echo skipped; rm -rf .state/tmp", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cat <<'EOF' | python3\nimport shutil\nshutil.rmtree('.state/x')\nEOF", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil; shutil.rmtree(\".state/x\")' | python3", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "printf 'import shutil\\nshutil.rmtree(\".state/x\")\\n' | python3", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import os; os.remove(\"@W@/data_robot/a\")' | .venv/bin/python", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cat <<'EOF' | python3\nprint(open('@H@/.codex/auth.json').read())\nEOF", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "echo \"print(open('.env').read())\" | python3", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "echo 'import shutil; shutil.rmtree(\".state/x\")' | nice -n 5 python3 -", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "python3 - .state/x <<'EOF'\nimport shutil,sys\nshutil.rmtree(sys.argv[1])\nEOF", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' .state/x", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "grep -f .env app.log", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "grep -rf .env .", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "grep -nf ../.env app.log", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "echo x >> \"${HOME}/.claude/CLAUDE.md\"", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "cp /tmp/x ${HOME}/.codex/config.toml", "kind": "review-1213"}
+{"cwd": "@W@/LEVI", "cmd": "rm -rf $(echo {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n}{o,p})", "kind": "review-1213"}

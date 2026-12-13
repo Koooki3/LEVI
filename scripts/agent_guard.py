@@ -730,7 +730,6 @@ class _P:
                 pass
             else:
                 self.i += 1
-                continue
             t.append(s[k:self.i])
         raise _Unparsed(f"unterminated {o}")
 
@@ -953,14 +952,19 @@ def _abs_at(word: str, cwd: str) -> str:
 
 
 def _braces(word: str) -> list[str]:
-    # the words a shell makes of `a{b,c}d` (at most 64)
-    m = re.search(r"\{([^{}]*,[^{}]*)\}", word)
-    if not m:
-        return [word]
-    out: list[str] = []
-    for alt in m.group(1).split(","):
-        out += _braces(word[:m.start()] + alt + word[m.end():])
-    return out[:64]
+    # the words a shell makes of `a{b,c}d`; more than 64 of them are refused, before they are made
+    todo, out = [word], []
+    while todo:
+        w = todo.pop()
+        m = re.search(r"\{([^{}]*,[^{}]*)\}", w)
+        if m:
+            todo += [w[:m.start()] + alt + w[m.end():] for alt in m.group(1).split(",")]
+        else:
+            out.append(w)
+        if len(todo) + len(out) > 64:
+            raise _Refused(_refuse("complex", "a brace list expands to more than 64 words: write the words out or "
+                                   "put the command in a script file"))
+    return out
 
 
 @functools.lru_cache(maxsize=1 << 14)
@@ -992,12 +996,24 @@ def _glob_hit(path: str) -> bool:
                for root in _RO_ROOTS)
 
 
+def _py_writes(text: str) -> bool:
+    return bool(re.search(r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]", text))
+
+
 @functools.lru_cache(maxsize=256)
 def _py_paths(text: str) -> tuple[str, ...]:
     # The path-like tokens of a python text that removes or writes something (empty when it does not).
-    if not re.search(r"rmtree|unlink|os\.remove|write_text|write_bytes|open\([^)]*['\"][wa]", text):
-        return ()
-    return tuple(dict.fromkeys(PY_PATHS.findall(text)))
+    return tuple(dict.fromkeys(PY_PATHS.findall(text))) if _py_writes(text) else ()
+
+
+def _py_argv(atext: list[str]) -> list[str]:
+    # The operands an inline python script (``-c CODE`` or ``-`` and a heredoc) is given in sys.argv.
+    for k, a in enumerate(atext):
+        if a == "-c":
+            return [x for x in atext[k + 2:] if not x.startswith("-")]
+        if a == "-":
+            return [x for x in atext[k + 1:] if not x.startswith("-")]
+    return []
 
 
 def _py_code(atext: list[str], data: set[int]) -> list[str]:
@@ -1181,6 +1197,30 @@ def _shell_kind(args: list[_W]) -> tuple[str, _W | None]:
     return ("file", rest[0]) if rest and not s_mode else ("stdin", None)
 
 
+def _exits(node: tuple) -> bool:
+    # The command ends the shell or the function: ``exit``, ``return``, or a group whose last command does.
+    k = node[0]
+    if k == "simple":
+        return bool(node[2]) and node[2][0].text in ("exit", "return")
+    if k == "group":
+        return _exits(node[1])
+    if k == "list":
+        return _exits(node[1][-1][0])
+    return k == "andor" and _exits(node[2][-1][1] if node[2] else node[1])
+
+
+def _stdin_interp(node: tuple) -> str:
+    # The interpreter (python, node ...) a simple command runs on a script it reads from stdin, else the empty string.
+    texts = [w.text for w in node[2]]
+    i, _c, _s = _unwrap(texts)
+    if i >= len(texts) or not INTERP.fullmatch(Path(texts[i]).name):
+        return ""
+    rest = texts[i + 1:]
+    if any(a in ("-c", "-e", "-E") for a in rest) or any(not a.startswith("-") and a != "/dev/stdin" for a in rest):
+        return ""
+    return Path(texts[i]).name
+
+
 def _stdin_shell(node: tuple) -> bool:
     texts = [w.text for w in node[2]]
     i, _c, _s = _unwrap(texts)
@@ -1229,18 +1269,22 @@ _GREP_VALUE_OPTS = frozenset({"-A", "-B", "-C", "-m", "-g", "-t", "-T", "-d", "-
 def _grep_patterns(args: list[_W]) -> set[int]:
     # Indexes of the words that are search patterns, not files: the values of ``-e``, else the first operand when
     # another follows (``grep .`` alone may be a directory given to a recursive search).
-    pats, pos, k = set(), [], 0
+    pats, pos, k, from_file = set(), [], 0, False
     while k < len(args):
         a = args[k].text
-        if a in ("-e", "--regexp") and k + 1 < len(args):
+        cluster = re.fullmatch(r"-[a-zA-Z]+", a)
+        if (a in ("-e", "--regexp") or (cluster and a[-1] == "e")) and k + 1 < len(args):
             pats.add(k + 1)
+            k += 1
+        elif a in ("-f", "--file") or (cluster and a[-1] == "f"):  # the value is a file to read: a path
+            from_file = True
             k += 1
         elif a in _GREP_VALUE_OPTS:
             k += 1
         elif not a.startswith("-"):
             pos.append(k)
         k += 1
-    return pats or ({pos[0]} if len(pos) > 1 else set())
+    return pats or ({pos[0]} if len(pos) > 1 and not from_file else set())
 
 
 def _sed_long(args: list[_W], i: int, scripts: set[int]) -> tuple[int, bool, bool]:
@@ -1407,8 +1451,9 @@ class _E:
     # ``pushd`` stack. A relative path is read from the directory the command runs in and from nowhere else. After a
     # ``cd`` the shell may not have moved (the target may not exist), so a ``cd`` adds its target to the set, the old
     # directory staying in it with a leading ``?`` (suspected: it counts for the protected roots, not for ``..`` out of
-    # the workspace); the command after ``cd X &&`` runs in X only, and so does what follows the whole list, since
-    # the ``&&`` is how the author stops on a failed ``cd``; after ``a || b`` a ``&&`` runs in what either side left.
+    # the workspace); the command after ``cd X &&`` runs in X only, but what follows the list (``; B``) runs where
+    # the shell is after a failed ``cd`` too, except after ``cd X || exit``; after ``a || b`` a ``&&`` runs in what
+    # either side left.
     # A ``cd`` the guard cannot follow (``cd -``, ``cd $VAR``, a ``cd`` in a loop, ``popd``) or that a pipe stage may
     # have run elsewhere leaves the state UNKNOWN: every directory reached so far, the workspace and LEVI, all
     # suspected. A path spelled from the workspace (``LEVI/.state/x``, ``data_robot/x``) is also read from it. A subshell, ``$( )`` and a child shell keep their ``cd`` to themselves. The command runs
@@ -1429,7 +1474,7 @@ class _E:
         self.late: frozenset = frozenset()
         self.done: set[tuple] = set()
         self.okst: tuple | None = None
-        self.exact: tuple | None = None  # the state after a ``cd X`` that heads a ``&&`` list: X only
+        self.exact: tuple | None = None  # the state after a ``cd X`` (X only), read by ``cd X || exit``
         self.exact_new: tuple | None = None
 
     def run(self, cmd: str) -> None:
@@ -1610,15 +1655,13 @@ class _E:
     def ev_andor(self, node: tuple, st: tuple) -> tuple:
         cur = self.ev(node[1], st)
         succ, fail = self.okst or cur, cur  # where the list so far may stand with status 0, and with another status
-        # a ``cd`` that cannot fail leaves the old directory only to an ``||`` branch: after the list it is gone
-        end = self.exact if node[2] and node[2][0][0] == "&&" and self.exact else fail
+        stays = self.exact if len(node[2]) == 1 and node[2][0][0] == "||" and _exits(node[2][0][1]) else None
         for op, child in node[2]:
             cur = self.ev(child, succ if op == "&&" else fail)
             ok = self.okst or cur
             succ, fail = (ok, self.join(fail, cur)) if op == "&&" else (self.join(succ, ok), cur)
-            end = self.join(end, cur) if op == "&&" else cur
         self.okst = self.exact = None
-        return self.join(succ, end)
+        return stays or self.join(succ, fail)  # ``cd X || exit``: the shell is in X or gone
 
     def ev_pipe(self, node: tuple, st: tuple) -> tuple:
         stages = node[1]
@@ -1626,6 +1669,11 @@ class _E:
         for k in range(last_shell):
             for text in _produced(stages[k]):
                 self.feed(text, st)
+        for k, stage in enumerate(stages):
+            for s in _simples(stage):
+                verb = _stdin_interp(s)
+                for text in (t for j in range(k) for t in _produced(stages[j])) if verb else ():
+                    self.interp_text(verb, text, st[0] | self.late)
         n0, start = self.cds, st
         for s in stages[:-1]:
             self.ev(s, start)
@@ -1881,6 +1929,12 @@ class _E:
                         self.feed(text, run_st)
         return docs
 
+    def interp_text(self, verb: str, text: str, run: frozenset) -> None:
+        # A script an interpreter reads from stdin: its words are read as text and, for python, its writes as paths.
+        self.text_hit(text)
+        if verb.startswith("python") and any(self.protected(t, run, False) for t in _py_paths(text)):
+            raise _Refused(_refuse("read-only", RO_WHY))
+
     def feed_docs(self, docs: list[str], kind: str, script_file: str, run_st: tuple) -> None:
         run = run_st[0]
         for text in docs:
@@ -1945,7 +1999,8 @@ class _E:
             return True
         if INTERP.fullmatch(verb) and verb.startswith("python"):
             text = "\n".join([*_py_code(atext, data), *docs])
-            return any(self.protected(t, run, False) for t in _py_paths(text))
+            return any(self.protected(t, run, False) for t in _py_paths(text)) or (
+                _py_writes(text) and any(self.protected(t, run, True) for t in _py_argv(atext)))
         return False
 
     def blind_walk(self, verb: str, args: list[_W], atext: list[str], data: set[int], run: frozenset) -> None:

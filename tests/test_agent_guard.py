@@ -295,6 +295,11 @@ WORST_UNDER_THE_LIMIT = {
     "python segments + paths": _python_head("python3 rmtree;", 150, "a/b "),
     "python; x390 + long word + push": "python;" * 390 + "a" * 5433 + " rmtree; git push origin main",
     "deepest allowed nesting": _nested(guard.MAX_NESTING, "$(echo "),
+    # 2**24 expansions before the brace bound (16 s; a hook timeout lets the call through)
+    "24 brace pairs": "ls " + "{a,b}" * 24 + "; rm -rf LEVI/.state/x",
+    "brace pairs in every word": _fill("ls ", "{a,b}{c,d}{e,f}{g,h}{i,j}{k,l}x/y "),
+    "brace words with 6 groups": _fill("rm ", "{a,b}{c,d}{e,f}{g,h}{i,j}{k,l}/.state "),
+    "brace pairs in a loop": _fill("for i in a b; do cd {a,b}{c,d}; ", "ls {e,f}{g,h}{i,j}; "),
 }
 
 
@@ -303,6 +308,12 @@ def test_the_slowest_inputs_under_the_limit_are_decided_in_under_a_second(name):
     cmd = WORST_UNDER_THE_LIMIT[name]
     assert len(cmd.encode()) <= guard.MAX_INPUT_BYTES
     assert _check_cpu_seconds(cmd)[0] < 1.0
+
+
+def test_a_brace_list_that_expands_past_64_words_is_refused_as_complex():
+    hit = guard.check_bash("ls " + "{a,b}" * 24, ENV)
+    assert hit is not None and hit[0] == "complex" and "64" in hit[1], hit
+    assert guard.check_bash("ls " + "{a,b}" * 6, ENV) is None
 
 
 def test_a_long_word_before_a_push_does_not_hide_the_push():
@@ -379,7 +390,7 @@ def test_every_command_the_reviews_found_open_stays_refused():
     # them; `refused-throughout`: every version refused them). A change that lets one through is a regression: fix the
     # guard, or remove the entry with a reason in the commit.
     rows = _corpus("agent_guard_refusals.jsonl")
-    assert len(rows) >= 1185
+    assert len(rows) >= 1206
     allowed = [(row["cwd"], row["cmd"]) for row in rows if guard.check_bash(row["cmd"], {"PWD": row["cwd"]}) is None]
     assert not allowed, f"{len(allowed)} corpus commands are allowed again, first: {allowed[:3]}"
 
@@ -390,7 +401,7 @@ def test_the_ordinary_commands_of_the_reviews_stay_allowed(cwd):
     # operators at the end of a line, and the false refusals of 2026-12-13: a hub note that quotes a dot-env probe, a
     # heredoc about the user-level agents directory, a sed replacement with a tilde path).
     rows = _corpus("agent_guard_allowed.jsonl")
-    assert len(rows) >= 128
+    assert len(rows) >= 132
     # a row with its own cwd is the place where that shape of command was refused wrongly
     refused = [(row["cmd"], guard.check_bash(row["cmd"], {"PWD": row.get("cwd", cwd)})) for row in rows]
     refused = [(cmd, hit[1][:90]) for cmd, hit in refused if hit is not None]
