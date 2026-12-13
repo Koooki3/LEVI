@@ -198,10 +198,15 @@ def test_the_comparison_command_reports_each_file(videos, tmp_path, capsys):
 
 def test_the_benchmark_reports_both_pixel_methods(tmp_path, monkeypatch):
     monkeypatch.delenv("LEVI_PIXEL_STATS", raising=False)
-    out = bench.run(["pixels"], frames=20, size="160x120", repeat=1, scratch=tmp_path)
+    # 160x120 timed once was 30-60 ms a method and 1.25x apart at best, so CI load flipped the order
+    # (FLAKY-PIXEL-STATS-BENCH-1213); at 320x240 the fastest of three runs was 3.5x apart or more
+    out = bench.run(["pixels"], frames=20, size="320x240", repeat=3, scratch=tmp_path)
     case = out["cases"]["pixels"]
     assert case["within_tolerance"] and case["max_abs_diff"] <= TOLERANCE
-    assert set(case["methods"]) == {"float", "histogram"} and case["speedup"] > 1
+    assert set(case["methods"]) == {"float", "histogram"}
+    times = {m: case["methods"][m]["median_s"] for m in ("float", "histogram")}
+    assert case["speedup"] == round(times["float"] / times["histogram"], 2)
+    assert case["methods"]["float"]["min_s"] > case["methods"]["histogram"]["min_s"]
     import os
 
     assert "LEVI_PIXEL_STATS" not in os.environ  # the override is undone
