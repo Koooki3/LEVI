@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -305,7 +306,9 @@ def test_the_slowest_inputs_under_the_limit_are_decided_in_under_a_second(name):
 
 def test_a_long_word_before_a_push_does_not_hide_the_push():
     # 17.7 s of CPU before the python scan ran once per command: the hook timed out and the push went through
+    seconds = time.process_time()
     hit = guard.check_bash(WORST_UNDER_THE_LIMIT["python; x390 + long word + push"], ENV)
+    assert time.process_time() - seconds < 1.0
     assert hit is not None and hit[0] == "push"
 
 
@@ -315,6 +318,19 @@ def test_python_writes_into_protected_paths_are_still_found_after_the_scan_was_c
     # the cache key holds the working directory: the same text decides differently in another one
     assert guard.check_bash("python3 -c 'import shutil; shutil.rmtree(\"sub/x\")'", {"PWD": f"{W}/data_robot"})[0] == "read-only"
     assert guard.check_bash("python3 -c 'import shutil; shutil.rmtree(\"sub/x\")'", ENV) is None
+
+
+def test_without_pwd_or_an_event_cwd_python_writes_resolve_against_the_process_directory(tmp_path):
+    # guard-cap review F6: the cached python scan once took a missing PWD as "", so a relative rmtree inside source
+    # data was let through while rm of the same path was refused
+    (tmp_path / "data_robot" / "sub").mkdir(parents=True)
+    env = {k: v for k, v in os.environ.items() if k != "PWD"} | {"LEVI_AGENT_WORKSPACE": str(tmp_path)}
+    for command in ("python3 -c 'import shutil; shutil.rmtree(\"sub/x\")'", "rm -r sub/x"):
+        event = {"tool_name": "Bash", "tool_input": {"command": command}}
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "agent_guard.py")], input=json.dumps(event),
+                              capture_output=True, text=True, check=False, timeout=10, env=env,
+                              cwd=tmp_path / "data_robot")
+        assert done.returncode == 2 and "[read-only]" in done.stderr, (command, done.returncode, done.stderr)
 
 
 def test_the_event_cwd_is_limited_like_every_other_parsed_string():

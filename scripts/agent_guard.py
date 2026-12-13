@@ -38,8 +38,9 @@ from pathlib import Path
 ROBOT_PORTS = (5000, 5001, 5100, 7470, 8000, 8010)
 # Fixed limits. The hook times out at 10 s and a timeout lets the call through, while the regex scans in
 # PORT_RX and the segment checks grow faster than the input (``a.a.a.`` took 12 s at 48 KB; at 8 KB the slowest known
-# input takes 0.4 s, see WORST_UNDER_THE_LIMIT in the tests). A longer or deeper-nested input is refused at once instead; the longest command in tests/test_agent_guard.py is 79 bytes and
-# the deepest nesting in it is 1, so a real command stays far below both.
+# input takes under 1 s, see WORST_UNDER_THE_LIMIT in the tests). A longer or deeper-nested input is refused at once
+# instead; the longest command in tests/test_agent_guard.py is 79 bytes and the deepest nesting in it is 1, so a real
+# command stays far below both.
 MAX_INPUT_BYTES = 8192
 MAX_NESTING = 8
 SHARED = ("franka_control",)  # shared infrastructure beside the workspace that may be read (workspace AGENTS.md)
@@ -286,7 +287,7 @@ def _check_segment(seg: list[str], raw: str, env: dict[str, str]) -> tuple[str, 
         return _refuse("read-only", "source data, the product .state and user-level agent config are read-only")
     if verb == "find" and any(a in ("-delete", "-exec", "-execdir") for a in args) and any(_protected(w, env) for w in words):
         return _refuse("read-only", "source data, the product .state and user-level agent config are read-only")
-    if verb.startswith("python") and _python_writes_protected(raw, env.get("PWD", "")):
+    if verb.startswith("python") and _python_writes_protected(raw, env.get("PWD", os.getcwd())):
         return _refuse("read-only", "source data, the product .state and user-level agent config are read-only")
     walks = verb in WALKERS or (verb == "ls" and any(re.fullmatch(r"-[a-zA-Z]*R[a-zA-Z]*", a) for a in args))
     if walks and env.get("LEVI_BLIND_ACCESS") != "1" and any(
