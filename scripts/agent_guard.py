@@ -1400,7 +1400,8 @@ _FD_EXEC = {"-x", "--exec", "-X", "--exec-batch"}
 
 def _fd_exec_at(a: str) -> bool:
     # ``-x``, ``--exec``, or a cluster that ends in one (``-Hx``)
-    return a in _FD_EXEC or re.fullmatch(r"-[a-zA-Z0-9]*[xX]", a) is not None
+    return a in _FD_EXEC or (re.fullmatch(r"-[a-zA-Z0-9]*[xX]", a) is not None
+                             and not any("-" + c in _FD_VALUE for c in a[1:-1]))
 _ALL_FLAG = re.compile(r"-[a-zA-Z0-9]*[aA][a-zA-Z0-9]*|--all|--almost-all")  # ls -1a, tree -a
 _FD_HIDDEN = re.compile(r"-[a-zA-Z0-9]*[Hu][a-zA-Z0-9]*|--hidden|--unrestricted")
 
@@ -1409,7 +1410,7 @@ def _secret_under(folder: str) -> list[str]:
     # The secret files of this machine below a folder given from ``~`` or ``/`` (``find ~/.codex`` names auth.json).
     if not folder.startswith(("~", "/")):
         return []
-    top = os.path.expanduser(folder).rstrip("/") + "/"
+    top = os.path.normpath(os.path.expanduser(folder)).rstrip("/") + "/"
     return [f for f in _SECRET_FILES if f.startswith(top)]
 
 
@@ -1438,9 +1439,8 @@ def _fd_args(rest: list[str]) -> tuple[list[str], dict[str, list[str]], set[str]
             flags.update("-" + c for c in a[1:-1] if not a.startswith("--"))
             break
         opt, eq, val = a.partition("=") if a.startswith("--") else (a, "", "")
-        if re.fullmatch(r"-[a-zA-Z0-9]{2,}", a):  # a cluster (``-Hg``): each flag, the last may take a value
-            flags.update("-" + c for c in a[1:])
-            opt = "-" + a[-1]
+        if re.fullmatch(r"-[a-zA-Z0-9]{2,}", a):  # a cluster (``-Hg``, ``-tx``): flags up to one that takes a value
+            opt, eq, val = _fd_cluster(a, flags)
         elif a.startswith("--") and not eq and opt not in _FD_VALUE and opt not in _FD_FLAGS:
             flags.add("?")  # an option the guard does not know may take the next word
         if not eq and opt in _FD_VALUE:
@@ -1453,6 +1453,17 @@ def _fd_args(rest: list[str]) -> tuple[list[str], dict[str, list[str]], set[str]
             pos.append(a)
         k += 1
     return pos, got, flags
+
+
+def _fd_cluster(a: str, flags: set[str]) -> tuple[str, str, str]:
+    # The flags of a cluster go into ``flags``; a flag that takes a value takes the rest of it (``-tx``: -t x), or
+    # the next word when it is last. Returned like a split ``--opt=value``.
+    for j, c in enumerate(a[1:], start=2):
+        if "-" + c in _FD_VALUE:
+            rest = a[j:]
+            return ("-" + c, "=" if rest else "", rest)
+        flags.add("-" + c)
+    return ("-" + a[-1], "", "")
 
 
 def _fd_match(path: str, pattern: str, flags: set[str], exts: list[str]) -> bool:
@@ -1530,72 +1541,162 @@ def _glob_keeps(name: str, pattern: str, icase: bool) -> bool:
     return not _PLAIN_GLOB.fullmatch(pattern) or _find_match(name, pattern, icase)
 
 
-_FIND_ACTIONS = {"-print", "-print0", "-printf", "-fprint", "-fprint0", "-fprintf", "-ls", "-fls", "-exec", "-execdir",
-                 "-ok", "-okdir", "-delete"}
+# find's expression, parsed by its grammar: ``,`` binds loosest, then -o, then -a (or two words side by side), then
+# ``!``; a primary takes the arguments its table gives, -exec / -ok run to their ``;`` or ``+``.
+_FIND_ARG0 = {"-true", "-false", "-empty", "-executable", "-readable", "-writable", "-nouser", "-nogroup", "-prune",
+              "-quit", "-depth", "-d", "-mount", "-xdev", "-follow", "-noleaf", "-daystart", "-ignore_readdir_race",
+              "-noignore_readdir_race", "-warn", "-nowarn", "-print", "-print0", "-ls", "-delete"}
+_FIND_ARG1 = {"-maxdepth", "-mindepth", "-regextype", "-files0-from", "-type", "-xtype", "-user", "-group", "-perm",
+              "-size", "-mtime", "-atime", "-ctime", "-mmin", "-amin", "-cmin", "-newer", "-anewer", "-cnewer",
+              "-samefile", "-inum", "-links", "-uid", "-gid", "-used", "-fstype", "-context", "-lname", "-ilname",
+              "-fprint", "-fprint0", "-fls", "-printf", *_FIND_NAME, *_FIND_PATH, *_FIND_REGEX}
+_FIND_ACTS = {"-print", "-print0", "-ls", "-delete", "-fprint", "-fprint0", "-fls", "-printf", "-fprintf", "-exec",
+              "-execdir", "-ok", "-okdir"}
+_FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
 
 
-def _find_branches(expr: list[str]) -> list[list[str]]:
-    # The alternatives of a find expression: its words split at the ``-o`` outside parentheses.
-    out, depth = [[]], 0
-    for a in expr:
-        depth += {"(": 1, ")": -1}.get(a, 0)
-        if depth == 0 and a in ("-o", "-or"):
-            out.append([])
-        else:
-            out[-1].append(a)
+class _FindSyntax(Exception):
+    pass
+
+
+class _FindParse:
+    def __init__(self, words: list[str]) -> None:
+        self.w, self.k = words, 0
+
+    def peek(self) -> str | None:
+        return self.w[self.k] if self.k < len(self.w) else None
+
+    def take(self) -> str:
+        if self.k >= len(self.w):
+            raise _FindSyntax
+        self.k += 1
+        return self.w[self.k - 1]
+
+    def comma(self) -> tuple:
+        node = self.alt()
+        while self.peek() == ",":
+            self.take()
+            node = (",", node, self.alt())
+        return node
+
+    def alt(self) -> tuple:
+        node = self.seq()
+        while self.peek() in ("-o", "-or"):
+            self.take()
+            node = ("-o", node, self.seq())
+        return node
+
+    def seq(self) -> tuple:
+        node = self.unary()
+        while self.peek() not in (None, ")", ",", "-o", "-or"):
+            if self.peek() in ("-a", "-and"):
+                self.take()
+            node = ("-a", node, self.unary())
+        return node
+
+    def unary(self) -> tuple:
+        a = self.take()
+        if a in ("!", "-not"):
+            return ("!", self.unary())
+        if a == "(":
+            node = self.comma()
+            if self.take() != ")":
+                raise _FindSyntax
+            return node
+        if a in _FIND_RUNS:
+            while self.take() not in (";", "+"):
+                pass
+            return ("act", a)
+        if a in _FIND_ARG0:
+            return ("act", a) if a in _FIND_ACTS else ("test", a, None)
+        if a in _FIND_ARG1 or re.fullmatch(r"-newer[aBcmt][aBcmt]", a):
+            arg = self.take()
+            return ("act", a) if a in _FIND_ACTS else ("test", a, arg)
+        if a == "-fprintf":
+            self.take()
+            self.take()
+            return ("act", a)
+        raise _FindSyntax  # a word the guard does not know: the find may print anything
+
+
+def _find_truth(node: tuple, path: str) -> set[bool]:
+    # What a test may answer for the path: a plain -name / -path pattern is read, -true / -false known, the rest may
+    # answer either way (-prune only stops the descent and is true).
+    test, pat = node[1], node[2]
+    if test in ("-true", "-prune"):
+        return {True}
+    if test == "-false":
+        return {False}
+    if test in _FIND_NAME | _FIND_PATH and _PLAIN_GLOB.fullmatch(pat):
+        subject = path.rpartition("/")[2] if test in _FIND_NAME else path
+        return {_find_match(subject, pat, test.startswith("-i"))}
+    return {True, False}
+
+
+def _find_eval(node: tuple, path: str, named: bool, memo: dict) -> tuple[frozenset, bool]:
+    # The answers (each with whether a name test said yes on the way) the expression may give for the path, and
+    # whether an action may run on it on a named way.
+    key = (id(node), named)
+    if key in memo:
+        return memo[key]
+    kind = node[0]
+    if kind == "test":
+        name_test = node[1] in _FIND_NAME | _FIND_PATH | _FIND_REGEX
+        out = (frozenset((r, named or (r and name_test)) for r in _find_truth(node, path)), False)
+    elif kind == "act":
+        out = (frozenset((r, named) for r in ({True, False} if node[1] in _FIND_RUNS else {True})), named)
+    elif kind == "!":
+        got, acts = _find_eval(node[1], path, named, memo)
+        out = (frozenset((not r, n) for r, n in got), acts)
+    else:
+        out = _find_pair(node, path, named, memo)
+    memo[key] = out
     return out
 
 
-def _group_end(expr: list[str], j: int) -> int:
-    depth = 0
-    for k in range(j, len(expr)):
-        depth += {"(": 1, ")": -1}.get(expr[k], 0)
-        if depth == 0:
-            return k
-    return len(expr)
+def _find_pair(node: tuple, path: str, named: bool, memo: dict) -> tuple[frozenset, bool]:
+    # ``A -a B`` runs B where A said yes, ``A -o B`` where A said no, ``A , B`` always and answers what B answers.
+    kind, left, right = node
+    got, acts = _find_eval(left, path, named, memo)
+    out = set()
+    for r, n in got:
+        if kind == "," or r == (kind == "-a"):
+            got_b, acts_b = _find_eval(right, path, n, memo)
+            out |= got_b
+            acts = acts or acts_b
+        else:
+            out.add((r, n))
+    return frozenset(out), acts
 
 
-def _test_drops(test: str, pat: str, path: str, negated: bool) -> bool:
-    # a -name / -path test the path fails (or, negated, passes); read only when the pattern is plain
-    if not _PLAIN_GLOB.fullmatch(pat) or not re.sub(r"[*?./]", "", pat):
-        return False
-    subject = path.rpartition("/")[2] if test in _FIND_NAME else path
-    return _find_match(subject, pat, test.startswith("-i")) == negated
-
-
-def _branch_drops(branch: list[str], path: str, printing: bool) -> bool:
-    # A branch leaves the path out: a test or a group at its top level the path fails, or it is a ``-prune`` branch
-    # while another one prints.
-    if printing and "-prune" in branch and not _FIND_ACTIONS & set(branch):
-        return True
-    j = 0
-    while j < len(branch) - 1:
-        k = j
-        while k > 0 and branch[k - 1] in ("!", "-not"):
-            k -= 1
-        negated = bool((j - k) % 2)
-        if branch[j] == "(":
-            end = _group_end(branch, j)
-            if not negated and _expr_drops(branch[j + 1:end], path, printing):
-                return True
-            j = end
-        elif branch[j] in _FIND_NAME | _FIND_PATH and _test_drops(branch[j], branch[j + 1], path, negated):
-            return True
-        j += 1
-    return False
-
-
-def _expr_drops(expr: list[str], path: str, printing: bool) -> bool:
-    return all(_branch_drops(b, path, printing) for b in _find_branches(expr))
+def _find_acts(node: tuple) -> bool:
+    return node[0] == "act" or (node[0] != "test" and any(_find_acts(x) for x in node[1:] if isinstance(x, tuple)))
 
 
 def _find_keeps(path: str, expr: list[str], relative: bool) -> bool:
-    # A path passes a find unless every alternative of its expression leaves it out; a -regex (emacs syntax by
-    # default), a negated group and a pattern that is not plain leave nothing out. Below a relative folder an
-    # alternative without a name test is not read as reaching a project secret (``find . -type f``, as without -o).
-    printing = bool(_FIND_ACTIONS & set(expr))
-    tests = _FIND_NAME | _FIND_PATH | _FIND_REGEX
-    return not all(_branch_drops(b, path, printing) or (relative and not tests & set(b)) for b in _find_branches(expr))
+    # The find may name the path: an action may run on it, or, without an action, the expression may answer yes.
+    # Below a relative folder only a way through a name test counts (``find . -type f`` is not read as reaching .env).
+    if not expr:
+        return not relative
+    tree = _find_tree(tuple(expr))
+    if tree is None:
+        return True
+    try:
+        got, acts = _find_eval(tree, path, not relative, {})
+    except RecursionError:  # nested too deep to read: it may print anything
+        return True
+    return acts or (not _find_acts(tree) and (True, True) in got)
+
+
+@functools.lru_cache(maxsize=64)
+def _find_tree(expr: tuple[str, ...]) -> tuple | None:
+    # The parsed expression, None when the guard cannot read it.
+    try:
+        parse = _FindParse(list(expr))
+        tree = parse.comma()
+    except (_FindSyntax, RecursionError):
+        return None
+    return tree if parse.peek() is None else None
 
 
 def _find_names(rest: list[str]) -> list[str]:

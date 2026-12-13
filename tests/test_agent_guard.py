@@ -668,6 +668,16 @@ NAMES_REFUSED = [
     "find ~/.codex -name zzz -o -path '/*' | xargs cat",
     "fdfind -Hx cat",
     "fdfind . lab -uX cat",
+    # re-review 20261214 r4: find's grammar (a -prune in a group, words that look like operators, an action before
+    # a test, the comma, an unknown primary) and a start spelled with . or ..
+    "find ~ \\( -name auth.json -prune \\) -print | xargs cat",
+    "find ~ -name ')' -o -print | xargs cat",
+    "find ~ -name auth.json -prune -o -name -print | xargs cat",
+    "find ~ -print -name zzz | xargs cat",
+    "find ~ -name zzz , -print | xargs cat",
+    "find ~ -exec cat {} \\; -name zzz",
+    "find ~ -name '*.py' -frobnicate | xargs cat",
+    "find ~/. -name auth.json | xargs cat",
 ]
 NAMES_ALLOWED = [
     "find . -name '*.py' | xargs grep -n foo",
@@ -697,6 +707,9 @@ NAMES_ALLOWED = [
     "find scripts -type f \\( -name '*.py' -o -name '*.sh' \\) -exec grep -l agent {} \\;",
     "find . \\( -path ./.git -o -path ./node_modules \\) -prune -o -type f -print | xargs wc -l",
     "fd --changed-after 1d -e py | xargs wc -l",
+    "fd -Htx py lab",
+    "find /tmp/claude-1000 \\( -name '*.tmp' -o -name '*.bak' \\) -exec rm -f {} +",
+    "find . -maxdepth 1 -name '*.md' -printf '%f\\n' | xargs wc -l",
 ]
 
 
@@ -710,6 +723,12 @@ def test_names_a_listing_hands_on_are_checked_for_secrets(cmd):
 def test_ordinary_listings_handed_on_stay_allowed(cmd):
     assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI/lab/worktrees/x"}) is None
     assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI"}) is None
+
+
+def test_a_deeply_nested_find_expression_is_read_as_naming_anything():
+    # a find nested past what the guard reads (recursion) may name any file: its secrets are candidates
+    hit = guard.check_bash("find ~ " + "\\( " * 400 + "-name zzz" + " \\)" * 400 + " | xargs cat", {"PWD": f"{W}/LEVI"})
+    assert hit is not None, hit
 
 
 def test_names_joined_into_an_exec_script_are_spent_before_they_are_made():
