@@ -20,6 +20,11 @@ from levi.live import analysis, cli, controller, fakevlm, jsonio, mirror
 from levi.live import config as live_config
 
 NAME = "pi05_fake__stack_the_plates"
+# Sleep between two looks at a condition a test waits for (the wait ends when it holds).
+WAIT_POLL_S = 0.02
+# How often a supervisor run to completion looks again: everything it waits for
+# is a local process or a fake, so a short poll finds it as soon as it is there.
+ONCE_POLL_S = 0.05
 
 
 class Env:
@@ -49,6 +54,7 @@ class Env:
         self.config = c
         cli.prepare(c)
         self.messages = []
+        self.once_poll_s = ONCE_POLL_S
         # Every supervisor and loop thread a test makes, stopped at teardown
         # whatever happened: a test that failed half-way must not leave a
         # worker process labelling (or a thread ticking) behind it.
@@ -65,6 +71,7 @@ class Env:
             ),
             log=lambda *a: self.messages.append(" ".join(map(str, a))),
         )
+        ctl.once_poll_s = self.once_poll_s
         self.controllers.append(ctl)
         return ctl
 
@@ -155,6 +162,28 @@ class Env:
                 warnings.warn(
                     f"a fake model server request thread outlived teardown: {left}"
                 )
+
+
+def wait_for(condition, seconds):
+    # True as soon as the condition holds, False after the scaled ``seconds``.
+    deadline = time.time() + scaled(seconds)
+    while not condition():
+        if time.time() >= deadline:
+            return False
+        time.sleep(WAIT_POLL_S)
+    return True
+
+
+def all_done(state):
+    demos = (state or {}).get("demos")
+    return bool(demos) and all(r.get("state") == "done" for r in demos.values())
+
+
+def supervisor_passes(ctl, passes):
+    # The loop clears ``wake`` when it has taken the request: one pass each time.
+    for _ in range(passes):
+        ctl.wake.set()
+        assert wait_for(lambda: not ctl.wake.is_set(), 30)
 
 
 @pytest.fixture
@@ -324,7 +353,7 @@ def test_restarting_continues_where_it_stopped_and_repeats_nothing(env):
         progress = jsonio.read(e.ws / "live/worker.json") or {}
         if progress.get("phase") in ("temporal", "anchored") and e.fake.calls:
             break
-        time.sleep(0.1)
+        time.sleep(WAIT_POLL_S)
     ctl.preempt("session", "test: the supervisor is killed mid-batch")
     ctl.running = False
     ctl.wake.set()
@@ -332,6 +361,11 @@ def test_restarting_continues_where_it_stopped_and_repeats_nothing(env):
     assert e.state()["current"] is not None  # the batch is remembered
     calls_before = len(e.fake.calls)
     e.fake.delay = 0
+    # The cut worker still holds the dataset for a moment. A supervisor that looks
+    # every few milliseconds ends its run while that worker is still labelling
+    # (it finds the dataset busy, then nothing to wait for); it looks at the pace
+    # a real `levi live --once` does. Open: levi/live/controller.py _loop.
+    e.once_poll_s = controller.Controller.once_poll_s
     e.run()
     state = e.state()
     assert {r["state"] for r in state["demos"].values()} == {"done"} and state[
@@ -433,7 +467,7 @@ def test_a_worker_killed_without_warning_does_not_hold_up_the_next_one(env):
     thread = e.start(ctl, once=True, max_seconds=120)
     deadline = time.time() + scaled(60)
     while time.time() < deadline and not (ctl.worker and e.fake.calls):
-        time.sleep(0.1)
+        time.sleep(WAIT_POLL_S)
     os.killpg(ctl.worker.pid, signal.SIGKILL)  # no pause, leases left behind
     thread.join(scaled(60))
     e.fake.delay = 0
@@ -452,7 +486,7 @@ def test_teardown_stops_a_batch_a_test_left_running(env):
     thread = e.start(ctl, once=True, max_seconds=240)
     deadline = time.time() + scaled(60)
     while time.time() < deadline and not (ctl.worker and e.fake.calls):
-        time.sleep(0.1)
+        time.sleep(WAIT_POLL_S)
     worker = ctl.worker
     assert worker is not None and worker.poll() is None
     e.close()  # what the fixture does after a failed assertion
@@ -512,20 +546,38 @@ def test_teardown_waits_for_a_request_the_fake_is_still_answering(env):
     """CI: a request sleeping in the fake's delay outlived teardown and the
     thread check failed. Teardown cuts the delay short and waits for the
     request thread, and does so well within the delay."""
-    after_stop = scaled(3)  # work left after the delay: only a join waits it
+    # Work left after the delay, held by the test: only a join waits for it.
+    after_delay, release = threading.Event(), threading.Event()
     e = env(
         delay=scaled(120),
-        fail=lambda n, payload: time.sleep(after_stop) or False,
+        fail=lambda n, payload: (
+            (after_delay.set(), release.wait(scaled(60)))[1] and False
+        ),
     )
     client = _ask_in_background(e)
     handlers = set(e.server.handler_threads)
     assert handlers
-    began = time.monotonic()
-    e.close()
-    took = time.monotonic() - began
-    assert not [t for t in handlers if t.is_alive()]  # no join: still in fail()
+    closing = threading.Thread(target=e.close, name="teardown-test-close")
+    closing.start()
+    try:
+        # Teardown cut the delay short (the request got past it), well within it ...
+        assert after_delay.wait(scaled(10))
+        # ... and then waits for the request thread, which is still in fail():
+        # once the listening socket is closed, the next thing teardown does is
+        # that wait.
+        closed = time.monotonic() + scaled(10)
+        while e.server.socket.fileno() != -1 and time.monotonic() < closed:
+            time.sleep(WAIT_POLL_S)
+        assert e.server.socket.fileno() == -1
+        closing.join(0.2)
+        assert closing.is_alive()
+        assert [t for t in handlers if t.is_alive()]
+    finally:
+        release.set()
+    closing.join(scaled(10))
+    assert not closing.is_alive()
+    assert not [t for t in handlers if t.is_alive()]
     assert e.fake.finished == 1
-    assert took < scaled(10)  # time.sleep(delay): about scaled(10), then fails
     client.join(scaled(10))
     assert not client.is_alive()
 
@@ -558,17 +610,16 @@ def test_a_new_episode_cancels_the_request_in_flight_and_the_batch_resumes_after
     thread = e.start(ctl, max_seconds=240)
     try:
         progress = lambda: jsonio.read(e.ws / "live/worker.json") or {}
-        deadline = time.time() + scaled(60)
-        while time.time() < deadline and not (
-            e.fake.started and progress().get("phase") in ("temporal", "anchored")
-        ):
-            time.sleep(0.1)
+        wait_for(
+            lambda: (
+                e.fake.started and progress().get("phase") in ("temporal", "anchored")
+            ),
+            60,
+        )
         assert e.fake.started, "the model never got a request while the policy was idle"
         flipped = time.time()
         e.rollouts.session("running")  # a new episode begins: the policy infers
-        deadline = time.time() + scaled(30)
-        while time.time() < deadline and progress().get("phase") != "gated":
-            time.sleep(0.1)
+        wait_for(lambda: progress().get("phase") == "gated", 30)
         assert progress().get("phase") == "gated", (
             e.messages,
             (e.ws / "live/logs/worker.log").read_text()[-1500:],
@@ -590,18 +641,12 @@ def test_a_new_episode_cancels_the_request_in_flight_and_the_batch_resumes_after
             f"cancelled {cut - flipped:.2f} s after running"
         )
         sent = e.fake.started
-        time.sleep(3)
+        supervisor_passes(ctl, 3)  # three more passes while the policy infers
         assert e.fake.started == sent  # nothing goes out while the policy infers
         assert not [c for c in e.records("changes") if c["status"] == "committed"]
+        e.fake.delay = 0  # the request in flight is checked; the rest need not wait
         e.rollouts.session("finished")  # the evaluation ends
-        deadline = time.time() + scaled(120)
-        while time.time() < deadline:
-            state = e.state() or {}
-            if state.get("demos") and all(
-                r.get("state") == "done" for r in state["demos"].values()
-            ):
-                break
-            time.sleep(0.5)
+        wait_for(lambda: (ctl.wake.set(), all_done(e.state()))[1], 120)
         assert {r["state"] for r in e.state()["demos"].values()} == {"done"}
         committed = [c for c in e.records("changes") if c["status"] == "committed"]
         assert (
@@ -679,10 +724,10 @@ def test_waiting_for_a_person_does_not_loop_and_a_person_s_commit_is_not_a_failu
     deadline = time.time() + scaled(120)
     while time.time() < deadline and started(ctl) < 2:
         ctl.tick()
-        time.sleep(0.3)
+        time.sleep(WAIT_POLL_S)
     while time.time() < deadline and ctl.worker is not None:
         ctl.tick()
-        time.sleep(0.3)
+        time.sleep(WAIT_POLL_S)
     ctl.tick()
     assert ctl.awaiting[NAME]["kind"] == "changes", (ctl.awaiting, e.messages[-8:])
     assert e.state()["awaiting"]["kind"] == "changes"
@@ -690,7 +735,6 @@ def test_waiting_for_a_person_does_not_loop_and_a_person_s_commit_is_not_a_failu
     for _ in range(6):
         ctl.awaiting[NAME]["at"] -= 1000
         ctl.tick()
-        time.sleep(0.2)
     assert started(ctl) == 2 and ctl.worker is None
     assert ctl.status()["datasets"][NAME]["state"] == "awaiting_approval"
     assert ctl.vllm.state == "stopped" or not ctl.vllm.mine()
@@ -709,7 +753,7 @@ def test_waiting_for_a_person_does_not_loop_and_a_person_s_commit_is_not_a_failu
             ctl.tick()
             if ctl.worker is None and ctl.awaiting.get(NAME, {}).get("kind") == kind:
                 return
-            time.sleep(0.4)
+            time.sleep(WAIT_POLL_S)
         raise AssertionError(("no wait for", kind, ctl.awaiting, e.messages[-5:]))
 
     settle("plan")
@@ -726,7 +770,7 @@ def test_waiting_for_a_person_does_not_loop_and_a_person_s_commit_is_not_a_failu
         ctl.tick()
         if ctl.worker is None and e.state()["demos"]["demo_0000"]["state"] == "done":
             break
-        time.sleep(0.4)
+        time.sleep(WAIT_POLL_S)
     row = e.state()["demos"]["demo_0000"]
     assert row["state"] == "done" and row["verdict"]["review"] == "auto"
     ctl.shutdown()
@@ -753,7 +797,7 @@ def test_a_worker_finding_a_person_s_wait_needs_no_model(env):
     deadline = time.time() + scaled(120)
     while time.time() < deadline and ctl.worker is not None:
         ctl.tick()
-        time.sleep(0.3)
+        time.sleep(WAIT_POLL_S)
     assert ctl.awaiting[NAME]["kind"] == "plan"
     assert not any("waiting for the model server" in m for m in e.messages)
     ctl.shutdown()

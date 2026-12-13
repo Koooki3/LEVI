@@ -7,7 +7,6 @@
     "tests/test_core_watch.py": 1,
     "tests/test_formats.py": 1,
     "tests/test_live_gpu_stop.py": 1,
-    "tests/test_live_pipeline.py": 1,
     "tests/test_live_service.py": 1,
     "tests/test_ollama_browser.py": 1,
     "tests/test_ollama_integration.py": 1,
