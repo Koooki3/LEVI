@@ -199,9 +199,13 @@ def test_a_crash_at_every_point_recovers_locked_without_repeating_anything(tmp_p
                 cfg=make_config(episodes=2),
                 crash_hook=crash_at(point, occurrence),
             )
-            if _crash_case(w, tried):
-                tried += 1
-                resumed += tried % 9 == 0 and w.orch.state != "COMPLETED"
+            if not _crash_case(w, tried):
+                # Occurrences are counted in the order the run reaches them: one
+                # it never reaches means no later one is reached either, and
+                # `tried == expected` below fails if this ever cut a point short.
+                break
+            tried += 1
+            resumed += tried % 9 == 0 and w.orch.state != "COMPLETED"
     assert tried == expected and resumed >= 5
 
 
