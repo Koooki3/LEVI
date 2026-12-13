@@ -319,6 +319,8 @@ def run_leg(leg: Leg, root: Path, env: dict[str, str], tools: Path) -> int:
     except RuntimeError as error:
         print(f"ci_legs: cannot run {leg.name}: {error}", flush=True)
         return 127
+    if leg.rerun:  # a junit file of an earlier run must not be read as this run's failures
+        (root / leg.junit).unlink(missing_ok=True)
     code = execute(leg.name, argv, leg.timeout, root, env)
     # Only a failed-tests exit (1) is rerun; a crash, a timeout or an interrupt is not a flaky test.
     if code == 1 and leg.rerun:

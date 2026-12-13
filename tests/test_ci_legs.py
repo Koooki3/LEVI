@@ -142,10 +142,10 @@ def run_legs(legs: list, expected: list[str], tmp_path: Path, extra_env: dict):
     code = (
         "import sys, pathlib, ci_legs\n"
         "legs = eval(sys.argv[1], vars(ci_legs))\n"
-        "sys.exit(ci_legs.run_legs(legs, eval(sys.argv[2]), pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[3]), {}))\n"
+        "sys.exit(ci_legs.run_legs(legs, eval(sys.argv[2]), pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4]), {}))\n"
     )
     env = {**os.environ, "PYTHONPATH": str(ROOT / "scripts"), **extra_env}
-    return subprocess.run([sys.executable, "-c", code, repr(legs), repr(expected), str(tmp_path)],
+    return subprocess.run([sys.executable, "-c", code, repr(legs), repr(expected), str(tmp_path), str(ROOT / "scripts")],
                           capture_output=True, text=True, env=env, check=False)  # fmt: skip
 
 
@@ -615,3 +615,22 @@ def test_a_helper_that_names_no_failed_test_never_leads_to_a_rerun_of_everything
     assert done.returncode == 1
     assert "helper named no failed test" in done.stdout
     assert not (root / "junit-rerun.xml").exists() and output == "failed=pytest\n"
+
+
+STALE_JUNIT = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest" tests="1" failures="1" errors="0" skipped="0">
+<testcase classname="test_old" name="test_from_an_earlier_run" file="test_old.py"><failure message="old">x</failure></testcase>
+</testsuite></testsuites>"""
+
+
+def test_a_junit_file_of_an_earlier_run_is_not_read_as_this_runs_failures(tmp_path):
+    # A pytest run that exits 1 without writing its junit file (killed before the write) must not
+    # make the leg rerun the failures of the previous run.
+    (tmp_path / "junit.xml").write_text(STALE_JUNIT)
+    (tmp_path / "junit-rerun.xml").write_text(STALE_JUNIT)
+    again = py(f"open({str(tmp_path / 'rerun-ran')!r}, 'w')")
+    item = ci_legs.Leg("pytest", py("raise SystemExit(1)"), env=(), rerun=again, junit="junit.xml")
+    done = run_legs([item], ["pytest"], tmp_path, {})
+    assert done.returncode == 1
+    assert "not rerun" in done.stdout and "cannot be named" in done.stdout
+    assert not (tmp_path / "rerun-ran").exists(), "the stale failure list was used for a rerun"
