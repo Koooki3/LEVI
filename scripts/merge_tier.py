@@ -63,8 +63,8 @@ CI_ENV = {
 NORMS = (
     "if git cat-file -e {base}:scripts/check_norms.py; then mkdir -p .state/tmp; "
     "git show {base}:scripts/check_norms.py > .state/tmp/check_norms.py; "
-    "uv run --no-sync python .state/tmp/check_norms.py --base {base}; "
-    "else uv run --no-sync python scripts/check_norms.py --base {base}; fi"
+    "uv run --no-sync python -I .state/tmp/check_norms.py --base {base}; "
+    "else uv run --no-sync python -I scripts/check_norms.py --base {base}; fi"
 )
 
 
@@ -135,6 +135,8 @@ def legs(base: str, bun: str, run_dir: Path, allow: tuple[str, ...] = ()) -> lis
         # python: CI's full job with the agent extra and the research group (RI)
         Leg("venv", ("uv", "sync", "--locked", "--group", "dev", "--group", "research", "--extra", "agent"),
             ci=("uv sync --locked --group dev --group research --extra agent",), timeout=1200),
+        Leg("research-import", (*UV, "python", "-c", "import ri"),
+            ci=('uv run --no-sync python -c "import ri"',)),
         Leg("pytest",
             (*UV, "pytest", "-n", "4", "--dist", "loadfile", "-p", "no:cacheprovider",
              "--basetemp=.state/tmp/merge/pt", f"--junitxml={run_dir / 'junit.xml'}",

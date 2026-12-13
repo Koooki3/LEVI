@@ -86,8 +86,9 @@ jobs:
       - run: python3 .claude/skills/engineering-workflow/scripts/ewk.py guard --base origin/main
       # Same changed files: no complexity, mocks, stubs, docstrings, defaults or listed Chinese
       # phrasings beyond what each file had at the merge base. The base's copy of the check runs
-      # when it has one, so a branch cannot loosen the rules it is checked by.
-      - run: if git cat-file -e origin/main:scripts/check_norms.py; then mkdir -p .state/tmp; git show origin/main:scripts/check_norms.py > .state/tmp/check_norms.py; uv run --no-sync python .state/tmp/check_norms.py --base origin/main; else uv run --no-sync python scripts/check_norms.py --base origin/main; fi
+      # when it has one, so a branch cannot loosen the rules it is checked by. python -I keeps the
+      # script's directory off sys.path: a committed .state/tmp/argparse.py would replace the module.
+      - run: if git cat-file -e origin/main:scripts/check_norms.py; then mkdir -p .state/tmp; git show origin/main:scripts/check_norms.py > .state/tmp/check_norms.py; uv run --no-sync python -I .state/tmp/check_norms.py --base origin/main; else uv run --no-sync python -I scripts/check_norms.py --base origin/main; fi
       - run: python3 scripts/check_skills.py
       - run: uv run --no-sync python scripts/no_extras_check.py imports
       - run: uv run --no-sync pytest --collect-only -q
@@ -150,6 +151,10 @@ jobs:
         timeout-minutes: 3
       # research: RI, pinned in uv.lock, for tests/test_ri_levi.py (docs/RESEARCH_WORKFLOW.md)
       - run: uv sync --locked --group dev --group research --extra agent
+        timeout-minutes: 10
+      # tests/test_ri_levi.py skips itself when ri is missing: fail here if the research group is
+      # dropped from the sync above, instead of the tests silently not running.
+      - run: uv run --no-sync python -c "import ri"
       - id: pytest
         run: >-
           uv run --no-sync pytest -n 4 --dist loadfile

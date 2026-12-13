@@ -364,6 +364,35 @@ def test_the_norms_leg_runs_the_base_copy_of_the_check_when_the_base_has_one(tmp
     assert bare.stdout.strip() == "BRANCH COPY"
 
 
+def test_the_base_copy_of_the_check_ignores_modules_planted_beside_it(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text('#!/bin/sh\nshift 2\nexec "$@"\n')
+    uv.chmod(0o755)
+    ident = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), *ident, *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    (repo / "scripts" / "check_norms.py").write_text("import argparse\nprint('REAL', argparse.__name__)\n")
+    git("add", "scripts")
+    git("commit", "-qm", "base check")
+    git("checkout", "-qb", "topic")
+    # A branch can force-add a file under the ignored .state; the copy is written next to it.
+    planted = repo / ".state" / "tmp"
+    planted.mkdir(parents=True)
+    (planted / "argparse.py").write_text("print('HIJACKED')\nraise SystemExit(0)\n")
+    git("add", "-f", ".state/tmp/argparse.py")
+    git("commit", "-qm", "plant")
+    done = run_norms(repo, bin_dir, "main")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "REAL argparse"
+
+
 def test_the_norms_leg_fails_when_the_base_copy_cannot_be_read(tmp_path):
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
