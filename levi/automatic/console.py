@@ -355,8 +355,8 @@ def latest(events):
     return last.to_state, last.reason, note
 
 
-# poll, not select: select raises ValueError for a descriptor of 1024 or more, which a long-running process or a
-# full-suite test worker reaches (PTY-FLAKE-FULLSUITE-1212). A hang-up counts as readable: the read then gets EOF.
+# poll, not select: select raises ValueError for a descriptor of 1024 or more, which a full-suite test worker reaches
+# when a test passes a pty it opened (PTY-FLAKE-FULLSUITE-1212). A hang-up counts as readable: the read then gets EOF.
 def _readable(fd: int, timeout: float) -> bool:
     poller = select.poll()
     poller.register(fd, select.POLLIN)
@@ -383,7 +383,8 @@ class StdinKeys:
         if char == "\x1b":
             # Arrow keys and the like send ESC + letters: not answers.
             while _readable(self.fd, 0.02):
-                os.read(self.fd, 1)
+                if not os.read(self.fd, 1):
+                    return "\x04"  # hung up right after the ESC: a readable EOF would loop here for ever
         return char
 
     def drain(self) -> str:

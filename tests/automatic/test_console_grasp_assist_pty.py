@@ -3,9 +3,12 @@ flush, so keys typed during a move are still there at the next prompt, an ``a`` 
 none of the others runs (re-review 2026-11-16: ``tty.setcbreak`` flushes on entry and canonical mode shows nothing
 before an Enter, so a drain outside cbreak reads nothing)."""
 
+import fcntl
 import os
 import pty
 import resource
+import subprocess
+import sys
 import time
 from types import SimpleNamespace as NS
 
@@ -62,12 +65,13 @@ def test_keys_on_a_descriptor_above_1023_are_read(pty_pair):
     # PTY-FLAKE-FULLSUITE-1212: select() raised "filedescriptor out of range" once a full-suite worker held 1024 fds
     master, slave = pty_pair
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-    high = 1500
-    if soft <= high:
-        if hard != resource.RLIM_INFINITY and hard <= high:
-            pytest.skip(f"RLIMIT_NOFILE hard limit {hard} is below {high}")
-        resource.setrlimit(resource.RLIMIT_NOFILE, (high + 1, hard))
-    os.dup2(slave, high)
+    if soft <= 1600:
+        if hard != resource.RLIM_INFINITY and hard <= 1600:
+            pytest.skip(f"RLIMIT_NOFILE hard limit {hard} is below 1600")
+        resource.setrlimit(resource.RLIMIT_NOFILE, (1601, hard))
+    high = fcntl.fcntl(
+        slave, fcntl.F_DUPFD, 1500
+    )  # the lowest free number from 1500: never closes an open one
     try:
         keys = C.StdinKeys(fd=high)
         with keys.cbreak(flush=False):
@@ -78,6 +82,35 @@ def test_keys_on_a_descriptor_above_1023_are_read(pty_pair):
             assert keys.poll(0.0) is None
     finally:
         os.close(high)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+ESCAPE_THEN_HANG_UP = """
+import os
+from levi.automatic import console
+read, write = os.pipe()
+os.write(write, b"\\x1b")
+os.close(write)
+print(repr(console.StdinKeys(fd=read).poll(1.0)))
+"""
+
+
+def test_an_escape_followed_by_a_hang_up_is_a_quit_not_an_endless_loop():
+    # console review: the ESC swallow loop read b"" for ever once the writer hung up right after the ESC; a child
+    # process, so the old code fails the test instead of spinning in the worker
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", ESCAPE_THEN_HANG_UP],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("StdinKeys.poll kept reading an EOF after an ESC")
+    assert done.returncode == 0 and done.stdout.strip() == repr("\x04"), (
+        done.stdout + done.stderr
+    )
 
 
 def bound_pty(tmp_path, master, slave):
