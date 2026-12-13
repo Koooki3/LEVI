@@ -321,18 +321,28 @@ def live(tmp_path, serve, demo_template, monkeypatch):
     return c, rollouts
 
 
+# The fake server and its stop script are local processes: look at them often.
+LOCAL_POLL_S = 0.02
+
+
+def fast_vllm(config, **kw):
+    vllm = gpumgr.Vllm(config, **kw)
+    vllm.health_ttl_s = vllm.stop_poll_s = LOCAL_POLL_S
+    return vllm
+
+
 def wait_for(predicate, seconds=20):
     deadline = time.time() + scaled(seconds)
     while time.time() < deadline:
         if predicate():
             return True
-        time.sleep(0.1)
+        time.sleep(LOCAL_POLL_S)
     return False
 
 
 def test_vllm_starts_sleeps_wakes_and_stops_only_what_it_started(live, serve):
     c, _ = live
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
     profile = c.vllm_profile()
     assert vllm.start(profile) and vllm.state == "starting" and vllm.mine()
     try:
@@ -349,7 +359,7 @@ def test_vllm_starts_sleeps_wakes_and_stops_only_what_it_started(live, serve):
         )
         assert vllm.poll() == "asleep" and vllm.mine()
         # A restarted supervisor finds it asleep and takes it back.
-        again = gpumgr.Vllm(c)
+        again = fast_vllm(c)
         assert again.state == "asleep" and again.mine()
         assert (
             again.wake()
@@ -366,7 +376,7 @@ def test_vllm_starts_sleeps_wakes_and_stops_only_what_it_started(live, serve):
 
 def test_a_fake_server_a_test_left_running_is_stopped_at_teardown(live):
     c, _ = live
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
     assert vllm.start(c.vllm_profile())
     assert wait_for(lambda: vllm.poll() == "ready")
     pid = vllm._pid()
@@ -378,7 +388,7 @@ def test_a_fake_server_a_test_left_running_is_stopped_at_teardown(live):
 def test_without_sleep_mode_there_is_no_sleeping(live):
     c, _ = live
     c.vllm.sleep_mode = False
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
     assert vllm.start(c.vllm_profile())
     try:
         assert wait_for(lambda: vllm.poll() == "ready")
@@ -392,7 +402,7 @@ def test_a_server_it_did_not_start_is_never_stopped_or_put_to_sleep(live):
     server, fake, port = fakevlm.serve(0)
     try:
         c.vllm.port = port
-        vllm = gpumgr.Vllm(c)
+        vllm = fast_vllm(c)
         assert vllm.external() and not vllm.mine()
         assert not vllm.sleep() and not fake.sleeping
         assert vllm.stop()  # nothing of ours to stop
@@ -431,6 +441,7 @@ def ctl(live, monkeypatch):
     machine = Machine()
     spawned = []
     ctl = controller.Controller(c, probes=machine.probes(), log=lambda *a: None)
+    ctl.vllm.health_ttl_s = ctl.vllm.stop_poll_s = LOCAL_POLL_S
     # GPU admission is tested independently of CPU preparation, just as the
     # annotation worker below is simulated. Catalogue/lock interaction has
     # complete process regressions in test_live_catalogue.py.
@@ -638,7 +649,7 @@ def test_a_vllm_someone_else_started_is_used_only_when_adopted(ctl):
     server, _fake, port = fakevlm.serve(0)
     try:
         ctl.config.vllm.port = port
-        ctl.vllm = gpumgr.Vllm(ctl.config)
+        ctl.vllm = fast_vllm(ctl.config)
         ctl.rollouts.write(0)
         assert step(ctl, time.time()) == "external_busy" and not ctl.spawned
         ctl.config.vllm.adopt_external = True
@@ -668,7 +679,7 @@ echo $! > "{ctl.config.vllm.pid_dir}/vllm_{ctl.config.vllm.port}.pid"
     )
     bad.chmod(0o755)
     ctl.config.vllm.script = str(bad)
-    ctl.vllm = gpumgr.Vllm(ctl.config)
+    ctl.vllm = fast_vllm(ctl.config)
 
 
 def failure_seen(ctl, count=None):
@@ -772,7 +783,7 @@ def test_a_start_the_gpu_defeated_waits_and_recovers_without_a_person(ctl, tmp_p
     # The memory comes back and a vLLM that works is used.
     ctl.machine.free = 26000
     ctl.config.vllm.script = good_script
-    ctl.vllm = gpumgr.Vllm(ctl.config)
+    ctl.vllm = fast_vllm(ctl.config)
     now += 31
     ctl.tick(now)
     assert wait_for(lambda: ctl.vllm.poll() == "ready")
@@ -820,7 +831,7 @@ def test_the_launch_script_failing_is_reported_with_vllm_s_own_reason(ctl, tmp_p
     bad.write_text("#!/usr/bin/env bash\nexit 7\n")
     bad.chmod(0o755)
     ctl.config.vllm.script = str(bad)
-    ctl.vllm = gpumgr.Vllm(ctl.config)
+    ctl.vllm = fast_vllm(ctl.config)
     ctl.rollouts.write(0)
     step(ctl, time.time())
     # Exit status alone cannot prove that a script created no detached server.
@@ -1005,7 +1016,7 @@ REAL_LOG = """(EngineCore pid=1944469) ERROR 10-01 12:55:17 [core.py:1366] Value
 
 def test_a_kv_cache_failure_says_the_budget_is_too_small_and_what_to_use(live):
     c, _ = live
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
     vllm.profile = {"gpu_memory_utilization": 0.72, "max_model_len": 49152}
     log = vllm.log_path()
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -1137,6 +1148,7 @@ def started_controller(live, machine=None):
     c, rollouts = live
     machine = machine or Machine()
     ctl = controller.Controller(c, probes=machine.probes(), log=lambda *a: None)
+    ctl.vllm.health_ttl_s = ctl.vllm.stop_poll_s = LOCAL_POLL_S
     ctl._spawn = lambda name, now=None: None
     ctl.machine, ctl.rollouts = machine, rollouts
     return ctl
@@ -1172,7 +1184,7 @@ def test_the_lock_stays_with_vllm_when_the_supervisor_dies(live):
 
 def test_a_vllm_that_would_run_without_the_lock_is_not_taken_over(live):
     c, _ = live
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
     assert vllm.start(c.vllm_profile())  # started without the lock descriptor
     assert wait_for(lambda: vllm.poll() == "ready")
     holder = gpumgr.GpuLock(c.gpu.lock_file)
@@ -1192,7 +1204,7 @@ def test_a_vllm_that_would_run_without_the_lock_is_not_taken_over(live):
 
 def test_nobody_holding_the_lock_lets_the_new_supervisor_take_it(live):
     c, _ = live
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
     assert vllm.start(c.vllm_profile())
     assert wait_for(lambda: vllm.poll() == "ready")
     ctl = started_controller(live)
@@ -1380,6 +1392,7 @@ def test_a_restarted_supervisor_reads_the_wait_for_a_person_and_starts_no_vllm(
     again = controller.Controller(
         ctl.config, probes=ctl.machine.probes(), log=lambda *a: None
     )
+    again.vllm.health_ttl_s = again.vllm.stop_poll_s = LOCAL_POLL_S
     spawned = []
     again._spawn = lambda name, now=None: spawned.append(name)
     ctl.machine.ports = {8000}
@@ -1560,7 +1573,7 @@ def test_a_vllm_that_dies_between_two_identity_reads_is_not_ours(live, monkeypat
     c, _ = live
     real = gpumgr.identity_strict
     calls = []
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
 
     def flaky(pid):
         if pid != vllm._pid():  # The launcher has a separately recorded identity.
@@ -1591,7 +1604,7 @@ def test_a_record_without_an_identity_is_never_mine_and_is_never_signalled(
     live, monkeypatch
 ):
     c, _ = live
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
     vllm.record_path.parent.mkdir(parents=True, exist_ok=True)
     gone = 4_000_000  # no such process: identity() is None
     vllm.record_path.write_text(json.dumps({"pid": gone, "identity": None}))
@@ -1605,7 +1618,7 @@ def test_a_record_without_an_identity_is_never_mine_and_is_never_signalled(
     assert vllm.stop() is True and vllm.state == "stopped"
     # A restarted supervisor does not take such a record back either.
     vllm.record_path.write_text(json.dumps({"pid": os.getpid(), "identity": None}))
-    again = gpumgr.Vllm(c)
+    again = fast_vllm(c)
     assert again.state == "error" and again.leaving() and not again.mine()
     assert again.record_path.exists()  # live PID without identity is unknown
 
@@ -2379,7 +2392,7 @@ class FakePopen:
 def test_the_launch_command_is_unchanged_by_default(live):
     c, _ = live
     popen = FakePopen()
-    gpumgr.Vllm(c, popen=popen).start(c.vllm_profile())
+    fast_vllm(c, popen=popen).start(c.vllm_profile())
     (argv, kwargs) = popen.calls[0]
     assert argv[0] == str(c.vllm_script)
     assert argv[1:] == gpumgr.launch_args(c, c.vllm_profile())
@@ -2395,7 +2408,7 @@ def test_the_launch_goes_through_taskset_and_nice_when_configured(live, monkeypa
     popen = FakePopen()
     fd = os.open(os.devnull, os.O_RDONLY)
     try:
-        gpumgr.Vllm(c, popen=popen).start(c.vllm_profile(), fd=fd)
+        fast_vllm(c, popen=popen).start(c.vllm_profile(), fd=fd)
     finally:
         os.close(fd)
     (argv, kwargs) = popen.calls[0]
@@ -2496,7 +2509,7 @@ def test_vllm_really_runs_at_the_configured_nice_and_cpus(live):
     c.vllm.cpus = str(cpu)
     c.vllm.nice = 19
     c.validate()
-    vllm = gpumgr.Vllm(c)
+    vllm = fast_vllm(c)
     assert vllm.start(c.vllm_profile()), vllm.error
     try:
         pid = vllm._pid()
@@ -2686,13 +2699,13 @@ def test_a_failed_launch_through_taskset_names_it_not_a_stale_vllm_error(live):
 
             return Done()
 
-    vllm = gpumgr.Vllm(c, popen=Exits1())
+    vllm = fast_vllm(c, popen=Exits1())
     assert not vllm.start(c.vllm_profile())
     for why in (vllm.error, vllm.failure_reason()):
         assert "taskset -c 0" in why and "Invalid argument" in why, why
         assert "old failure" not in why
     # Without a prefix the old reading of vLLM's own log is unchanged.
     c.vllm.cpus = ""
-    plain = gpumgr.Vllm(c, popen=Exits1())
+    plain = fast_vllm(c, popen=Exits1())
     assert not plain.start(c.vllm_profile())
     assert "old failure" in plain.failure_reason()
