@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""The merge tier: the legs of scripts/ci_legs.py plus the local-only checks, each one recorded as EI evidence.
+"""The merge tier: the checks CI does not run, and with --full the legs of scripts/ci_legs.py too, each one recorded as EI evidence.
 
-    python3 scripts/merge_tier.py                  # every leg, then `ewk check --require` all of them
-    python3 scripts/merge_tier.py --only ruff,docs # some legs (the check still names only these)
-    python3 scripts/merge_tier.py --list           # the legs and the CI command each one mirrors
+    python3 scripts/merge_tier.py                  # the local-only legs (push guard, docs check), then `ewk check --require` them
+    python3 scripts/merge_tier.py --full           # every leg, for when GitHub CI is unavailable
+    python3 scripts/merge_tier.py --only ruff,docs # the named legs (the check still names only these)
+    python3 scripts/merge_tier.py --list           # the legs, the CI job each one belongs to, and which run by default
+
+The merge gate is a green GitHub CI run on the candidate sha (deploy_push.sh requires it to push main),
+so the tier by default runs only what CI does not: the legs marked local_only in scripts/ci_legs.py and
+the push guard. A branch's failure in a CI leg then shows up in CI, not here; --full runs CI's legs too.
 
 It runs on a clean worktree (nothing modified or untracked; `--allow-dirty` runs anyway, and that
 run proves nothing about HEAD) and never in the main checkout of the maintainer's workspace or of
 linked worktrees (the product checkout: its .state, .venv, node_modules and .next are live). Each run writes a new evidence file,
 .state/ewk/merge-tier/<UTC time>-<commit>.json, with each leg's full output next to it in
 <same name>/<leg>.log. Each leg runs through the vendored EI `ewk.py run`, which binds the result to
-the commit and the working tree, and `ewk.py check` then requires every leg PASS and not stale.
+the commit and the working tree, and `ewk.py check` then requires every leg that ran PASS and not stale.
 
 The legs are scripts/ci_legs.py's table, the one CI runs (.github/workflows/test.yml calls
 `ci_legs.py run <job>`): python-base runs in .venv-base (synced without extras), python in .venv
@@ -18,8 +23,8 @@ The legs are scripts/ci_legs.py's table, the one CI runs (.github/workflows/test
 (CI's job settings) plus a TMPDIR under .state; the pytest legs get their own --basetemp and
 --junitxml paths. Legs run under `nice -n 19`, on the CPUs in LEVI_MERGE_CPUS (default 0-3) when
 taskset exists. A leg stops with the tier: interrupted, it ends its process group. Not mirrored: the runner's own machine (a fresh
-clone, its PATH without nvidia-smi, Ubuntu's packages); the maintainer's lab/levi-hub/ci_mirror.sh
-runs CI's Python legs that way when a difference of machine is suspected.
+clone, its PATH without nvidia-smi, Ubuntu's packages); `ci_legs.py run <job> --fresh-clone` runs
+a job that way when a difference of machine is suspected.
 
 In the maintainer's workspace (a lab/levi-hub next to the main checkout) the tier also runs the push
 guard on this branch (`deploy_push.sh guard`, the same check a push makes; it reads the remote main,
@@ -226,6 +231,18 @@ def refusal(allow_dirty: bool) -> str:
     return ""
 
 
+def where(leg: Leg) -> str:
+    if leg.local_only:
+        return "[local only: runs by default]"
+    return f"[CI job {','.join(leg.jobs)}: --full]"
+
+
+def select(all_legs: list[Leg], wanted: list[str], full: bool) -> list[Leg]:
+    if wanted:
+        return [leg for leg in all_legs if leg.name in wanted]
+    return [leg for leg in all_legs if full or leg.local_only]
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--tee"]:
@@ -233,6 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--only", default="", help="comma-separated leg ids")
+    ap.add_argument("--full", action="store_true", help="every leg, CI's too (for when CI is unavailable)")
     ap.add_argument("--list", action="store_true")
     ap.add_argument(
         "--keep-going",
@@ -283,8 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     all_legs = legs(a.base, bun, run_dir, allow)
     if a.list:
         for leg in all_legs:
-            mirrors = "[local only]" if leg.local_only else f"[CI job {','.join(leg.jobs)}]"
-            print(f"{leg.name:18} {' '.join(leg.argv)}   {mirrors}")
+            print(f"{leg.name:18} {' '.join(leg.argv)}   {where(leg)}")
         return 0
     wanted = [x for x in a.only.split(",") if x]
     unknown = sorted(set(wanted) - {leg.name for leg in all_legs})
@@ -294,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     if why:
         print(f"merge_tier: refused: {why}", file=sys.stderr)
         return 2
-    chosen = [leg for leg in all_legs if not wanted or leg.name in wanted]
+    chosen = select(all_legs, wanted, a.full)
     run_dir.mkdir(parents=True, exist_ok=True)
     failed, refused = [], False
     for leg in chosen:
@@ -319,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         + (f"; failed: {', '.join(failed)}" if failed else "")
         + ("; the preflight refused, nothing after it ran" if refused else "")
         + ("; --allow-dirty: not evidence for HEAD" if a.allow_dirty else "")
+        + ("" if wanted or a.full else "; CI's legs were not run (--full runs them)")
         + f"; evidence {evidence.relative_to(ROOT)}"
     )
     return 3 if refused else 1 if failed or check.returncode else 0

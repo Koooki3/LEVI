@@ -60,8 +60,14 @@ def repo(tmp_path, monkeypatch):
     subprocess.run(["git", "commit", "-q", "-m", "a"], cwd=top, check=True)
     monkeypatch.setattr(mt, "ROOT", top)
     monkeypatch.setattr(mt, "EVIDENCE_DIR", top / ".state" / "ewk" / "merge-tier")
+    ran_ci = top.parent / "ran-ci-leg"
     monkeypatch.setattr(
-        mt, "legs", lambda *a: [mt.Leg("ok", (sys.executable, "-c", "print('fine')"))]
+        mt,
+        "legs",
+        lambda *a: [
+            mt.Leg("ok", (sys.executable, "-c", "print('fine')"), local_only=True),
+            mt.Leg("ci", (sys.executable, "-c", f"open({str(ran_ci)!r}, 'w').write('x')"), jobs=("python-base",)),
+        ],
     )
     monkeypatch.setenv("LEVI_MERGE_PREFLIGHT", "")
     monkeypatch.setenv("LEVI_MERGE_CPUS", "")
@@ -74,6 +80,35 @@ def test_the_tier_runs_twice_on_one_tree(repo):
     runs = sorted((repo / ".state" / "ewk" / "merge-tier").glob("*.json"))
     assert len(runs) == 2
     assert (runs[0].with_suffix("") / "ok.log").read_text().strip() == "fine"
+
+
+def test_by_default_only_the_legs_ci_does_not_run_are_run(repo, capsys):
+    assert mt.main([]) == 0
+    assert not (repo.parent / "ran-ci-leg").exists()
+    assert "1 of 1 leg(s) passed" in capsys.readouterr().out
+    evidence = next((repo / ".state" / "ewk" / "merge-tier").glob("*.json"))
+    assert "ok" in evidence.read_text() and '"id": "ci"' not in evidence.read_text()
+
+
+def test_full_runs_every_leg_and_only_names_the_named_ones(repo, capsys):
+    assert mt.main(["--full"]) == 0
+    assert (repo.parent / "ran-ci-leg").exists() and "2 of 2 leg(s) passed" in capsys.readouterr().out
+    (repo.parent / "ran-ci-leg").unlink()
+    assert mt.main(["--only", "ci"]) == 0
+    assert (repo.parent / "ran-ci-leg").exists() and "1 of 1 leg(s) passed" in capsys.readouterr().out
+
+
+def test_the_real_table_runs_only_docs_and_the_push_guard_by_default():
+    import ci_legs
+
+    assert [leg.name for leg in ci_legs.LEGS if leg.local_only] == ["docs"]
+    assert all(leg.local_only for leg in all_legs() if leg.name in ("docs", "push-guard"))
+
+
+def test_list_says_which_legs_run_by_default(capsys):
+    assert mt.main(["--list"]) == 0
+    lines = {line.split()[0]: line for line in capsys.readouterr().out.splitlines()}
+    assert "runs by default" in lines["docs"] and "--full" in lines["ruff"]
 
 
 def test_a_dirty_tree_is_refused_unless_allowed(repo, capsys):
@@ -123,7 +158,7 @@ def test_a_persons_allowances_reach_the_push_guard(repo, monkeypatch):
     monkeypatch.setattr(
         mt,
         "legs",
-        lambda *a: seen.append(a[3]) or [mt.Leg("ok", (sys.executable, "-c", ""))],
+        lambda *a: seen.append(a[3]) or [mt.Leg("ok", (sys.executable, "-c", ""), local_only=True)],
     )
     args = ["--allow-path", "p", "--for", "s1", "--allow-github-dir", "s2"]
     assert mt.main(args) == 0
