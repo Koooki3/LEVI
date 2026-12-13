@@ -1737,8 +1737,11 @@ class _E:
         i, _c, _s = _unwrap(texts)
         if not made or "xargs" not in (Path(t).name for t in texts[:i]):
             return
+        words = [t for text in made for t in text.split()]
+        if len(words) > 64:  # beyond what is read word by word: a later word could be the path
+            self.spend(BUDGET + 1)
         extra = []
-        for tok in [t for text in made for t in text.split()][:64]:
+        for tok in words:
             w = _W()
             w.text = tok
             extra.append(w)
