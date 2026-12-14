@@ -624,6 +624,11 @@ class CampaignJournal:
     def __exit__(self, *exc):
         self.close()
 
+    def __del__(self) -> None:
+        with contextlib.suppress(OSError):
+            if getattr(self, "_fd", None) is not None or getattr(self, "_lock", None) is not None:
+                self.close()
+
     # ------------------------------------------------------------ view
 
     @property

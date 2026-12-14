@@ -265,10 +265,13 @@ def _step(pick, place, **over):
 )
 def test_a_refused_forward_plan_holds_and_never_moves_the_policy(tmp_path, plan, code):
     r = build(tmp_path, plans=[plan])
-    assert r.orch.run() == "WAIT_HUMAN"
-    assert last_wait(r.orch) == "subtask_plan_refused"
-    assert r.policy.acquired == [] and r.robot.step_calls == 0
-    assert notes(r.orch, st.NOTE_PLAN_REFUSED)[-1]["reason"] == code
+    try:
+        assert r.orch.run() == "WAIT_HUMAN"
+        assert last_wait(r.orch) == "subtask_plan_refused"
+        assert r.policy.acquired == [] and r.robot.step_calls == 0
+        assert notes(r.orch, st.NOTE_PLAN_REFUSED)[-1]["reason"] == code
+    finally:
+        r.orch.journal.close()
 
 
 def test_a_pick_that_is_listed_but_not_graspable_is_refused_by_parse_plan(tmp_path):
@@ -336,10 +339,13 @@ def test_the_instruction_check_refuses_text_outside_the_template():
 def test_an_unreadable_check_waits_for_a_person(tmp_path, answer):
     """R4: null, malformed, timeout or an exception: never done."""
     r = build(tmp_path, checks=[answer])
-    assert r.orch.run() == "WAIT_HUMAN"
-    assert last_wait(r.orch) == "subtask_check_unavailable"
-    assert len(prompts(r)) == 1
-    assert notes(r.orch, st.NOTE_CHECK)[-1]["value"] is None
+    try:
+        assert r.orch.run() == "WAIT_HUMAN"
+        assert last_wait(r.orch) == "subtask_check_unavailable"
+        assert len(prompts(r)) == 1
+        assert notes(r.orch, st.NOTE_CHECK)[-1]["value"] is None
+    finally:
+        r.orch.journal.close()
 
 
 def test_an_unreadable_reverse_check_waits_with_the_reset_result(tmp_path):

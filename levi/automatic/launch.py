@@ -575,6 +575,11 @@ class RobotLock:
             os.close(self._fd)
             self._fd = None
 
+    def __del__(self) -> None:
+        if getattr(self, "_fd", None) is not None:
+            with contextlib.suppress(OSError):
+                self.close()
+
 
 def busy_clients(roots) -> list[dict]:
     """Live evaluation sessions (C2) that are not AERI's own under these

@@ -35,6 +35,7 @@ Safety rules:
   row, unplanned interventions) waits for a person, never skips an arm.
 """
 
+import contextlib
 import fcntl
 import hmac
 import json
@@ -246,6 +247,11 @@ class RobotLock:
         if self._fd is not None:
             os.close(self._fd)
             self._fd = None
+
+    def __del__(self) -> None:
+        if getattr(self, "_fd", None) is not None:
+            with contextlib.suppress(OSError):
+                self.close()
 
 
 # --- the conductor ---------------------------------------------------------------------

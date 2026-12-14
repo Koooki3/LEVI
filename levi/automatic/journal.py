@@ -591,6 +591,11 @@ class _Lock:
             os.close(self._fd)
             self._fd = None
 
+    def __del__(self) -> None:
+        if getattr(self, "_fd", None) is not None:
+            with contextlib.suppress(OSError):
+                self.close()
+
 
 class Journal:
     """The one writer of a run's journal. Use ``create`` or ``open``."""
@@ -833,6 +838,11 @@ class Journal:
 
     def __exit__(self, *exc):
         self.close()
+
+    def __del__(self) -> None:
+        with contextlib.suppress(OSError):
+            if getattr(self, "_fd", None) is not None or getattr(self, "_lock", None) is not None:
+                self.close()
 
     # ------------------------------------------------------------ view
 

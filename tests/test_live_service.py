@@ -475,8 +475,13 @@ def test_the_idle_supervisor_loads_no_numerical_library():
 
 def test_logs_rotate_and_the_run_cache_is_capped(tmp_path):
     log = resources.rotating_logger("t", tmp_path / "x.log", max_mb=0.001, backups=2)
-    for n in range(400):
-        log.info("line %s %s", n, "x" * 50)
+    try:
+        for n in range(400):
+            log.info("line %s %s", n, "x" * 50)
+    finally:
+        for h in list(log.handlers):
+            log.removeHandler(h)
+            h.close()
     files = sorted(p.name for p in tmp_path.glob("x.log*"))
     assert files == ["x.log", "x.log.1", "x.log.2"]
     big = tmp_path / "c.log"
@@ -502,8 +507,13 @@ def test_a_log_size_of_zero_turns_rotation_off_for_every_log(tmp_path):
     (jsonio.append_line) all keep a single growing file. rotate_file used to
     rotate every child log at each start (rereview 2026-12-12 n2)."""
     log = resources.rotating_logger("t0", tmp_path / "x.log", max_mb=0, backups=2)
-    for n in range(50):
-        log.info("line %s %s", n, "x" * 50)
+    try:
+        for n in range(50):
+            log.info("line %s %s", n, "x" * 50)
+    finally:
+        for h in list(log.handlers):
+            log.removeHandler(h)
+            h.close()
     child = tmp_path / "c.log"
     child.write_bytes(b"0" * 3000)
     resources.rotate_file(child, max_mb=0, backups=2)

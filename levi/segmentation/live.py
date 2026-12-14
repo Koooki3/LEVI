@@ -46,6 +46,13 @@ def _idle_seconds() -> float:
     return float(os.getenv("LEVI_SEG_LIVE_IDLE_SECONDS", "120"))
 
 
+def _close_process_pipes(process) -> None:
+    for stream in (process.stdin, process.stdout, process.stderr):
+        if stream is not None:
+            with contextlib.suppress(OSError, ValueError):
+                stream.close()
+
+
 class LiveSession:
     def __init__(
         self,
@@ -143,6 +150,7 @@ class LiveSession:
                 self.summary = message.get("summary")
             self._push(kind or "message", None, line)
         code = self.process.wait()
+        _close_process_pipes(self.process)
         children.untrack(self.process.pid)
         if self.state != "failed":
             self.state = "stopped" if code == 0 else "failed"
@@ -194,6 +202,7 @@ class LiveSession:
         deadline = time.time() + 5
         while self.stopped_at is None and time.time() < deadline:
             time.sleep(0.05)
+        _close_process_pipes(process)
 
     # ---------------------------------------------------------- relay
 

@@ -1,3 +1,4 @@
+import gc
 import importlib.util
 import json
 import os
@@ -40,6 +41,9 @@ _NETGUARD_LOG_DIR = None
 # A test may replace builtins.open (to prove code opens no file); the guard's
 # own bookkeeping must not trip over that.
 _open = open
+_listdir = os.listdir
+_readlink = os.readlink
+_fstat = os.fstat
 
 
 def with_netguard(pythonpath: str = "") -> str:
@@ -143,7 +147,7 @@ def _new_live_threads(before):
 
 
 @pytest.fixture(autouse=True)
-def _no_leaked_threads():
+def _no_leaked_threads(_no_leaked_fds):
     """Fail the test that leaves a thread running after its own teardown.
 
     A thread that outlives its test is not harmless: ``levi.live.owned_runtime``
@@ -178,8 +182,63 @@ def _no_leaked_threads():
         )
 
 
+def _fd_is_open(fd: int) -> bool:
+    try:
+        _fstat(fd)
+        return True
+    except OSError:
+        return False
+
+
+def _open_fds() -> set[int]:
+    try:
+        entries = [int(entry) for entry in _listdir("/proc/self/fd")]
+    except OSError:
+        return set()
+    # Filter out the transient opendir() descriptor closed when _listdir returns.
+    return {fd for fd in entries if _fd_is_open(fd)}
+
+
+def _process_singleton_fds() -> set[int]:
+    tracker_mod = sys.modules.get("multiprocessing.resource_tracker")
+    if tracker_mod is None:
+        return set()
+    tracker = getattr(tracker_mod, "_resource_tracker", None)
+    fd = getattr(tracker, "_fd", None)
+    return {fd} if isinstance(fd, int) and fd >= 0 else set()
+
+
+def _fd_target(fd: int) -> str:
+    try:
+        return _readlink(f"/proc/self/fd/{fd}")
+    except OSError:
+        return "?"
+
+
+def _close_thread_store_connections() -> None:
+    store_mod = sys.modules.get("levi.agent.store")
+    if store_mod is not None:
+        store_mod.close_thread_connections()
+
+
 @pytest.fixture(autouse=True)
-def _close_fake_recorders(monkeypatch, _no_leaked_threads):
+def _no_leaked_fds():
+    before = _open_fds()
+    yield
+    _close_thread_store_connections()
+    gc.collect()
+    leaked = sorted(_open_fds() - before - _process_singleton_fds())
+    if not leaked:
+        return
+    details = "\n".join(f"  fd {fd} -> {_fd_target(fd)}" for fd in leaked)
+    pytest.fail(
+        f"left {len(leaked)} file descriptor(s) open after teardown:\n{details}",
+        pytrace=False,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _close_fake_recorders(_no_leaked_threads, monkeypatch):
     """Close every ``FakeRecorder`` a test builds, closed by the test or not.
 
     ``FakeRecorder`` (integrations/fr3_automatic/fake.py, loaded by
@@ -338,7 +397,11 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(annotations, "EXPORT_ROOT", tmp_path / "exports")
     # Keep boundary validation enabled; test temp dirs live under the workspace.
     annotations._states.clear()
-    yield TestClient(service.app)
+    test_client = TestClient(service.app)
+    try:
+        yield test_client
+    finally:
+        test_client.close()
     # A job thread still running after the test would write through the
     # module paths once the monkeypatches above are undone -- into the real
     # workspace. Wait for them while the test's paths are still in place.

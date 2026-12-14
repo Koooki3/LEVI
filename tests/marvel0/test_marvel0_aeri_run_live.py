@@ -469,6 +469,8 @@ def test_a_run_found_again_after_a_restart_is_stopped_once_and_ends(live):
     assert "7/7" in m.typescript.read_text() and notes(m, "operator_interrupt")
     # exactly one Ctrl+C reached D: the shutdown was not broken
     assert "没有停止" not in m.typescript.read_text()
+    if m.sup._master is not None:
+        os.close(m.sup._master)
     m.sup._master = None  # (the old supervisor's keyboard is of no use any more)
 
 

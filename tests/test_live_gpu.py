@@ -450,6 +450,7 @@ def ctl(live, monkeypatch):
     ctl.machine, ctl.spawned, ctl.rollouts = machine, spawned, rollouts
     yield ctl
     ctl.shutdown()
+    ctl.lock.release()
 
 
 def step(ctl, now):

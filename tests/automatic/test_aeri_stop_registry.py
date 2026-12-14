@@ -136,7 +136,8 @@ def stopped(tmp_path):
     assert r.orch.run() == "WAIT_HUMAN"
     r.robot.step = original
     assert committed(r.orch)[-1] == ("SCENE_ASSESS", "WAIT_HUMAN", "operator_stop")
-    return r
+    yield r
+    r.orch.journal.close()
 
 
 def test_the_same_stop_again_after_it_took_effect_is_repeated(stopped):

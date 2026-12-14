@@ -750,7 +750,7 @@ def served(client, env, monkeypatch):
     monkeypatch.setenv("LEVI_AGENT_TOKEN", "test-scoped-token")
     server = uvicorn.Server(
         uvicorn.Config(
-            service.app, uds=str(root / "api.sock"), lifespan="off", log_level="warning"
+            service.app, uds=str(root / "api.sock"), lifespan="off", log_level="warning", loop="asyncio"
         )
     )
     thread = threading.Thread(target=server.run, daemon=True)

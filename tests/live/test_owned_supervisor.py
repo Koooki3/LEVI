@@ -48,6 +48,7 @@ class Rig:
         self.tmp = tmp_path
         self.proc = None
         self.lock_fd = None
+        self.extra_fds: list[int] = []
 
     def build_cgroup(self, roles=ROLES):
         self.cg.mkdir(exist_ok=True)
@@ -85,6 +86,7 @@ class Rig:
         if wrong_fd:
             other = self.root / "other.lock"
             pass_fd = os.open(other, os.O_CREAT | os.O_RDWR, 0o600)
+            self.extra_fds.append(pass_fd)
         config = {
             "scheduler_root": str(self.root),
             "clock_domain": "test",
@@ -192,6 +194,10 @@ class Rig:
             self.proc.wait()
         if self.lock_fd is not None:
             os.close(self.lock_fd)
+            self.lock_fd = None
+        for fd in self.extra_fds:
+            os.close(fd)
+        self.extra_fds.clear()
 
 
 @pytest.fixture

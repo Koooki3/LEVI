@@ -9,6 +9,7 @@ labels of their own and are not read. The agent store is opened read-only
 (``mode=ro``) so the pool never writes into another workspace.
 """
 
+import contextlib
 import json
 import sqlite3
 from pathlib import Path
@@ -26,8 +27,8 @@ def _head_folder(state: Path, name: str) -> Path:
     database = state / "agent/workbench.sqlite3"
     if database.is_file():
         try:
-            with sqlite3.connect(
-                f"file:{database}?mode=ro", uri=True, timeout=5
+            with contextlib.closing(
+                sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
             ) as conn:
                 row = conn.execute(
                     "SELECT revision FROM heads WHERE dataset=?", (name,)

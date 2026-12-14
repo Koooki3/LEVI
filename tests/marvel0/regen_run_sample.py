@@ -22,6 +22,7 @@ Keep this file in step with the document: a field added to ``run.document`` show
 up here by regenerating; a state added to ``run.STATES`` fails the test until it
 has a sample."""
 
+import contextlib
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -346,8 +347,9 @@ def answers() -> dict:
         pytest.MonkeyPatch.context() as patch,
         mock.patch.object(run.secrets, "token_urlsafe", ids.urlsafe),
         mock.patch.object(run.secrets, "token_hex", ids.hex),
+        contextlib.ExitStack() as stack,
     ):
-        m = Machine(Path(tmp), patch)
+        m = stack.enter_context(contextlib.closing(Machine(Path(tmp), patch)))
         form = m.form()
         out["challenge_start"] = m.sup.challenge({"purpose": "start", "form": form})
         token = out["challenge_start"]
@@ -385,8 +387,9 @@ def answers() -> dict:
         pytest.MonkeyPatch.context() as patch,
         mock.patch.object(run.secrets, "token_urlsafe", ids.urlsafe),
         mock.patch.object(run.secrets, "token_hex", ids.hex),
+        contextlib.ExitStack() as stack,
     ):
-        m = Machine(Path(tmp), patch)
+        m = stack.enter_context(contextlib.closing(Machine(Path(tmp), patch)))
         form = m.form()
         token = m.sup.challenge({"purpose": "start", "form": form})
         good = {
@@ -461,8 +464,9 @@ def answers() -> dict:
         pytest.MonkeyPatch.context() as patch,
         mock.patch.object(run.secrets, "token_urlsafe", ids.urlsafe),
         mock.patch.object(run.secrets, "token_hex", ids.hex),
+        contextlib.ExitStack() as stack,
     ):
-        m = Machine(Path(tmp), patch)
+        m = stack.enter_context(contextlib.closing(Machine(Path(tmp), patch)))
         m.start()
         m.gate()
         m.look()

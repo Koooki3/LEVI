@@ -1481,7 +1481,16 @@ def test_a_record_whose_launcher_is_gone_ends_as_a_failed_run(machine):
     m = machine
     m.start()
     at_gate(m)
+    for child in m.children:
+        if hasattr(child, "close"):
+            child.close()
     m.children.clear()  # no process answers to the recorded identity any more
+    if m.sup._master is not None:
+        os.close(m.sup._master)
+        m.sup._master = None
+    if m.sup._arm_fd is not None:
+        os.close(m.sup._arm_fd)
+        m.sup._arm_fd = None
     after = second_service(m)
     m.sup = after
     view = m.view()

@@ -1358,6 +1358,9 @@ def test_an_adopted_run_refuses_a_second_d_and_a_start(m):
     at_forward(m)
     new = restarted(m)
     new.adopt()
+    if m.sup._master is not None:
+        os.close(m.sup._master)
+        m.sup._master = None
     m.sup = new
     m.present()
     assert refusal(new.challenge, {"purpose": "start", "name": NAME})[1] == "d_active"

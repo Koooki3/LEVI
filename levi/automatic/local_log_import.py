@@ -117,7 +117,12 @@ def _directory(path):
 
 def _read(directory, name, maximum):
     fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
-    with os.fdopen(fd, "rb") as handle:
+    try:
+        handle = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
         info = os.fstat(handle.fileno())
         if (
             not stat.S_ISREG(info.st_mode)

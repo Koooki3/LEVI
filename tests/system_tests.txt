@@ -102,6 +102,7 @@ tests/test_core_watch.py
 tests/test_doc_e2e.py
 tests/test_droid_sample.py
 tests/test_events_contracts.py
+tests/test_fd_leak_guard.py
 tests/test_formats.py
 tests/test_frontend_test_runner.py
 tests/test_gpu_guard.py
