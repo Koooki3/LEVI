@@ -296,6 +296,11 @@ ALLOWED = {
         "the shipped-file portability check's own pattern and the samples it "
         "must catch; nothing is read from ~/work",
     ),
+    "tests/test_doc_e2e.py": Allowed(
+        ("ros",),
+        "defines the ROS refusal pattern (/opt/ros) and plants a refused "
+        "sample; never executes it",
+    ),
     "tests/test_counterfactual_contract.py": Allowed(
         ("openpi",),
         "cross-checks the action contract against the sibling openpi "

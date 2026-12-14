@@ -203,7 +203,7 @@ def test_documented_e2e_block_succeeds(block: E2EBlock, tmp_path: Path):
         "ros2 topic list",
         "ROS_DOMAIN_ID=17 echo hi",
         "source /opt/ros/jazzy/setup.bash",
-        "ls ~/work/franka_control",
+        "ls /tmp/franka_control",
     ],
 )
 def test_doc_e2e_refuses_robot_ports_and_ros(snippet: str, tmp_path: Path):
