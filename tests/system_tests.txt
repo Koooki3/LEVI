@@ -99,6 +99,7 @@ tests/test_ci_legs.py
 tests/test_conversion.py
 tests/test_conversion_joints.py
 tests/test_core_watch.py
+tests/test_doc_e2e.py
 tests/test_droid_sample.py
 tests/test_events_contracts.py
 tests/test_formats.py
