@@ -353,8 +353,9 @@ class _P:
         if w == "!" and self.peek(1) in (" ", "\t", "\n"):
             self.i += 1
             return self._command()
-        if w == "time" and re.match(r"time(?:[ \t]+-p)?[ \t]*[({]", self.s[self.i:self.i + 16]):
-            self.i += 4  # the keyword before a compound command; ``time cmd`` is the wrapper
+        tm = re.match(r"time(?:[ \t]+-p)?(?=[ \t]*[({])", self.s[self.i:self.i + 16]) if w == "time" else None
+        if tm is not None:
+            self.i += tm.end()  # the keyword (with optional -p) before a compound command; ``time cmd`` is the wrapper
             return self._command()
         if c == "(":
             return self.paren()
@@ -1072,9 +1073,9 @@ _CODE_WRITES = re.compile(
     r"|os\.(?:rmdir|removedirs|renames|truncate|system|exec|spawn|popen)|shutil\.(?:move|copy)|subprocess"
     r"|\.rmdir\(|(?<![\w.'\"])(?:remove|rmdir|removedirs|renames?|move|unlink|system)\("
     r"|\.(?:rm|rmdir|unlink|writeFile|appendFile|rename|copyFile|cp|truncate)(?:Sync)?\(|createWriteStream"
-    r"|child_process|execSync|spawnSync|Bun\.(?:write|spawn)|Deno\.(?:remove|write\w*|rename|copyFile|run)"
+    r"|child_process|execSync|spawnSync|Bun\.(?:write|spawn)|Deno\.(?:remove|write\w*|rename|copyFile|run|Command)"
     r"|File\.(?:delete|unlink|write|rename)|FileUtils|Dir\.(?:rmdir|delete|unlink)|IO\.write"
-    r"|Kernel\.system|remove_tree|File::Path"
+    r"|Kernel\.system|Process\.(?:spawn|exec)|remove_tree|File::Path"
     r"|\bopen\s{0,8}\(?\s{0,8}(?:my\s{1,8})?[$\w]{0,40}\s{0,8},\s{0,8}['\"]\s{0,8}[>+]"
 )
 # perl and ruby call system, exec, rename and rmdir without parentheses in any position (``die if system "rm", ...``),
@@ -1105,34 +1106,57 @@ def _path_literal(s: str) -> bool:
 
 _SCRIPT_SHELL = re.compile(
     r"os\.(?:system|popen|exec\w*|spawn\w*|execute)|subprocess|pty\.spawn"
-    r"|child_process|execSync|execFileSync|spawnSync|execFile\(|Bun\.spawn|Deno\.(?:run|Command)"
-    r"|Kernel\.(?:system|exec)|IO\.popen|Open3|io\.popen|shell_exec|passthru|proc_open"
-    r"|(?<![\w.'\"])(?:system|popen)\("
+    r"|from\s+(?:os|pty)\s+import\b|CORE::(?:system|exec)"
+    r"|child_process|execSync|execFileSync|spawnSync|execFile\s*\(|Bun\.spawn|Deno\.(?:run|Command)"
+    r"|Kernel\.(?:system|exec)|Process\.(?:spawn|exec)|IO\.popen|Open3|io\.popen|shell_exec|passthru|proc_open"
+    r"|(?<![\w.'\"])(?:system|popen|spawn)\s*\(|\$`[^`]+`"
 )
 _PERL_SHELL = re.compile(
     r"(?<![\w.'\"$@%/:])(?:system|exec)\b(?![\w'\"/:])"
     r"|(?<![\w.'\"$@%/:])(?:qx|%x)\s*[^\w\s]|`[^`]+`"
 )
-_PHP_EXEC = re.compile(r"(?<![\w.'\"])exec\(")
-_SCRIPT_ESC = re.compile(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[0-7]{1,3}|.)")
-_DELIM_PREFIX = re.compile(r"(?<![\w$@%])(?:q[qxw]?|%[qQxwW])\s*([^\w\s])")
+_PHP_SHELL = re.compile(r"(?<![\w.'\"])exec\s*\(|`[^`]+`")
+_SCRIPT_ESC = re.compile(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[xu]\{[0-9a-fA-F]{1,8}\}|[0-7]{1,3}|.)")
+_PERL_Q = re.compile(r"(?<![\w$@%])q[qxw]?\s*([^\w\s=#])")
+_RUBY_PCT = re.compile(r"(?<![\w$@%])%[qQxwWr]?([^\w\s])")
 _DELIM_PAIRS = {"(": ")", "{": "}", "[": "]", "<": ">"}
-_CONCAT_GAP = re.compile(r"\s*(?:[+.]\s*)?")
-_LIST_GAP = re.compile(r"\s*,\s*")
+_CONCAT_GAP = re.compile(r"[\s()]*(?:(?:\+|\.\.|\.)[\s()]*)?")
+_LIST_GAP = re.compile(r"[\s\[\]{}()]*,[\s\[\]{}()]*?(?:(?:args|cmd)\s*:[\s\[\]{}()]*)?|[\s\]\)]*\+[\s\[\(]*")
+_REGEX_BEFORE = frozenset("=(,;![{:?&|+-*~")
+
+
+_LANG_PREFIXES = (("python", "py"), ("pypy", "py"), ("perl", "perl"), ("ruby", "ruby"), ("php", "php"), ("lua", "lua"))
+
+
+def _script_lang(verb: str) -> str:
+    if verb in ("awk", "gawk", "mawk", "nawk"):
+        return "awk"
+    return next((lang for pref, lang in _LANG_PREFIXES if verb.startswith(pref)), "js")
 
 
 def _script_runs_shell(verb: str, text: str) -> bool:
     if _SCRIPT_SHELL.search(text):
         return True
-    if verb.startswith(("perl", "ruby")) and _PERL_SHELL.search(text):
+    lang = _script_lang(verb)
+    if lang in ("perl", "ruby") and _PERL_SHELL.search(text):
         return True
-    return bool(verb.startswith("php") and _PHP_EXEC.search(text))
+    return bool(lang == "php" and _PHP_SHELL.search(text))
+
+
+def _decode_hex_escape(g: str) -> str:
+    if g.startswith(("x{", "u{")) and g.endswith("}"):
+        code = int(g[2:-1], 16)
+        return chr(code) if code <= 0x10FFFF else g
+    if (g.startswith("x") and len(g) == 3) or (g.startswith("u") and len(g) == 5) or (g.startswith("U") and len(g) == 9):
+        code = int(g[1:], 16)
+        return chr(code) if code <= 0x10FFFF else g
+    return _ANSI.get(g, g)
 
 
 def _decode_escape(m: re.Match[str]) -> str:
     g = m.group(1)
-    if g.startswith(("x", "u")):
-        return chr(int(g[1:], 16))
+    if g[0] in ("x", "u", "U"):
+        return _decode_hex_escape(g)
     if g[0] in "01234567":
         return chr(int(g, 8) & 0xFF)
     return _ANSI.get(g, g)
@@ -1142,19 +1166,41 @@ def _decode_script_str(raw: str) -> str:
     return _SCRIPT_ESC.sub(_decode_escape, raw) if "\\" in raw else raw
 
 
-def _scan_quoted(text: str, start: int, quote: str) -> tuple[str, int]:
+def _skip_fstring_expr(text: str, start: int) -> int:
+    j, n, depth = start + 1, len(text), 1
+    while j < n and depth > 0:
+        ch = text[j]
+        if ch == "\\" and j + 1 < n:
+            j += 2
+        elif ch in ("'", '"'):
+            q = text[j:j + 3] if text[j:j + 3] == ch * 3 else ch
+            _, j = _scan_quoted(text, j, q, False)
+        elif ch == "{":
+            depth += 1
+            j += 1
+        elif ch == "}":
+            depth -= 1
+            j += 1
+        else:
+            j += 1
+    return j
+
+
+def _scan_quoted(text: str, start: int, quote: str, fstring: bool) -> tuple[str | None, int]:
     j, n, qlen = start + len(quote), len(text), len(quote)
     while j < n:
         if text[j] == "\\" and j + 1 < n:
             j += 2
+        elif fstring and text[j] == "{":
+            j = j + 2 if j + 1 < n and text[j + 1] == "{" else _skip_fstring_expr(text, j)
         elif text.startswith(quote, j):
             return _decode_script_str(text[start + qlen:j]), j + qlen
         else:
             j += 1
-    return "", n
+    return None, n
 
 
-def _scan_delim(text: str, body_start: int, open_ch: str) -> tuple[str, int]:
+def _scan_delim(text: str, body_start: int, open_ch: str) -> tuple[str | None, int]:
     close_ch = _DELIM_PAIRS.get(open_ch, open_ch)
     paired = close_ch != open_ch
     j, n, depth = body_start, len(text), 1
@@ -1172,70 +1218,166 @@ def _scan_delim(text: str, body_start: int, open_ch: str) -> tuple[str, int]:
             j += 1
         else:
             j += 1
-    return "", n
+    return None, n
 
 
-def _next_script_token(text: str, i: int) -> tuple[tuple[int, int, str] | None, int]:
+def _scan_lua_long(text: str, start: int) -> tuple[str | None, int]:
+    j = start + 1
+    while j < len(text) and text[j] == "=":
+        j += 1
+    if j >= len(text) or text[j] != "[":
+        return None, start
+    close = "]" + ("=" * (j - start - 1)) + "]"
+    end = text.find(close, j + 1)
+    if end < 0:
+        return None, len(text)
+    return text[j + 1:end], end + len(close)
+
+
+def _skip_comment(text: str, i: int, lang: str) -> int:
     ch = text[i]
-    if ch in ("'", '"', "`"):
-        quote = text[i:i + 3] if ch != "`" and text[i:i + 3] == ch * 3 else ch
-        val, end = _scan_quoted(text, i, quote)
-        return ((i, end, val) if val else None), end
-    if ch in ("q", "%"):
-        m = _DELIM_PREFIX.match(text, i)
-        if m:
-            val, end = _scan_delim(text, m.end(), m.group(1))
-            return ((i, end, val) if val else None), end
-    if ch == "#" and (i == 0 or text[i - 1] != "$"):
+    if ch == "#" and lang in ("py", "perl", "ruby", "php", "awk") and (i == 0 or text[i - 1] != "$"):
         nl = text.find("\n", i)
-        return None, (len(text) if nl < 0 else nl + 1)
+        return len(text) if nl < 0 else nl + 1
+    if lang in ("js", "php") and text.startswith("//", i):
+        nl = text.find("\n", i)
+        return len(text) if nl < 0 else nl + 1
+    if lang in ("js", "php") and text.startswith("/*", i):
+        end = text.find("*/", i + 2)
+        return len(text) if end < 0 else end + 2
+    if lang == "lua" and text.startswith("--", i):
+        if text.startswith("[", i + 2):
+            _, end = _scan_lua_long(text, i + 2)
+            if end > i + 2:
+                return end
+        nl = text.find("\n", i)
+        return len(text) if nl < 0 else nl + 1
+    return i
+
+
+def _skip_regex(text: str, i: int, lang: str) -> int:
+    if lang not in ("js", "perl", "ruby") or text[i] != "/":
+        return i
+    prev = text[:i].rstrip()
+    if prev and prev[-1] not in _REGEX_BEFORE and not prev.endswith(("return", "match", "split")):
+        return i
+    j, n, in_cls = i + 1, len(text), False
+    while j < n:
+        ch = text[j]
+        if ch == "\\" and j + 1 < n:
+            j += 2
+        elif ch == "[" and not in_cls:
+            in_cls, j = True, j + 1
+        elif ch == "]" and in_cls:
+            in_cls, j = False, j + 1
+        elif ch == "/" and not in_cls:
+            return j + 1
+        elif ch == "\n":
+            return i
+        else:
+            j += 1
+    return i
+
+
+def _is_py_fstring(text: str, i: int, lang: str) -> bool:
+    if lang != "py" or i == 0:
+        return False
+    k = i - 1
+    while k >= 0 and text[k] in "fFrRbBuU":
+        k -= 1
+    prefix = text[k + 1:i].lower()
+    return "f" in prefix and (k < 0 or not (text[k].isalnum() or text[k] == "_"))
+
+
+def _scan_lang_delim(text: str, i: int, lang: str) -> tuple[tuple[int, int, str] | None, int]:
+    ch = text[i]
+    if lang == "lua" and ch == "[":
+        val, end = _scan_lua_long(text, i)
+        if end > i:
+            return ((i, end, val) if val is not None else None), end
+    rx = _PERL_Q if lang == "perl" and ch == "q" else (_RUBY_PCT if lang == "ruby" and ch == "%" else None)
+    m = rx.match(text, i) if rx is not None else None
+    if m is not None:
+        val, end = _scan_delim(text, m.end(), m.group(1))
+        return ((i, end, val) if val is not None else None), end
     return None, i + 1
 
 
-def _script_string_tokens(text: str) -> list[tuple[int, int, str]]:
+def _next_script_token(text: str, i: int, lang: str) -> tuple[tuple[int, int, str] | None, int]:
+    after = _skip_comment(text, i, lang)
+    if after > i:
+        return None, after
+    after = _skip_regex(text, i, lang)
+    if after > i:
+        return None, after
+    ch = text[i]
+    if ch in ("'", '"', "`"):
+        quote = text[i:i + 3] if ch != "`" and text[i:i + 3] == ch * 3 else ch
+        val, end = _scan_quoted(text, i, quote, _is_py_fstring(text, i, lang))
+        return ((i, end, val) if val is not None else None), end
+    return _scan_lang_delim(text, i, lang)
+
+
+def _script_string_tokens(text: str, lang: str) -> list[tuple[int, int, str]]:
     tokens: list[tuple[int, int, str]] = []
     i, n = 0, len(text)
     while i < n:
-        tok, i = _next_script_token(text, i)
+        tok, i = _next_script_token(text, i, lang)
         if tok is not None:
             tokens.append(tok)
     return tokens
 
 
-def _join_runs(text: str, tokens: list[tuple[int, int, str]], gap_re: re.Pattern[str], quote_items: bool) -> list[str]:
+def _fold_concat(text: str, tokens: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    merged: list[tuple[int, int, str]] = []
+    i, n = 0, len(tokens)
+    while i < n:
+        start, end, parts = tokens[i][0], tokens[i][1], [tokens[i][2]]
+        j = i + 1
+        while j < n and _CONCAT_GAP.fullmatch(text[end:tokens[j][0]]):
+            parts.append(tokens[j][2])
+            end = tokens[j][1]
+            j += 1
+        merged.append((start, end, "".join(parts)))
+        i = j
+    return merged
+
+
+def _join_list_runs(text: str, tokens: list[tuple[int, int, str]]) -> list[str]:
     out: list[str] = []
     i, n = 0, len(tokens)
     while i < n:
         run = [tokens[i][2]]
         end = tokens[i][1]
         j = i + 1
-        while j < n and gap_re.fullmatch(text[end:tokens[j][0]]):
+        while j < n and _LIST_GAP.fullmatch(text[end:tokens[j][0]]):
             run.append(tokens[j][2])
             end = tokens[j][1]
             j += 1
         if len(run) > 1:
-            out.append(" ".join(shlex.quote(x) for x in run) if quote_items else "".join(run))
+            out.append(" ".join(shlex.quote(x) for x in run))
         i = j
     return out
 
 
 @functools.lru_cache(maxsize=256)
-def _script_strings(text: str) -> tuple[str, ...]:
-    tokens = _script_string_tokens(text)
+def _script_strings(verb: str, text: str) -> tuple[str, ...]:
+    tokens = _script_string_tokens(text, _script_lang(verb))
     if not tokens:
         return ()
-    out = [t[2] for t in tokens]
-    out += _join_runs(text, tokens, _CONCAT_GAP, False)
-    out += _join_runs(text, tokens, _LIST_GAP, True)
+    merged = _fold_concat(text, tokens)
+    out = [t[2] for t in tokens if t[2]]
+    out += [t[2] for t in merged if t[2]]
+    out += _join_list_runs(text, merged)
     return tuple(dict.fromkeys(out))
 
 
-_PY_C = re.compile(r"-[a-zA-Z]*c")  # ``-c``, or flags that end in it (``-Ic``, ``-uc``)
-_PY_C_ATT = re.compile(r"-[a-zA-Z]*c(.+)", re.DOTALL)
-_E_FLAG = re.compile(r"-[a-zA-Z]*e|--eval|-E|-p|--print")  # node/bun -e/-p, perl -e/-ne/-E, ruby -e
-_E_ATT = re.compile(r"(?:--eval=|--print=|-[a-zA-Z]*[eE])(.+)", re.DOTALL)
-_PHP_R = re.compile(r"-[a-zA-Z]*r")
-_PHP_R_ATT = re.compile(r"-[a-zA-Z]*r(.+)", re.DOTALL)
+_PY_C = re.compile(r"-[BEIOqsSuvx]*c")  # ``-c``, or flags that end in it (``-Ic``, ``-uc``), not ``-Wonce`` / ``-Xtracemalloc``
+_PY_C_ATT = re.compile(r"-[BEIOqsSuvx]*c(.+)", re.DOTALL)
+_E_FLAG = re.compile(r"-[0-9a-zA-Z]*[eE]|--eval|-p|--print")  # node/bun -e/-p, perl -e/-ne/-E/-0777e, ruby -e
+_E_ATT = re.compile(r"(?:--eval=|--print=|-[0-9a-zA-Z]*[eE])(.+)", re.DOTALL)
+_PHP_R = re.compile(r"-[a-zA-Z]*[rRBE]")
+_PHP_R_ATT = re.compile(r"-[a-zA-Z]*[rRBE](.+)", re.DOTALL)
 
 
 _IN_PLACE = re.compile(r"-[0-9lnpaswW]*i.*")  # perl and ruby ``-i``, ``-pi``, ``-i.bak``: the files named are rewritten
@@ -1245,43 +1387,98 @@ def _in_place(verb: str, atext: list[str]) -> bool:
     return verb.startswith(("perl", "ruby")) and any(_IN_PLACE.fullmatch(a) for a in atext)
 
 
-def _inline_flags(verb: str) -> tuple[re.Pattern[str], re.Pattern[str], bool]:
-    if verb.startswith(("python", "pypy")):
-        return _PY_C, _PY_C_ATT, True
-    if verb.startswith("php"):
-        return _PHP_R, _PHP_R_ATT, False
-    return _E_FLAG, _E_ATT, False
+def _inline_py(atext: list[str]) -> list[str]:
+    k, n = 0, len(atext)
+    while k < n:
+        a = atext[k]
+        if a in ("--", "-") or not a.startswith("-"):
+            return []
+        if a in ("-W", "-X"):
+            k += 2
+            continue
+        if a == "-m" or a.startswith("-m"):
+            return []
+        if _PY_C.fullmatch(a) and k + 1 < n:
+            return [atext[k + 1]]
+        m = _PY_C_ATT.fullmatch(a)
+        if m:
+            return [m.group(1)]
+        k += 1
+    return []
 
 
-def _inline_code(verb: str, atext: list[str], data: set[int]) -> list[str]:
-    # The words an interpreter runs as code: python's ``-c`` string, the ``-e`` strings of the others, php ``-r``,
-    # deno's ``eval``; with a script file or module the rest is its arguments.
-    flag, attached, stop_first = _inline_flags(verb)
+def _inline_deno(atext: list[str]) -> list[str]:
+    pos = next((k for k, a in enumerate(atext) if not a.startswith("-")), -1)
+    if pos < 0 or atext[pos] != "eval":
+        return []
+    for a in atext[pos + 1:]:
+        if a == "--":
+            continue
+        if not a.startswith("-"):
+            return [a]
+    return []
+
+
+def _inline_awk(atext: list[str]) -> list[str]:
+    out: list[str] = []
+    k, n = 0, len(atext)
+    while k < n:
+        a = atext[k]
+        if a == "--":
+            return out or ([atext[k + 1]] if k + 1 < n else [])
+        if a in ("-F", "-v", "-f", "-i"):
+            k += 2
+            continue
+        if a in ("-e", "--source") and k + 1 < n:
+            out.append(atext[k + 1])
+            k += 2
+            continue
+        if not a.startswith("-"):
+            return out or [a]
+        k += 1
+    return out
+
+
+def _inline_multi(atext: list[str], flag: re.Pattern[str], attached: re.Pattern[str], takes_val: set[str]) -> list[str]:
     out: list[str] = []
     k, n = 0, len(atext)
     while k < n:
         a = atext[k]
         if a == "--":
             break
-        if (flag.fullmatch(a) or (k == 0 and verb == "deno" and a == "eval")) and k + 1 < n:
+        if a in takes_val:
+            k += 2
+            continue
+        if flag.fullmatch(a) and k + 1 < n:
             out.append(atext[k + 1])
-            if stop_first:
-                return out
             k += 2
             continue
         m = attached.fullmatch(a)
         if m:
             out.append(m.group(1))
-            if stop_first:
-                return out
         k += 1
+    return out
+
+
+def _inline_code(verb: str, atext: list[str], data: set[int]) -> list[str]:
+    # The words an interpreter runs as code: python's ``-c``, perl/ruby/node/lua ``-e``, php ``-r/-R/-B/-E``,
+    # deno ``eval``, awk program; with a script file or module the rest is its arguments.
+    lang = _script_lang(verb)
+    if lang == "py":
+        out = _inline_py(atext)
+    elif verb == "deno":
+        out = _inline_deno(atext)
+    elif lang == "awk":
+        out = _inline_awk(atext)
+    elif lang == "php":
+        out = _inline_multi(atext, _PHP_R, _PHP_R_ATT, {"-c", "-d", "-f"})
+    else:
+        out = _inline_multi(atext, _E_FLAG, _E_ATT, {"-I", "-M", "-m", "-r", "-C", "-l", "--require"})
     if out:
         return out
     if any(not a.startswith("-") for a in atext):
         return []
     return [a for k, a in enumerate(atext) if k not in data]
-
-
 def _lines(text: str) -> list[str]:
     # The lines of a text, a line that ends in an odd number of backslashes joined to the next.
     out: list[str] = []
@@ -1470,7 +1667,7 @@ def _stdin_interp(node: tuple) -> tuple[str, list[str]]:
     rest = texts[i + 1:]
     if Path(texts[i]).name.startswith("python"):
         # python's options are not parsed (``-E``, ``-uW ignore``, ``--``): every word may be the script's argv
-        code = any(_PY_C.fullmatch(a) for a in rest)
+        code = bool(_inline_py(rest))
         return ("", []) if code else (Path(texts[i]).name, [t for w in node[2][i + 1:] for t in (w.text, *_stand_in(w))])
     if any(a in ("-c", "-e", "-E") for a in rest):
         return "", []
@@ -2810,13 +3007,17 @@ class _E:
         return "plain"
 
     def feed_procs(self, verb: str, args: list[_W], kind: str, run_st: tuple) -> None:
-        # `bash <(echo ...)`, `source <(...)`: the script is what the substitution writes
-        if kind not in ("file", "stdin") and verb not in (".", "source"):
+        # `bash <(echo ...)`, `python3 <(echo ...)`, `source <(...)`: the script is what the substitution writes
+        if kind not in ("file", "stdin", "interp") and verb not in (".", "source"):
             return
+        argv = [t for w in args for t in (w.text, *_stand_in(w))]
         for w in args:
             for node in w.proc:
                 for text in _produced(node):
-                    self.feed(text, run_st)
+                    if kind == "interp":
+                        self.interp_text(verb, text, argv, run_st)
+                    else:
+                        self.feed(text, run_st)
 
     def heredocs(self, verb: str, redirs: list[_R], kind: str, run_st: tuple) -> list[str]:
         # The texts the command gets on stdin from heredocs and here-strings (a shell reading `< <(...)` is fed here).
@@ -2826,46 +3027,94 @@ class _E:
                 docs.append(r.body or "")
             elif r.op == "<<<":
                 docs.append(r.target.text)
-            elif r.op == "<" and (kind == "stdin" or (verb in (".", "source") and r.target.text == "/dev/stdin")):
+            elif r.op == "<" and (kind in ("stdin", "interp") or (verb in (".", "source") and r.target.text == "/dev/stdin")):
                 for node in r.target.proc:
                     for text in _produced(node):
-                        self.feed(text, run_st)
+                        if kind == "interp":
+                            self.interp_text(verb, text, [], run_st)
+                        else:
+                            self.feed(text, run_st)
         return docs
 
     def interp_text(self, verb: str, text: str, argv: list[str], run_st: tuple) -> None:
-        # A script an interpreter reads from stdin: its words are read as text, its writes as paths, and any shell
-        # strings it invokes as shell commands.
+        # A script an interpreter reads from stdin or procsub: budget by size, check words, writes, and shell strings.
+        self.spend(1 + len(text) // 64)
         self.text_hit(text)
         if self.code_writes_protected(verb, text, argv, run_st[0]):
             raise _Refused(_refuse("read-only", RO_WHY))
         self.script_shell(verb, text, run_st)
 
+    def _check_shell_raw(self, text: str) -> None:
+        plain = text.replace("'", "").replace('"', "")
+        for cand in (text, plain):
+            if PORT_RX.search(cand):
+                raise _Refused(_refuse("robot-ports", PORT_WHY))
+            if DEV_RX.search(cand):
+                raise _Refused(_refuse("dev-server", "no dev servers or watchers on the shared host (inotify budget); "
+                                       "build and serve through the product restart"))
+
+    def _fallback_unparsed_shell(self, text: str, run_st: tuple) -> None:
+        plain = re.sub(r"[\\'\"]", "", text)
+        cwds = run_st[0] | self.late
+        for m in re.finditer(r"(?:>>?|&>>?|>\|)\s*([^\s;&|()<>]+)", plain):
+            if self.protected(m.group(1), cwds, True):
+                raise _Refused(_refuse("read-only", RO_WHY))
+        words = [w for w in re.split(r"[\s;&|()<>]+", plain) if w]
+        self.soft += 1
+        n0 = self.cds
+        try:
+            for k in range(len(words)):
+                self.spend(1)
+                seg = words[k:k + 12]
+                hit = _verb_hit(seg)
+                if hit:
+                    raise _Refused(hit)
+                self.paths_of(Path(seg[0]).name, [_word(t) for t in seg[1:]], seg[1:], set(), [], (cwds, ()))
+        finally:
+            self.soft -= 1
+            self.cds = n0
+
     def _run_script_shell(self, text: str, run_st: tuple) -> None:
+        self.spend(1 + len(text) // 64)
+        self._check_shell_raw(text)
         try:
             self.code(text, run_st)
             return
         except _Unparsed:
             pass
+        parsed_any = False
         for line in text.split("\n"):
             if not line.strip():
                 continue
             try:
                 self.code(line, run_st)
+                parsed_any = True
             except _Unparsed:
-                pass
+                self._fallback_unparsed_shell(line, run_st)
+        if not parsed_any:
+            self._fallback_unparsed_shell(text, run_st)
 
     def script_shell(self, verb: str, text: str, run_st: tuple) -> None:
         if not _script_runs_shell(verb, text):
             return
-        for s in _script_strings(text):
-            self.spend(1)
+        self.spend(1 + len(text) // 64)
+        for s in _script_strings(verb, text):
             self._run_script_shell(s, run_st)
 
     def code_writes_protected(self, verb: str, text: str, argv: list[str], run: frozenset) -> bool:
         # One decision for every script given inline, by heredoc, here-string or pipe, in any interpreter: it writes or
-        # removes a read-only path it names, or one of the command's words (which may be its argv).
-        return any(self.protected(t, run, False) for t in _code_paths(verb, text)) or (
-            _writes(verb, text) and any(self.protected(t, run, True) for t in argv))
+        # removes a read-only path it names (including concatenated literals), or one of the command's words.
+        if not _writes(verb, text):
+            return False
+        if any(self.protected(t, run, False) for t in _code_paths(verb, text)):
+            return True
+        if any(self.protected(t, run, True) for t in argv):
+            return True
+        return any(
+            self.protected(s, run, False)
+            for s in _script_strings(verb, text)
+            if not any(ch.isspace() for ch in s) and _path_literal(s)
+        )
 
     def feed_docs(self, docs: list[str], kind: str, script_file: str, run_st: tuple) -> None:
         run = run_st[0]

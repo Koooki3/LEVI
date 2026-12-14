@@ -1040,6 +1040,42 @@ SCRIPT_SHELL_REFUSED = [
     ("echo 'import os; os.system(\"rm -rf .state\")' | python3", "read-only"),
     ("python3 <<'EOF'\nimport os\nos.system(\"rm -rf .state\")\nEOF", "read-only"),
     ("cat > run.py <<'EOF'\nimport os\nos.system(\"rm -rf .state\")\nEOF", "read-only"),
+    ('node -e \'require("child_process").execSync("\\u{72}m -rf .state")\'', 'read-only'),
+    ('python3 -c \'import os; os.system("\\U00000072m -rf .state")\'', 'read-only'),
+    ('python3 -c \'import os; q = 1; os.system("rm -rf .state")\'', 'read-only'),
+    ('ruby -e \'q = 1; system("rm -rf .state")\'', 'read-only'),
+    ('node -e \'const q = 1; require("child_process").execSync("rm -rf .state")\'', 'read-only'),
+    ('python3 -Wonce -c \'import os; os.system("rm -rf .state")\'', 'read-only'),
+    ('python3 -Xtracemalloc -c \'import os; os.system("rm -rf .state")\'', 'read-only'),
+    ('echo \'import os; os.system("rm -rf .state")\' | python3 -Xtracemalloc', 'read-only'),
+    ('perl -0777e \'system("rm -rf .state")\'', 'read-only'),
+    ('deno eval --ext=ts \'Deno.run({cmd: ["rm", "-rf", ".state"]})\'', 'read-only'),
+    ('deno -q eval \'Deno.run({cmd: ["rm", "-rf", ".state"]})\'', 'read-only'),
+    ('echo x | php -R \'exec("rm -rf .state");\'', 'read-only'),
+    ('awk \'BEGIN { system("git push origin main") }\'', 'push'),
+    ('python3 -c \'import os; os.system("rm" + "" + " -rf .state")\'', 'read-only'),
+    ('lua -e \'os.execute("rm" .. " -rf .state")\'', 'read-only'),
+    ('python3 -c \'import subprocess; subprocess.run(["rm", "-rf", ".st" + "ate"])\'', 'read-only'),
+    ('python3 -c \'import subprocess; subprocess.run(["git"] + ["push", "origin", "main"])\'', 'push'),
+    ('node -e \'require("child_process").execFileSync("git", ["push", "origin", "main"])\'', 'push'),
+    ('deno eval \'new Deno.Command("git", {args: ["push", "origin", "main"]}).outputSync()\'', 'push'),
+    ('node -e \'// "\nrequire("child_process").execSync("rm -rf .state")\'', 'read-only'),
+    ('node -e \'const r = /"/; require("child_process").execSync("rm -rf .state")\'', 'read-only'),
+    ('ruby -e \'x = %("); system("rm -rf .state")\'', 'read-only'),
+    ("lua -e 'os.execute([[rm -rf .state]])'", 'read-only'),
+    ('python3 -c \'import os; x = f"{\\"a\\"}"; os.system("rm -rf .state")\'', 'read-only'),
+    ('python3 -c \'from os import system as s; s("rm -rf .state")\'', 'read-only'),
+    ('python3 -c \'from os import system; system ("rm -rf .state")\'', 'read-only'),
+    ('ruby -e \'Process.spawn("rm -rf .state")\'', 'read-only'),
+    ("php -r 'echo `rm -rf .state`;'", 'read-only'),
+    ('perl -e \'CORE::system "rm -rf .state"\'', 'read-only'),
+    ('bun -e \'import { $ } from "bun"; await $`rm -rf .state`\'', 'read-only'),
+    ('python3 -c \'import os; os.system("curl localhost:" + "8000")\'', 'robot-ports'),
+    ('python3 -c \'import subprocess; subprocess.run(["curl", "--port", "8000"])\'', 'robot-ports'),
+    ('python3 -c \'import subprocess; subprocess.run(["next", "dev"])\'', 'dev-server'),
+    ('python3 -c \'import os; os.system("time -p { rm -rf .state; }")\'', 'read-only'),
+    ('python3 <(echo \'import os; os.system("rm -rf .state")\')', 'read-only'),
+    ('python3 < <(echo \'import os; os.system("rm -rf .state")\')', 'read-only'),
 ]
 
 SCRIPT_SHELL_ALLOWED = [
@@ -1048,6 +1084,9 @@ SCRIPT_SHELL_ALLOWED = [
     "python3 -c 'import subprocess; subprocess.run([\"git\", \"status\"]); print(\"error: (unclosed\")'",
     "perl -e 'system(\"ls\", \"-la\")'",
     "node -e 'require(\"child_process\").execSync(\"echo ok\")'",
+    'python3 -c \'import subprocess; subprocess.run(["pytest"]); print(r"\\users")\'',
+    'ruby -e \'system("echo ok"); puts "\\u{41}"\'',
+    'perl -e \'system("echo ok"); print "\\x{41}"\'',
 ]
 
 
@@ -1075,6 +1114,14 @@ def test_script_shell_many_strings_stays_fast():
     seconds, hit = _check_cpu_seconds(cmd)
     assert seconds < 1.0, (seconds, hit)
     assert hit is None, hit
+
+
+def test_printf_amplified_interp_script_stays_fast():
+    cmd = "printf 'import os; os.system(\"ok\"); \"" + ("a" * 3200) + "%s\n(\"' " + " ".join(["aa"] * 1600) + " | python3"
+    assert len(cmd.encode()) <= guard.MAX_INPUT_BYTES
+    seconds, hit = _check_cpu_seconds(cmd)
+    assert seconds < 1.0, (seconds, hit)
+    assert hit is not None and hit[0] == "complex", hit
 
 def test_the_parser_guard_refuses_what_the_text_guard_of_660459fa_refused(tmp_path):
     counts = differential_counts(_load_old_guard(tmp_path))
