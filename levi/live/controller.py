@@ -183,6 +183,9 @@ class Controller:
     # before it looks again at the latest. A caller that waits on local
     # processes and fakes sets a shorter one on its instance.
     once_poll_s = 1.0
+    # Upper bound (seconds) for ``run(once=True)`` to wait on a dataset lock held
+    # by another process when no worker/orphan of this supervisor is active.
+    once_busy_timeout_s = 60.0
 
     def __init__(
         self,
@@ -2532,14 +2535,42 @@ class Controller:
         threading.Thread(target=beat, daemon=True, name="levi-live-heartbeat").start()
         return stop
 
+    def _busy_datasets(self) -> list[str]:
+        return [
+            name
+            for name in mirror.list_states(self.config)
+            if catalogue.busy(self.config, name)
+        ]
+
+    def _once_busy_timeout(self, active: bool, busy_names: list[str], busy_since: float | None) -> tuple[bool, float | None]:
+        if active or not busy_names:
+            return False, None
+        now = time.time()
+        since = now if busy_since is None else busy_since
+        if now - since < self.once_busy_timeout_s:
+            return False, since
+        self.event(
+            f"dataset still busy after {self.once_busy_timeout_s:.1f} s "
+            f"({', '.join(busy_names)}); ending --once",
+            "error",
+        )
+        return True, since
+
     def _loop(self, once, max_seconds, started, idle_rounds):
+        busy_since = None
         while self.running:
             wait = self.tick()
             if once:
                 preparing = self.catalogue is not None or catalogue.running(self.config)
-                busy = self.worker is not None or preparing or self._orphan_running()
-                # A pending batch temporarily owned by the CPU catalogue is
-                # still work. Otherwise --once could exit before it is labelled.
+                busy_names = self._busy_datasets()
+                active = self.worker is not None or preparing or self._orphan_running()
+                timed_out, busy_since = self._once_busy_timeout(active, busy_names, busy_since)
+                if timed_out:
+                    break
+                busy = active or bool(busy_names)
+                # A pending batch temporarily owned by the CPU catalogue or a
+                # finishing worker is still work. Otherwise --once could exit
+                # before it is labelled or its analysis is synced.
                 queue = self._queue(time.time(), include_busy=True)
                 if not busy and not queue and self.state in ("idle", "active"):
                     waiting = any(t.waiting for t in self.tasks)

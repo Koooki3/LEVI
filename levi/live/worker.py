@@ -1166,13 +1166,19 @@ class Worker:
         with catalogue.dataset_lock(self.config, self.name) as acquired:
             if not acquired:
                 return DATASET_BUSY
+            code = ERROR
             try:
-                return self._run()
+                code = self._run()
+                return code
             finally:
                 from levi import jobs
 
                 jobs.stop_workers()
                 jobs.wait_idle(10.0)
+                # Sync analysis before releasing dataset_lock so a waiting
+                # --once supervisor never exits before analysis.jsonl is written.
+                if code == OK:
+                    after_batch(self.config, self.name, OK)
 
     def _run(self):
         if not self.config.pipeline.background:
@@ -1424,22 +1430,29 @@ def main(argv=None) -> int:
             worker.update(lambda v: v.update(last_error=message))
         code = ERROR
     finally:
+        _record_exit(config, args.dataset, code, awaiting)
+    return code
+
+
+def _record_exit(config, dataset, code, awaiting) -> None:
+    # A DATASET_BUSY worker did not own the dataset; do not overwrite the
+    # active holder's worker.json with phase=exited.
+    if code != DATASET_BUSY:
         with contextlib.suppress(Exception):
             jsonio.write(
                 config.live_dir / "worker.json",
                 {
                     "pid": os.getpid(),
-                    "dataset": args.dataset,
+                    "dataset": dataset,
                     "phase": "exited",
                     "exit": code,
                     "awaiting": awaiting,
-                    # audit records that could not be written (see auto.audit)
                     "audit_failures": approver_log.AUDIT_FAILURES,
                     "updated_at": time.time(),
                 },
             )
-    after_batch(config, args.dataset, code)
-    return code
+    if code != OK:
+        after_batch(config, dataset, code)
 
 
 def after_batch(config, name, code) -> bool:

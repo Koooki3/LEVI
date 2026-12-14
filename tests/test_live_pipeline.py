@@ -16,7 +16,7 @@ import pytest
 from conftest import scaled
 from live_helpers import Rollouts
 
-from levi.live import analysis, cli, controller, fakevlm, jsonio, mirror
+from levi.live import analysis, catalogue, cli, controller, fakevlm, jsonio, mirror
 from levi.live import config as live_config
 
 NAME = "pi05_fake__stack_the_plates"
@@ -361,11 +361,7 @@ def test_restarting_continues_where_it_stopped_and_repeats_nothing(env):
     assert e.state()["current"] is not None  # the batch is remembered
     calls_before = len(e.fake.calls)
     e.fake.delay = 0
-    # The cut worker still holds the dataset for a moment. A supervisor that looks
-    # every few milliseconds ends its run while that worker is still labelling
-    # (it finds the dataset busy, then nothing to wait for); it looks at the pace
-    # a real `levi live --once` does. Open: levi/live/controller.py _loop.
-    e.once_poll_s = controller.Controller.once_poll_s
+    e.once_poll_s = 0.05
     e.run()
     state = e.state()
     assert {r["state"] for r in state["demos"].values()} == {"done"} and state[
@@ -1460,3 +1456,61 @@ def test_the_default_pipeline_still_makes_a_temporal_run(env):
         "generic-definitions.v1.json": "e846f31f1c19201677e0e324ace425a5dfcd3745eab9caa9559408fe9fce7f66",
         "generic-release.v1.json": "b111653582dca15a9c8f652810af8c94ef336eb95ebb5f07d77f9437cd0abc30",
     }
+
+
+def test_once_mode_waits_for_busy_dataset_to_clear_and_bounds_stuck_lock(env):
+    e = env()
+    e.rollouts.write(0)
+    e.run()  # seed state and dataset directory
+    e.rollouts.write(1)
+    # 1. Hold dataset_lock briefly while --once starts, then release it:
+    # --once must wait for the lock to clear and finish labelling demo_0001.
+    entered = threading.Event()
+    release = threading.Event()
+
+    def hold_briefly():
+        with catalogue.dataset_lock(e.config, NAME) as acquired:
+            assert acquired
+            entered.set()
+            release.wait(scaled(10))
+
+    holder = threading.Thread(target=hold_briefly, daemon=True)
+    holder.start()
+    assert entered.wait(scaled(5))
+    ctl = e.controller()
+    ctl.once_poll_s = 0.05
+    ctl.once_busy_timeout_s = scaled(10)
+    runner = e.start(ctl, once=True, max_seconds=60)
+    time.sleep(0.25)
+    assert runner.is_alive()
+    release.set()
+    holder.join(scaled(5))
+    runner.join(scaled(60))
+    assert not runner.is_alive()
+    assert {r["state"] for r in e.state()["demos"].values()} == {"done"}
+    assert len(analysis.read(e.config.live_dir)) == 2
+
+    # 2. A lock that stays held past once_busy_timeout_s ends --once bounded
+    # and records an error event naming the busy dataset.
+    entered2 = threading.Event()
+    release2 = threading.Event()
+
+    def hold_stuck():
+        with catalogue.dataset_lock(e.config, NAME) as acquired:
+            assert acquired
+            entered2.set()
+            release2.wait(scaled(10))
+
+    stuck = threading.Thread(target=hold_stuck, daemon=True)
+    stuck.start()
+    assert entered2.wait(scaled(5))
+    try:
+        ctl2 = e.controller()
+        ctl2.once_poll_s = 0.05
+        ctl2.once_busy_timeout_s = 0.2
+        ctl2.run(once=True, max_seconds=scaled(10))
+        ctl2.shutdown()
+        assert any("dataset still busy" in ev["text"] and NAME in ev["text"] for ev in ctl2.events)
+    finally:
+        release2.set()
+        stuck.join(scaled(5))
