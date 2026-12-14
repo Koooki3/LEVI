@@ -112,7 +112,7 @@ READ_ONLY = re.compile(
 GIT_OPTS_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix",
                      "--config-env"}
 WRAPPERS = {"env", "command", "builtin", "exec", "nohup", "time", "nice", "ionice", "taskset", "timeout", "stdbuf",
-            "sudo", "doas", "xargs", "uv", "run"}
+            "sudo", "doas", "xargs", "parallel", "uv", "run"}
 WRITE_VERBS = {"rm", "rmdir", "mv", "tee", "truncate", "chmod", "chown", "chgrp", "unlink", "ln", "touch", "mkdir",
                "shred", "dd", "install"}
 WALKERS = {"find", "grep", "rg", "du", "tree", "tar", "cp", "rsync", "fd", "zip"}  # plus `ls -R`
@@ -510,7 +510,8 @@ class _P:
                 raise _Unparsed("unexpected (")
             w = self.word()
             if not words and _ASSIGN.match(w.text):
-                assigns.append((w.text.split("=", 1)[0], w))
+                lhs = w.text.split("=", 1)[0].rstrip("+").split("[", 1)[0]
+                assigns.append((lhs, w))
                 continue
             words.append(w)
             if not assigns and len(words) == 1 and w.text == "[[":
@@ -927,7 +928,9 @@ WRAP_OPTS = {
     "env": {"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, "nice": {"-n", "--adjustment"},
     "ionice": {"-c", "-n", "-p", "-P", "-u"}, "taskset": {"-c"}, "timeout": {"-s", "-k", "--signal", "--kill-after"},
     "stdbuf": {"-i", "-o", "-e"}, "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-T", "-U", "-R"},
-    "doas": {"-u", "-C"}, "xargs": {"-I", "-P", "-L", "-d", "-E", "-a", "-s", "-n"}, "time": {"-f", "-o"},
+    "doas": {"-u", "-C"}, "xargs": {"-I", "-P", "-L", "-d", "-E", "-a", "-s", "-n"},
+    "parallel": {"-j", "--jobs", "-I", "-d", "-a", "-S", "--arg-file", "--colsep", "-C", "-n", "-N", "-L"},
+    "time": {"-f", "-o"},
     "exec": {"-a"}, "uv": {"--directory", "--project", "--config-file", "-p", "--python"},
     "run": {"--with", "--python", "-p", "--project", "--directory", "--extra", "--group", "--env-file"},
 }
@@ -953,9 +956,9 @@ TOP = "\0top"  # what ``$(git rev-parse --show-toplevel)`` gives: the checkout t
 
 
 def _toplevel(cwd: str) -> str:
-    # The checkout root of a directory: a LEVI worktree, the LEVI main checkout, or the workspace project it is in.
-    m = re.match(rf"{re.escape(str(PRODUCT))}/lab/worktrees/[^/]+|{re.escape(str(PRODUCT))}(?=/|$)"
-                 rf"|{re.escape(str(WORKSPACE))}/[^/]+", cwd)
+    # The checkout root of a directory: a LEVI worktree, levi-hub, the LEVI main checkout, or the workspace project.
+    m = re.match(rf"{re.escape(str(PRODUCT))}/lab/worktrees/[^/]+|{re.escape(str(PRODUCT))}/lab/levi-hub(?=/|$)"
+                 rf"|{re.escape(str(PRODUCT))}(?=/|$)|{re.escape(str(WORKSPACE))}/[^/]+", cwd)
     return m.group() if m else cwd
 
 
@@ -987,6 +990,17 @@ def _braces(word: str) -> list[str]:
 _HERE = r"pwd(?:\s+-[LP])?|realpath(?:\s+\.)?|readlink\s+-f\s+\.|(?P<top>git\s+rev-parse\s+--show-toplevel)"
 _EXPAND = re.compile(rf"\$\{{(\w+|[@*])(?:\[[^\]]*\])?(?::?[-=+?]([^{{}}]*))?\}}|\$([A-Za-z_]\w*|\d|[@*])|\$\(\s*(?:{_HERE})\s*\)"
                      rf"|`\s*(?:{_HERE.replace('?P<top>', '')})\s*`")
+
+
+def _array_vals(raw: str) -> list[str]:
+    inner = raw[1:-1].strip()
+    if not inner:
+        return []
+    try:
+        tokens = shlex.split(inner)
+    except ValueError:
+        tokens = inner.split()
+    return [re.sub(r"^\[[^\]]*\]=", "", t) for t in tokens]
 
 
 def _expansions(word: str, values: dict[str, set[str]]) -> list[str]:
@@ -1080,11 +1094,42 @@ _CODE_WRITES = re.compile(
 )
 # perl and ruby call system, exec, rename and rmdir without parentheses in any position (``die if system "rm", ...``),
 # so in their scripts the word itself counts, unless it sits in a string or a regex (``"system"``, ``/system/``)
-_PERL_WRITES = re.compile(r"(?<![\w.'\"$@%/:])(?:system|exec|rename|rmdir)\b(?![\w'\"/:])")
+_PERL_WRITES = re.compile(r"(?:(?<![\w.'\"$@%/:])|(?<=CORE::))(?:system|exec|rename|rmdir)\b(?![\w/:])")
+
+
+def _mask_script_literals(lang: str, text: str) -> str:
+    # Replace quoted string and regex literal interiors with empty markers so `system"rm"` stays visible while
+    # `"system"` or `/system/` prose does not trigger Perl/Ruby bare-word matches.
+    out, i, n = [], 0, len(text)
+    while i < n:
+        after = _skip_comment(text, i, lang)
+        if after != i:
+            out.append(" ")
+            i = after
+            continue
+        after_re = _skip_regex(text, i, lang)
+        if after_re != i:
+            out.append("//")
+            i = after_re
+            continue
+        ch = text[i]
+        if ch in "'\"" or (lang == "js" and ch == "`"):
+            _val, nxt = _scan_quoted(text, i, ch, False)
+            out.append(ch + ch)
+            i = nxt if nxt > i else i + 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def _writes(verb: str, text: str) -> bool:
-    return bool(_CODE_WRITES.search(text) or (verb.startswith(("perl", "ruby")) and _PERL_WRITES.search(text)))
+    if _CODE_WRITES.search(text):
+        return True
+    if not verb.startswith(("perl", "ruby")):
+        return False
+    lang = _script_lang(verb)
+    return bool(_PERL_WRITES.search(_mask_script_literals(lang, text)))
 _STRINGS = re.compile(r"""(['"])([^'"\s]{1,200})\1""")  # a string with a space or a newline is prose, not a path
 
 
@@ -1112,7 +1157,7 @@ _SCRIPT_SHELL = re.compile(
     r"|(?<![\w.'\"])(?:system|popen|spawn)\s*\(|\$`[^`]+`"
 )
 _PERL_SHELL = re.compile(
-    r"(?<![\w.'\"$@%/:])(?:system|exec)\b(?![\w'\"/:])"
+    r"(?:(?<![\w.'\"$@%/:])|(?<=CORE::))(?:system|exec)\b(?![\w/:])"
     r"|(?<![\w.'\"$@%/:])(?:qx|%x)\s*[^\w\s]|`[^`]+`"
 )
 _PHP_SHELL = re.compile(r"(?<![\w.'\"])exec\s*\(|`[^`]+`")
@@ -1138,7 +1183,7 @@ def _script_runs_shell(verb: str, text: str) -> bool:
     if _SCRIPT_SHELL.search(text):
         return True
     lang = _script_lang(verb)
-    if lang in ("perl", "ruby") and _PERL_SHELL.search(text):
+    if lang in ("perl", "ruby") and (_PERL_SHELL.search(_mask_script_literals(lang, text)) or "`" in text):
         return True
     return bool(lang == "php" and _PHP_SHELL.search(text))
 
@@ -1255,11 +1300,25 @@ def _skip_comment(text: str, i: int, lang: str) -> int:
     return i
 
 
+_REGEX_KW = (
+    "return", "match", "split", "if", "unless", "while", "until", "elsif",
+    "and", "or", "not", "print", "puts", "warn", "die", "grep", "map", "when",
+)
+
+
 def _skip_regex(text: str, i: int, lang: str) -> int:
     if lang not in ("js", "perl", "ruby") or text[i] != "/":
         return i
     prev = text[:i].rstrip()
-    if prev and prev[-1] not in _REGEX_BEFORE and not prev.endswith(("return", "match", "split")):
+    subst = lang == "perl" and bool(re.search(r"(?<![\w$@%])(?:s|tr|y)$", prev))
+    match_op = lang == "perl" and bool(re.search(r"(?<![\w$@%])m$", prev))
+    if (
+        prev
+        and not subst
+        and not match_op
+        and prev[-1] not in _REGEX_BEFORE
+        and not any(prev.endswith(kw) and (len(prev) == len(kw) or not prev[-len(kw) - 1].isalnum()) for kw in _REGEX_KW)
+    ):
         return i
     j, n, in_cls = i + 1, len(text), False
     while j < n:
@@ -1271,7 +1330,9 @@ def _skip_regex(text: str, i: int, lang: str) -> int:
         elif ch == "]" and in_cls:
             in_cls, j = False, j + 1
         elif ch == "/" and not in_cls:
-            return j + 1
+            if not subst:
+                return j + 1
+            subst, j = False, j + 1
         elif ch == "\n":
             return i
         else:
@@ -1372,9 +1433,9 @@ def _script_strings(verb: str, text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(out))
 
 
-_PY_C = re.compile(r"-[bBdEiIOqsSuvx]*c")  # ``-c``, or flags that end in it (``-bc``, ``-Ic``, ``-uc``), not ``-Wonce`` / ``-Xtracemalloc``
-_PY_C_ATT = re.compile(r"-[bBdEiIOqsSuvx]*c(.+)", re.DOTALL)
-_PY_VAL = re.compile(r"-[bBdEiIOqsSuv]*[WX]")
+_PY_C = re.compile(r"-[bBdEiIOPqsSuvx]*c")  # ``-c``, or flags that end in it (``-bc``, ``-Ic``, ``-Pc``, ``-uc``), not ``-Wonce`` / ``-Xtracemalloc``
+_PY_C_ATT = re.compile(r"-[bBdEiIOPqsSuvx]*c(.+)", re.DOTALL)
+_PY_VAL = re.compile(r"-[bBdEiIOPqsSuv]*[WX]")
 _E_FLAG = re.compile(r"-[0-9a-zA-Z]*[eE]|--eval|-p|--print")  # node/bun -e/-p, perl -e/-ne/-E/-0777e, ruby -e
 _E_ATT = re.compile(r"(?:--eval=|--print=|-[0-9a-zA-Z]*[eE])(.+)", re.DOTALL)
 _PHP_R = re.compile(r"-[a-zA-Z]*[rRBE]")
@@ -1408,15 +1469,24 @@ def _inline_py(atext: list[str]) -> list[str]:
     return []
 
 
+_DENO_EVAL_VAL = frozenset({"--ext", "-c", "--config", "--import-map", "--lock", "--v8-flags", "--cert", "--seed", "--location", "--log-level", "--preload"})
+
+
 def _inline_deno(atext: list[str]) -> list[str]:
     pos = next((k for k, a in enumerate(atext) if not a.startswith("-")), -1)
     if pos < 0 or atext[pos] != "eval":
         return []
-    for a in atext[pos + 1:]:
+    k, n = pos + 1, len(atext)
+    while k < n:
+        a = atext[k]
         if a == "--":
+            return [atext[k + 1]] if k + 1 < n else []
+        if a in _DENO_EVAL_VAL:
+            k += 2
             continue
         if not a.startswith("-"):
             return [a]
+        k += 1
     return []
 
 
@@ -1504,6 +1574,7 @@ def _prose(text: str) -> bool:
 
 
 def _unescape(text: str) -> str:
+    text = text.replace("\\0", "\x00").replace("\\x00", "\x00")
     return re.sub(r"\\([ntrabefv\\'\"])", lambda m: _ANSI[m.group(1)], text)
 
 
@@ -1663,6 +1734,46 @@ def _exits(node: tuple) -> bool:
     return k == "andor" and _exits(node[2][-1][1] if node[2] else node[1])
 
 
+_STDIN_DEVS = frozenset({None, "-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"})
+_INTERP_VAL_OPTS = {
+    "js": frozenset({"-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions",
+                     "--env-file", "--env-file-if-exists", "--max-old-space-size", "--inspect", "--inspect-brk",
+                     "--title", "--redirect-warnings", "--cpu-prof-dir", "--heap-prof-dir", "--ext", "-c", "--config",
+                     "--import-map", "--lock", "--v8-flags", "--preload"}),
+    "perl": frozenset({"-I", "-x"}),
+    "ruby": frozenset({"-I", "-r", "-C", "-E", "-K", "-F", "-W"}),
+    "php": frozenset({"-d", "-c", "-z"}),
+    "lua": frozenset({"-l"}),
+}
+_INTERP_INLINE_OPTS = {
+    "js": frozenset({"-e", "--eval", "-p", "--print"}),
+    "perl": frozenset({"-e", "-E"}),
+    "ruby": frozenset({"-e"}),
+    "php": frozenset({"-r", "-R", "-B", "-E", "-F"}),
+    "lua": frozenset({"-e"}),
+}
+
+
+def _interp_first_operand(verb: str, rest: list[str]) -> tuple[bool, str | None]:
+    lang = _script_lang(verb)
+    val_opts = _INTERP_VAL_OPTS.get(lang, frozenset())
+    inline_opts = _INTERP_INLINE_OPTS.get(lang, frozenset())
+    k, n = 0, len(rest)
+    while k < n:
+        a = rest[k]
+        if a == "--":
+            return False, (rest[k + 1] if k + 1 < n else None)
+        if a in ("-c", "-e", "-E") or a in inline_opts:
+            return True, None
+        if a in val_opts:
+            k += 2
+            continue
+        if a == "-" or not a.startswith("-"):
+            return False, a
+        k += 1
+    return False, None
+
+
 def _stdin_interp(node: tuple) -> tuple[str, list[str]]:
     # The interpreter (python, node ...) a simple command runs on a script it reads from stdin and, for python, the
     # words that may be its sys.argv, else the empty string.
@@ -1670,15 +1781,15 @@ def _stdin_interp(node: tuple) -> tuple[str, list[str]]:
     i, _c, _s = _unwrap(texts)
     if i >= len(texts) or not INTERP.fullmatch(Path(texts[i]).name):
         return "", []
-    rest = texts[i + 1:]
-    if Path(texts[i]).name.startswith("python"):
+    verb, rest = Path(texts[i]).name, texts[i + 1:]
+    if verb.startswith(("python", "pypy")):
         # python's options are not parsed (``-E``, ``-uW ignore``, ``--``): every word may be the script's argv
         code = bool(_inline_py(rest))
-        return ("", []) if code else (Path(texts[i]).name, [t for w in node[2][i + 1:] for t in (w.text, *_stand_in(w))])
-    if any(a in ("-c", "-e", "-E") for a in rest):
+        return ("", []) if code else (verb, [t for w in node[2][i + 1:] for t in (w.text, *_stand_in(w))])
+    has_inline, first = _interp_first_operand(verb, rest)
+    if has_inline:
         return "", []
-    first = next((a for a in rest if a == "-" or not a.startswith("-")), None)  # ``node - ARG``: ARG is argv
-    return (Path(texts[i]).name, []) if first in (None, "-", "/dev/stdin") else ("", [])
+    return (verb, [t for w in node[2][i + 1:] for t in (w.text, *_stand_in(w))]) if first in _STDIN_DEVS else ("", [])
 
 
 def _stdin_shell(node: tuple) -> bool:
@@ -2110,7 +2221,8 @@ def _find_names(rest: list[str]) -> list[str]:
         k += 2 if rest[k] == "-D" else 1
     end = next((j for j in range(k, len(rest)) if rest[j].startswith("-") or rest[j] in ("(", "!")), len(rest))
     starts = rest[k:end] or ["."]
-    kept = [j for j in range(end, len(rest) - 1) if not _find_excluded(rest, j)]
+    all_tests = _FIND_NAME | _FIND_PATH | _FIND_REGEX
+    kept = [j for j in range(end, len(rest) - 1) if rest[j] in all_tests and not _find_excluded(rest, j)]
     names = [rest[j + 1] for j in kept if rest[j] in _FIND_NAME]
     paths = [rest[j + 1] for j in kept if rest[j] in _FIND_PATH]
     tests = [_find_tests(rest, kept, kinds) for kinds in (_FIND_NAME, _FIND_PATH, _FIND_REGEX)]
@@ -2264,6 +2376,15 @@ _GREP_VALUE_OPTS = frozenset({"-A", "-B", "-C", "-m", "-g", "-t", "-T", "-d", "-
                               "--exclude-dir", "--max-count", "--glob", "--type", "--type-not", "--color"})
 
 
+def _grep_file_arg(text: str) -> str | None:
+    if text.startswith("--file="):
+        return text.split("=", 1)[1] or None
+    m = re.fullmatch(r"-[a-zA-Z]*f(.+)", text)
+    if m and not text.startswith("--"):
+        return m.group(1)
+    return None
+
+
 def _grep_patterns(args: list[_W]) -> set[int]:
     # Indexes of the words that are search patterns, not files: the values of ``-e``, else the first operand when
     # another follows (``grep .`` alone may be a directory given to a recursive search).
@@ -2277,6 +2398,8 @@ def _grep_patterns(args: list[_W]) -> set[int]:
         elif a in ("-f", "--file") or (cluster and a[-1] == "f"):  # the value is a file to read: a path
             from_file = True
             k += 1
+        elif _grep_file_arg(a) is not None:
+            from_file = True
         elif a in _GREP_VALUE_OPTS:
             k += 1
         elif not a.startswith("-"):
@@ -2472,6 +2595,7 @@ class _E:
         self.soft = 0  # >0 while reading text that is data: only what a command would do counts, not what a word says
         self.late: frozenset = frozenset()
         self.done: set[tuple] = set()
+        self.written: dict[str, list[str]] = {}
         self.okst: tuple | None = None
         self.exact: tuple | None = None  # the state after a ``cd X`` (X only), read by ``cd X || exit``
         self.exact_new: tuple | None = None
@@ -2726,7 +2850,7 @@ class _E:
                     self.interp_text(verb, text, argv, (st[0] | self.late, st[1]))
                 self.xargs(s, made, st)
             self.read_into(stage, made)
-            made += [*_produced(stage), *_listed(stage)]
+            made += [*_produced(stage), *self.written_cat(stage, st[0]), *_listed(stage)]
         n0, start = self.cds, st
         for s in stages[:-1]:
             self.ev(s, start)
@@ -2735,30 +2859,47 @@ class _E:
         out = self.ev(stages[-1], start)
         return self.join(out, self.unknown()) if self.cds != n0 else out
 
+    def _xargs_many(self, tail: list[_W], words: list[str], st: tuple) -> None:
+        if len(words) > 512:
+            self.spend(BUDGET + 1)
+        verb = Path(tail[0].text).name if tail else ""
+        write = verb in WRITE_VERBS or verb in ("cp", "rsync", "sed")
+        for tok in words:
+            self.text_hit(tok)
+            self.path_hit(tok, st[0], write)
+            if _GLOB.search(tok):
+                self.secret_glob(tok, st[0])
+
     def xargs(self, node: tuple, made: list[str], st: tuple) -> None:
-        # ``echo DIR | xargs rm -rf``: the command runs with the words the pipe writes as its arguments.
+        # ``echo DIR | xargs rm -rf`` / ``parallel``: run the target with the words the pipe writes as its arguments.
         texts = [w.text for w in node[2]]
         i, _c, _s = _unwrap(texts)
-        if "xargs" not in (Path(t).name for t in texts[:i]):
+        wrapper_names = {Path(t).name for t in texts[:i]}
+        if not (wrapper_names & {"xargs", "parallel"}):
             return
         for w in node[2][:i]:  # ``xargs -a ~/.codex/$(ls ~/.codex)`` reads the file it names
             if w.subs:
                 self.secret_names(w, st[0])
         if not made:
             return
-        words = [t for text in made for t in text.split()]
-        if len(words) > 64:  # beyond what is read word by word: a later word could be the path
-            self.spend(BUDGET + 1)
-        mark = _xargs_mark(texts[:i])
-        # an option value read from a substitution (``-a <(find ...)``) is fed in already: not again in the command
+        words = [t for text in made for t in re.split(r"[\s\x00]+", text) if t]
+        if not words:
+            return
+        if len(words) > 64:
+            self._xargs_many(node[2][i:], words, st)
+            return
+        mark = _xargs_mark(texts[:i]) or ("{}" if "parallel" in wrapper_names and any("{}" in w.text for w in node[2][i:]) else None)
         head = [_word(w.text) if w.subs else w for w in node[2][:i]]
         if mark is None:
             cmd = head + node[2][i:] + [_word(tok) for tok in words]
-        else:  # ``xargs -I{} cp {} DEST``: each word takes the place of the mark
-            cmd = head + [_word(w.text.replace(mark, tok)) if mark in w.text else w
-                                 for w in node[2][i:] for tok in (words if mark in w.text else [""])]
-        self.spend(len(cmd))
-        self.local(("simple", [], cmd, []), st)
+            self.spend(len(cmd))
+            self.local(("simple", [], cmd, []), st)
+            return
+        # ``xargs -I{} sh -c 'cat {}'`` invokes the command once per input word (N9).
+        for tok in words:
+            cmd = head + [_word(w.text.replace(mark, tok)) if mark in w.text else w for w in node[2][i:]]
+            self.spend(len(cmd))
+            self.local(("simple", [], cmd, []), st)
 
     def read_into(self, node: tuple, made: list[str]) -> None:
         # ``find DIR | while read f; do rm "$f"; done``: what a ``read`` in ``node`` sets is any word it is fed.
@@ -2865,20 +3006,28 @@ class _E:
         self.widen(new)
         return new
 
+    def _bind_assigns(self, assigns: list[tuple[str, _W]]) -> None:
+        for name, v in assigns:  # the word is ``NAME=VALUE``; ``F=$(find DIR)`` holds what the find names
+            raw_val = _ASSIGN.sub("", v.text, count=1)
+            vals = _array_vals(raw_val) if raw_val.startswith("(") and raw_val.endswith(")") else [raw_val]
+            self.assign(name, [*vals, *_named(v)])
+            if not _prose(v.text):
+                self.text_hit(v.text)
+
     def simple(self, node: tuple, st: tuple) -> tuple[tuple, tuple | None]:
         # The state after the command, and the one a ``&&`` successor starts from when that differs (a ``cd``).
         _, assigns, words, redirs = node
         cwds = st[0]
-        for name, v in assigns:  # the word is ``NAME=VALUE``; ``F=$(find DIR)`` holds what the find names
-            self.assign(name, [_ASSIGN.sub("", v.text, count=1), *_named(v)])
-            if not _prose(v.text):
-                self.text_hit(v.text)
+        self._bind_assigns(assigns)
         for r in redirs:
             self.redir_path(r, cwds)
         if not words:
             return st, None
-        self.xargs(node, [*(r.body or "" if r.op != "<<<" else r.target.text for r in redirs
-                            if r.op in ("<<", "<<-", "<<<")), *_fed(redirs, words)], st)
+        inline_stdin = [r.body or "" if r.op != "<<<" else r.target.text for r in redirs
+                        if r.op in ("<<", "<<-", "<<<")]
+        self.xargs(node, [*inline_stdin, *_fed(redirs, words)], st)
+        if inline_stdin:
+            self.read_into(node, inline_stdin)
         texts = [w.text for w in words]
         i, chdir, split = _unwrap(texts)
         for s in split:
@@ -2927,7 +3076,6 @@ class _E:
         self.cds += 1
         self.scan(pos, set(), cwds)
         first = pos[0] if pos else None
-        sure = len(pos) <= 1 and not (first is not None and (first.dyn or first.glob))
         if verb == "popd" or (verb == "pushd" and first is None) or (first is not None and _STACKARG.fullmatch(first.text)):
             if stack and not pos:
                 new = stack[0]
@@ -2939,21 +3087,39 @@ class _E:
         new = self.target_dirs(first, None, cwds)
         if new is None:
             return self.unknown(), None
+        sure = len(pos) <= 1 and self._target_sure(first)
         pushed = (cwds, *stack) if verb == "pushd" else stack
         if sure:
             self.exact_new = (new, pushed)  # the list ends where this cd went
         stale = frozenset("?" + c.removeprefix("?") for c in cwds)  # where a failed cd leaves it
         return (new | stale, pushed), ((new, pushed) if sure else None)
 
+    def _target_sure(self, first: _W | None) -> bool:
+        if first is None:
+            return True
+        if first.glob or first.subs or first.proc:
+            return False
+        if not first.dyn:
+            return True
+        exps = _expansions(first.text, self.values)[1:]
+        return bool(exps) and all(not re.search(r"[$`*?[\]]", e) for e in exps)
+
     def bind(self, verb: str, atext: list[str]) -> None:
-        # The values a function call gives ``$1``... and ``$@``, and those ``export A=...`` and its kin assign.
+        # The values a function call gives ``$1``... and ``$@``, ``set -- ...``, and ``export A=...`` and its kin.
         if verb in self.funcs:
             for k, a in enumerate(atext[:9], 1):
                 self.assign(str(k), [a])
             self.assign("@", atext)
+        elif verb == "set":
+            vals = atext[atext.index("--") + 1:] if "--" in atext else [a for a in atext if not a.startswith(("-", "+"))]
+            for k, a in enumerate(vals[:9], 1):
+                self.assign(str(k), [a])
+            if vals:
+                self.assign("@", vals)
+                self.assign("*", [" ".join(vals)])
         elif verb in ("export", "declare", "local", "readonly", "typeset"):
             for a in atext:
-                m = re.fullmatch(r"([A-Za-z_]\w*)=(.*)", a, re.DOTALL)
+                m = re.fullmatch(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=(.*)", a, re.DOTALL)
                 if m:
                     self.assign(m.group(1), [m.group(2)])
 
@@ -2993,11 +3159,15 @@ class _E:
         self.scan(args, data, run)
         self.feed_procs(verb, args, kind, run_st)
         docs = self.heredocs(verb, redirs, kind, run_st)
+        self.remember_written(verb, args, atext, redirs, docs, run)
         self.feed_docs(docs, kind, self.script_target(verb, args, redirs, run), run_st)
+        self.check_written_script(verb, args, redirs, run_st)
         self.paths_of(verb, args, atext, data, docs, run_st)
         return st, None
 
     def dynamic_verb(self, cw: list[_W], args: list[_W], st: tuple, run: frozenset) -> tuple[tuple, None]:
+        if self.soft and cw[0].glob and not cw[0].dyn:
+            return st, None
         # every word is read as a path that may be written
         self.scan(cw, set(), run)
         if any(self.protected(t, run, True) for w in args for t in (w.text, *_stand_in(w))):
@@ -3223,10 +3393,72 @@ class _E:
                         raise _Refused(_refuse("blind", "walking gold/ or gold/work reaches the blind sets (R11); "
                                                "name a non-blind subfolder"))
 
+    def remember_written(self, verb: str, args: list[_W], atext: list[str], redirs: list[_R], docs: list[str],
+                         run: frozenset) -> None:
+        targets = [r.target.text for r in redirs if r.op in (">", ">>", ">|", "&>", "&>>")]
+        if verb == "tee":
+            targets += [a for a in atext if not a.startswith("-")]
+        if not targets:
+            return
+        chunks = list(docs)
+        if verb == "echo":
+            chunks.append(_echo_text(atext))
+        elif verb == "printf":
+            chunks.append(_printf_text(atext))
+        if not chunks:
+            return
+        body = "\n".join(chunks)
+        for target in targets:
+            for c in run:
+                key = _abs_at(target, c)
+                if len(self.written) < 16 or key in self.written:
+                    bucket = self.written.setdefault(key, [])
+                    if body not in bucket and len(bucket) < 8:
+                        bucket.append(body)
+
+    def written_cat(self, stage: tuple, cwds: frozenset) -> list[str]:
+        out: list[str] = []
+        if not self.written:
+            return out
+        for s in _simples(stage):
+            texts = [w.text for w in s[2]]
+            i, _c, _s = _unwrap(texts)
+            if i >= len(texts) or Path(texts[i]).name not in ("cat", "head", "tail"):
+                continue
+            for a in texts[i + 1:]:
+                if a.startswith("-"):
+                    continue
+                for c in cwds:
+                    out.extend(self.written.get(_abs_at(a, c), ()))
+        return out
+
+    def check_written_script(self, verb: str, args: list[_W], redirs: list[_R], run_st: tuple) -> None:
+        if not self.written or not INTERP.fullmatch(verb):
+            return
+        run = run_st[0]
+        argv = [t for w in args for t in (w.text, *_stand_in(w))]
+        sources = [r.target.text for r in redirs if r.op == "<"]
+        sources += [a.text for a in args if not a.text.startswith("-")]
+        for src in sources:
+            for c in run:
+                for body in self.written.get(_abs_at(src, c), ()):
+                    self.interp_text(verb, body, argv, run_st)
+
+    def _grep_attached_files(self, args: list[_W], run: frozenset) -> None:
+        for w in args:
+            attached = _grep_file_arg(w.text)
+            if not attached:
+                continue
+            self.path_hit(attached, run, False)
+            if _GLOB.search(attached):
+                self.secret_glob(attached, run)
+
     def paths_of(self, verb: str, args: list[_W], atext: list[str], data: set[int], docs: list[str],
                  run_st: tuple) -> None:
         # What the verb does to the paths it names.
         run = run_st[0]
+        if verb in GREPS:
+            self._grep_attached_files(args, run)
         if self.writes_protected(verb, args, atext, data, docs, run):
             raise _Refused(_refuse("read-only", RO_WHY))
         if INTERP.fullmatch(verb):

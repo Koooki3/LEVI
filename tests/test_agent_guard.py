@@ -1147,3 +1147,69 @@ def test_the_parser_guard_refuses_what_the_text_guard_of_660459fa_refused(tmp_pa
     for tag, rows in counts["new_allow"].items():
         assert tag.startswith("data: "), tag
         assert rows
+
+
+P3_GUARD_REFUSED = [
+    # GUARD-GREP-ATTACHED-F-1213
+    ("grep -f.env foo", "secrets"),
+    ("grep -if.env foo", "secrets"),
+    ("rg -f.env foo", "secrets"),
+    ("grep --file=.env foo", "secrets"),
+    # GUARD-INTERP-OPTS-VALUE-1213
+    ("echo \"require('fs').rmSync('.state/x')\" | node -r fs", "read-only"),
+    ("echo \"system('rm -rf .state/x')\" | ruby -r open3", "read-only"),
+    ("echo \"system('rm -rf .state/x')\" | perl -I lib", "read-only"),
+    ("echo \"unlink('.state/x');\" | php -d display_errors=1", "read-only"),
+    # GUARD-SCRIPT-FROM-FILE-1213
+    ("cat > s.py <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\npython3 - .state/x < s.py", "read-only"),
+    ("cat > s.py <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\ncat s.py | python3 - .state/x", "read-only"),
+    ("cat > s.py <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\npython3 s.py .state/x", "read-only"),
+    ("echo \"import os, sys; os.remove(sys.argv[1])\" | python3 /dev/fd/0 .state/x", "read-only"),
+    # GUARD-RARE-ASSIGN-FORMS-1213 (F5)
+    ('set -- .state/x; rm -rf "$1"', "read-only"),
+    ('a=(.state/x); rm -rf "${a[0]}"', "read-only"),
+    ('a=(foo .state/x); rm -rf "${a[1]}"', "read-only"),
+    ('a[0]=.state/x; rm -rf "${a[0]}"', "read-only"),
+    ('read x <<< .state/x; rm -rf "$x"', "read-only"),
+    # GUARD-P2-NONBLOCKING-1213 (r3 + S1 + heredoc >64 bad)
+    ("python3 -Pc \"import os; os.remove('.state/x')\"", "read-only"),
+    ("deno eval --ext ts \"Deno.removeSync('.state/x')\"", "read-only"),
+    ("perl -e 'system\"rm -rf .state/x\"'", "read-only"),
+    ("perl -e 'CORE::system(\"rm -rf .state/x\")'", "read-only"),
+    ("perl -e 's/\"//; system(\"rm -rf .state/x\")'", "read-only"),
+    ("xargs rm -rf <<EOF\n" + " ".join(f"w{i}" for i in range(70)) + " .state/x\nEOF", "read-only"),
+    # GUARD-NAMES-FOLLOWUPS-1214 (N9, N10, N11)
+    ('ls -a | xargs -I{} sh -c "cat {}"', "secrets"),
+    ('printf ".env\\0" | xargs -0 cat', "secrets"),
+    ("ls -a | parallel cat", "secrets"),
+]
+
+P3_GUARD_ALLOWED = [
+    # GUARD-NAMES-FOLLOWUPS-1214 (F3)
+    "ls -a | xargs echo",
+    # GUARD-RARE-ASSIGN-FORMS-1213 (F6)
+    f'D={W}/LEVI/lab/worktrees/wt1; cd "$D" && rm -rf .state/tmp',
+    # GUARD-P2-NONBLOCKING-1213 (S2 regex prose + heredoc >64 safe)
+    "perl -e 'print if /system/'",
+    "ruby -e 'puts /\"/'",
+    "xargs echo <<EOF\n" + " ".join(f"w{i}" for i in range(80)) + "\nEOF",
+]
+
+
+@pytest.mark.parametrize(("cmd", "rule"), P3_GUARD_REFUSED)
+def test_p3_guard_followups_are_refused(cmd, rule):
+    hit = guard.check_bash(cmd, {"PWD": f"{W}/LEVI"})
+    assert hit is not None and hit[0] == rule, (cmd, hit)
+
+
+@pytest.mark.parametrize("cmd", P3_GUARD_ALLOWED)
+def test_p3_guard_followups_benign_commands_are_allowed(cmd):
+    assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI"}) is None, cmd
+
+
+def test_p3_guard_hub_toplevel_and_s11_find_bangs_performance():
+    assert guard._toplevel(f"{W}/LEVI/lab/levi-hub/tests") == f"{W}/LEVI/lab/levi-hub"
+    cmd = "find . " + "! " * 3800 + "-name foo"
+    seconds, hit = _check_cpu_seconds(cmd)
+    assert seconds < 0.5, (seconds, hit)
+    assert hit is None, hit
