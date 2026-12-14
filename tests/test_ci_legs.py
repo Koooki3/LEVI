@@ -672,3 +672,22 @@ def test_the_uv_sync_legs_time_out_after_the_ten_minutes_the_workflow_step_had()
     syncs = [leg for leg in ci_legs.LEGS if leg.argv[:2] == ("uv", "sync")]
     assert [leg.name for leg in syncs] == ["base-env", "venv"]
     assert all(leg.timeout == 600 for leg in syncs)
+
+
+def test_a_failure_that_becomes_a_skip_on_rerun_fails_with_did_not_pass_all(tmp_path):
+    # CI-LEGS-RERUN-MESSAGE-1213: a test that fails first and skips on rerun must fail the leg with 'did not pass all'.
+    marker = tmp_path / "skip_on_rerun"
+    body = (
+        "from pathlib import Path\n"
+        "import pytest\n"
+        "def test_turns_into_skip():\n"
+        f"    m = Path({str(marker)!r})\n"
+        "    if m.exists():\n"
+        "        pytest.skip('skipped on rerun')\n"
+        "    m.write_text('1')\n"
+        "    assert False, 'first run fails'\n"
+    )
+    root = project(tmp_path, body)
+    done, _ = run_rerun_with(root, {}, ROOT / "scripts")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "did not pass all 1 failed tests" in done.stdout, done.stdout

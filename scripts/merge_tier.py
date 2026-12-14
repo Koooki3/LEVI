@@ -77,9 +77,12 @@ def legs(base: str, bun: str, run_dir: Path, allow: tuple[str, ...] = ()) -> lis
     """allow: the guard's own allowance arguments, as a person gave them."""
     found = []
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    ref = git("rev-parse", "HEAD") if branch == "HEAD" else branch
     if hub():
         guard = ("bash", str(hub() / "deploy_push.sh"), "guard", branch, *allow)
         found.append(Leg("push-guard", guard, local_only=True))
+        wip = ("bash", str(hub() / "deploy_push.sh"), "wip", ref, base)
+        found.append(Leg("wip", wip, local_only=True))
     for leg in ci_legs.LEGS:
         junit = str(run_dir / f"{leg.name}.junit.xml")
         found.append(ci_legs.resolve(leg, ROOT, base, bun, junit, f".state/tmp/merge/pt-{leg.name}", Path(ci_legs.__file__)))

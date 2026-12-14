@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib.util
 import json
 import re
 import subprocess
@@ -453,6 +454,49 @@ def _moved(
     return {q: d for q, d in left if seen[q] == 1}
 
 
+
+def _naming_hub(repo: Path) -> Path | None:
+    common = _git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
+    if not common:
+        return None
+    found = Path(common).parent / "lab" / "levi-hub"
+    if (found / "NAMING.md").is_file() and (found / "naming_check.py").is_file():
+        return found
+    return None
+
+
+def _naming_problems(
+    repo: Path, head: str | None, added_md: dict[str, list[tuple[int, str]]]
+) -> list[str]:
+    if not added_md:
+        return []
+    hub_dir = _naming_hub(repo)
+    if hub_dir is None:
+        return []
+    spec = importlib.util.spec_from_file_location("_levi_naming_check", hub_dir / "naming_check.py")
+    if spec is None or spec.loader is None:
+        raise Unavailable(f"cannot load {hub_dir / 'naming_check.py'}")
+    nc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(nc)
+    codes, names = nc.load_codes(hub_dir / "NAMING.md")
+    problems = []
+    for path, rows in sorted(added_md.items()):
+        if Path(path).name == "NAMING.md":
+            continue
+        lines = _read(repo, head, path).decode("utf-8", errors="replace").split("\n")
+        fenced = nc.in_fence(lines)
+        for num, _text in rows:
+            if num > len(lines) or fenced[num - 1] or not nc.CJK.search(lines[num - 1]):
+                continue
+            plain = nc.INLINE.sub("", lines[num - 1])
+            for code in codes:
+                if re.search(r"(?<![A-Za-z0-9_-])" + re.escape(code) + r"(?![A-Za-z0-9_-])", plain):
+                    official = names.get(code, "see NAMING.md")
+                    problems.append(
+                        f"{path}:{num}: internal code {code}; write the official name: {official} (NAMING.md)"
+                    )
+    return problems
+
 def check(
     repo: Path, merge_base: str, head: str | None
 ) -> tuple[int, list[str], list[str]]:
@@ -483,10 +527,14 @@ def check(
         for x in _compare(p, now[p], then.get(b or ""), moved)
     ]
     notes = []
+    added_md = {}
     for p, b in sorted(md.items()):
-        found, noted = _writing(p, _added(repo, merge_base, head, p, b))
+        rows = _added(repo, merge_base, head, p, b)
+        added_md[p] = rows
+        found, noted = _writing(p, rows)
         problems += found
         notes += noted
+    problems += _naming_problems(repo, head, added_md)
     return len(py) + len(md), problems, notes
 
 

@@ -310,7 +310,7 @@ def rerun_failed(leg: Leg, root: Path, env: dict[str, str], tools: Path) -> int:
     flaky = junit_tool(tools, "--flaky", str(first), str(second))
     print(flaky.stdout, end="", flush=True)
     if flaky.stdout.count("::warning title=FLAKY-ON-RERUN::") != len(ids):
-        print(f"ci_legs: the rerun passed but did not run all {len(ids)} failed tests", flush=True)
+        print(f"ci_legs: the rerun passed but did not pass all {len(ids)} failed tests", flush=True)
         return 1
     print(f"ci_legs: {leg.name} passed on the rerun: {len(ids)} test(s) are FLAKY-ON-RERUN", flush=True)
     return 0

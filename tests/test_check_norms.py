@@ -423,3 +423,28 @@ def test_every_ruff_config_selects_the_flat_control_flow_rules(config):
         "lint"
     ]
     assert {"RET505", "SIM102"} <= set(lint["extend-select"])
+
+
+def test_internal_code_in_chinese_markdown_fails_check_norms_when_hub_naming_exists(repo):
+    # MERGE-GATE-WIP-NAMING-1213: check_norms runs naming_check.py against lab/levi-hub/NAMING.md when present.
+    real_nc = ROOT / "lab" / "levi-hub" / "naming_check.py"
+    if not real_nc.is_file():
+        real_nc = Path(git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent / "lab" / "levi-hub" / "naming_check.py"
+    if not real_nc.is_file():
+        pytest.skip("local levi-hub/naming_check.py not present")
+    (repo / ".git" / "info" / "exclude").write_text("lab/\n", encoding="utf-8")
+    hub_dir = repo / "lab" / "levi-hub"
+    hub_dir.mkdir(parents=True)
+    (hub_dir / "naming_check.py").write_text(real_nc.read_text(encoding="utf-8"), encoding="utf-8")
+    (hub_dir / "NAMING.md").write_text(
+        "<!-- naming-codes: M0 -->\n| M0 | 实机测试台 |\n", encoding="utf-8"
+    )
+    write(repo, "docs/note.md", "今天在 M0 上做验证。\n")
+    bad = run(repo)
+    assert bad.returncode == 1, bad.stdout + bad.stderr
+    assert "internal code M0" in bad.stdout and "实机测试台" in bad.stdout
+
+    # Replacing with the official name (or putting the code inside inline code) passes.
+    write(repo, "docs/note.md", "今天在实机测试台（`M0`）上做验证。\n")
+    ok = run(repo)
+    assert ok.returncode == 0, ok.stdout + ok.stderr

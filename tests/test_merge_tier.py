@@ -352,6 +352,34 @@ def test_the_tier_runs_the_table_of_ci_legs_without_repeating_it():
     import ci_legs
 
     names = [leg.name for leg in all_legs()]
-    assert [x for x in names if x != "push-guard"] == [leg.name for leg in ci_legs.LEGS]
+    assert [x for x in names if x not in ("push-guard", "wip")] == [leg.name for leg in ci_legs.LEGS]
     for leg in all_legs():
         assert "{" not in " ".join(leg.argv), f"{leg.name} still has a placeholder: {leg.argv}"
+
+
+def test_wip_leg_refuses_a_branch_with_a_wip_commit(tmp_path):
+    # MERGE-GATE-WIP-NAMING-1213: merge_tier exposes the local-only wip leg and fails on a WIP-subject commit.
+    hub_dir = mt.hub()
+    if not hub_dir:
+        pytest.skip("local levi-hub not present")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    ident = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for args in (["init", "-q", "-b", "main"],):
+        subprocess.run(["git", "-C", str(repo), *ident, *args], check=True)
+    (repo / "a.txt").write_text("base\n")
+    subprocess.run(["git", "-C", str(repo), *ident, "add", "a.txt"], check=True)
+    subprocess.run(["git", "-C", str(repo), *ident, "commit", "-qm", "base"], check=True)
+    subprocess.run(["git", "-C", str(repo), *ident, "checkout", "-qb", "feat/wip-check"], check=True)
+    (repo / "a.txt").write_text("wip\n")
+    subprocess.run(["git", "-C", str(repo), *ident, "add", "a.txt"], check=True)
+    subprocess.run(["git", "-C", str(repo), *ident, "commit", "-qm", "WIP: temporary"], check=True)
+
+    [wip_leg] = [x for x in mt.legs("main", "bun", Path("run")) if x.name == "wip"]
+    assert wip_leg.local_only is True
+    # Run the exact wip leg command against the throwaway repo via LEVI_PUSH_REPO.
+    argv = list(wip_leg.argv[:-2]) + ["feat/wip-check", "main"]
+    env = {**os.environ, "LEVI_PUSH_REPO": str(repo)}
+    done = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "WIP" in (done.stdout + done.stderr)
