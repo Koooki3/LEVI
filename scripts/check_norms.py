@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-import importlib.util
 import json
 import re
 import subprocess
@@ -454,15 +453,56 @@ def _moved(
     return {q: d for q, d in left if seen[q] == 1}
 
 
+_NAMING_CODES_LINE = re.compile(r"<!--\s*naming-codes:\s*(.*?)\s*-->")
+_NAMING_CJK = re.compile(r"[\u4e00-\u9fff]")
+_NAMING_INLINE = re.compile(r"`[^`\n]*`")
+_NAMING_FENCE = re.compile(r"^\s*(```|~~~)")
 
-def _naming_hub(repo: Path) -> Path | None:
+
+def _naming_file(repo: Path, head: str | None) -> Path | None:
     common = _git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
     if not common:
         return None
-    found = Path(common).parent / "lab" / "levi-hub"
-    if (found / "NAMING.md").is_file() and (found / "naming_check.py").is_file():
-        return found
-    return None
+    main_top = Path(common).parent
+    naming = main_top / "lab" / "levi-hub" / "NAMING.md"
+    if not naming.is_file():
+        return None
+    # Reject branch-injected lab/levi-hub/NAMING.md tracked in git index or target revision (R19 isolation).
+    if _git(repo, ["ls-files", "--", "lab/levi-hub/NAMING.md"]).strip():
+        return None
+    if head and _git(repo, ["ls-tree", "--name-only", head, "--", "lab/levi-hub/NAMING.md"]).strip():
+        return None
+    return naming
+
+
+def _load_naming_codes(naming: Path) -> tuple[list[str], dict[str, str]]:
+    text = naming.read_text(encoding="utf-8")
+    m = _NAMING_CODES_LINE.search(text)
+    if not m:
+        raise ValueError(f"{naming} has no `<!-- naming-codes: ... -->` line")
+    codes = m.group(1).split()
+    names: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        for code in codes:
+            if re.search(r"(?<![A-Za-z0-9_-])" + re.escape(code) + r"(?![A-Za-z0-9_-])", cells[0]):
+                names.setdefault(code, cells[1])
+    return codes, names
+
+
+def _naming_in_fence(lines: list[str]) -> list[bool]:
+    state, flags = False, []
+    for line in lines:
+        if _NAMING_FENCE.match(line):
+            state = not state
+            flags.append(True)
+        else:
+            flags.append(state)
+    return flags
 
 
 def _naming_problems(
@@ -470,25 +510,20 @@ def _naming_problems(
 ) -> list[str]:
     if not added_md:
         return []
-    hub_dir = _naming_hub(repo)
-    if hub_dir is None:
+    naming = _naming_file(repo, head)
+    if naming is None:
         return []
-    spec = importlib.util.spec_from_file_location("_levi_naming_check", hub_dir / "naming_check.py")
-    if spec is None or spec.loader is None:
-        raise Unavailable(f"cannot load {hub_dir / 'naming_check.py'}")
-    nc = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(nc)
-    codes, names = nc.load_codes(hub_dir / "NAMING.md")
+    codes, names = _load_naming_codes(naming)
     problems = []
     for path, rows in sorted(added_md.items()):
         if Path(path).name == "NAMING.md":
             continue
-        lines = _read(repo, head, path).decode("utf-8", errors="replace").split("\n")
-        fenced = nc.in_fence(lines)
+        lines = _read(repo, head, path).decode("utf-8", errors="replace").splitlines()
+        fenced = _naming_in_fence(lines)
         for num, _text in rows:
-            if num > len(lines) or fenced[num - 1] or not nc.CJK.search(lines[num - 1]):
+            if num > len(lines) or fenced[num - 1] or not _NAMING_CJK.search(lines[num - 1]):
                 continue
-            plain = nc.INLINE.sub("", lines[num - 1])
+            plain = _NAMING_INLINE.sub("", lines[num - 1])
             for code in codes:
                 if re.search(r"(?<![A-Za-z0-9_-])" + re.escape(code) + r"(?![A-Za-z0-9_-])", plain):
                     official = names.get(code, "see NAMING.md")

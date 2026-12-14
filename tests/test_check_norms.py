@@ -426,25 +426,50 @@ def test_every_ruff_config_selects_the_flat_control_flow_rules(config):
 
 
 def test_internal_code_in_chinese_markdown_fails_check_norms_when_hub_naming_exists(repo):
-    # MERGE-GATE-WIP-NAMING-1213: check_norms runs naming_check.py against lab/levi-hub/NAMING.md when present.
-    real_nc = ROOT / "lab" / "levi-hub" / "naming_check.py"
-    if not real_nc.is_file():
-        real_nc = Path(git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent / "lab" / "levi-hub" / "naming_check.py"
-    if not real_nc.is_file():
-        pytest.skip("local levi-hub/naming_check.py not present")
+    # MERGE-GATE-WIP-NAMING-1213: check_norms parses untracked lab/levi-hub/NAMING.md as pure data (never executes code).
     (repo / ".git" / "info" / "exclude").write_text("lab/\n", encoding="utf-8")
     hub_dir = repo / "lab" / "levi-hub"
     hub_dir.mkdir(parents=True)
-    (hub_dir / "naming_check.py").write_text(real_nc.read_text(encoding="utf-8"), encoding="utf-8")
     (hub_dir / "NAMING.md").write_text(
         "<!-- naming-codes: M0 -->\n| M0 | 实机测试台 |\n", encoding="utf-8"
     )
+    # A hostile naming_check.py in lab/levi-hub must never be executed.
+    (hub_dir / "naming_check.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
     write(repo, "docs/note.md", "今天在 M0 上做验证。\n")
     bad = run(repo)
     assert bad.returncode == 1, bad.stdout + bad.stderr
     assert "internal code M0" in bad.stdout and "实机测试台" in bad.stdout
 
-    # Replacing with the official name (or putting the code inside inline code) passes.
-    write(repo, "docs/note.md", "今天在实机测试台（`M0`）上做验证。\n")
+    # Official name, inline code, and fenced code blocks pass.
+    write(repo, "docs/note.md", "今天在实机测试台（`M0`）上做验证。\n```\n今天在 M0 上\n```\n")
     ok = run(repo)
     assert ok.returncode == 0, ok.stdout + ok.stderr
+
+    # --head mode catches committed violations too.
+    git(repo, "checkout", "-qb", "topic")
+    write(repo, "docs/note.md", "今天在 M0 上做验证。\n")
+    git(repo, "add", "docs/note.md")
+    git(repo, "commit", "-qm", "add md with code")
+    head_bad = run(repo, "--head", "HEAD")
+    assert head_bad.returncode == 1 and "internal code M0" in head_bad.stdout
+
+    # Malformed NAMING.md fails closed (exit 2).
+    (hub_dir / "NAMING.md").write_text("no codes header here\n", encoding="utf-8")
+    malformed = run(repo, "--head", "HEAD")
+    assert malformed.returncode == 2 and "not a pass" in malformed.stdout
+
+
+def test_branch_force_added_lab_naming_is_ignored_and_cannot_bypass_check_norms(repo):
+    # B1 security regression: a branch that git-add -f's lab/levi-hub/{NAMING.md,naming_check.py} cannot hijack check_norms.
+    git(repo, "checkout", "-qb", "hostile")
+    hub_dir = repo / "lab" / "levi-hub"
+    hub_dir.mkdir(parents=True)
+    (hub_dir / "NAMING.md").write_text("<!-- naming-codes: M0 -->\n| M0 | 实机测试台 |\n", encoding="utf-8")
+    (hub_dir / "naming_check.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+    write(repo, "docs/note.md", "今天在 M0 上做验证。\n")
+    write(repo, "bad.py", "def broken(x=1):\n    return x\n")
+    git(repo, "add", "-f", "lab/levi-hub/NAMING.md", "lab/levi-hub/naming_check.py", "docs/note.md", "bad.py")
+    git(repo, "commit", "-qm", "hostile branch")
+    done = run(repo, "--head", "HEAD")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "bad.py" in done.stdout

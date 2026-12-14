@@ -377,9 +377,20 @@ def test_wip_leg_refuses_a_branch_with_a_wip_commit(tmp_path):
 
     [wip_leg] = [x for x in mt.legs("main", "bun", Path("run")) if x.name == "wip"]
     assert wip_leg.local_only is True
-    # Run the exact wip leg command against the throwaway repo via LEVI_PUSH_REPO.
-    argv = list(wip_leg.argv[:-2]) + ["feat/wip-check", "main"]
-    env = {**os.environ, "LEVI_PUSH_REPO": str(repo)}
-    done = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
+    assert wip_leg.argv[:3] == ("bash", str(hub_dir / "deploy_push.sh"), "wip")
+    assert wip_leg.argv[-1] == "main"
+    keydir = tmp_path / "keys"
+    keydir.mkdir()
+    (keydir / "id_ed25519").write_text("dummy\n", encoding="utf-8")
+    env = {**os.environ, "LEVI_PUSH_REPO": str(repo), "LEVI_PUSH_KEYDIR": str(keydir)}
+    # WIP commit fails (exit 1).
+    done = subprocess.run(list(wip_leg.argv[:-2]) + ["feat/wip-check", "main"], env=env, capture_output=True, text=True, check=False)
     assert done.returncode == 1, done.stdout + done.stderr
     assert "WIP" in (done.stdout + done.stderr)
+    # Clean branch passes (exit 0).
+    subprocess.run(["git", "-C", str(repo), *ident, "checkout", "-qb", "feat/clean-check", "main"], check=True)
+    (repo / "a.txt").write_text("clean\n")
+    subprocess.run(["git", "-C", str(repo), *ident, "add", "a.txt"], check=True)
+    subprocess.run(["git", "-C", str(repo), *ident, "commit", "-qm", "feat: clean change"], check=True)
+    ok = subprocess.run(list(wip_leg.argv[:-2]) + ["feat/clean-check", "main"], env=env, capture_output=True, text=True, check=False)
+    assert ok.returncode == 0, ok.stdout + ok.stderr
