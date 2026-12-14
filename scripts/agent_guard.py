@@ -1032,6 +1032,32 @@ def _expansions(word: str, values: dict[str, set[str]]) -> list[str]:
     return out
 
 
+def _has_unknown_var(text: str, values: dict[str, set[str]], overflow: set[str]) -> bool:
+    for m in _EXPAND.finditer(text):
+        if m.group("top") or "rev-parse" in m.group():
+            continue
+        name = m.group(1) or m.group(3)
+        if name is None or name == "PWD":
+            continue
+        if name in overflow or name not in values:
+            return True
+    return False
+
+
+def _has_file_stdin(redirs: list[_R]) -> bool:
+    return any((r.op == "<" and not r.target.proc) or r.op == "<&" for r in redirs)
+
+
+_XARGS_UNSAFE = frozenset({
+    "git", "sed", "parallel", "xargs", "kill", "pgrep", "pkill", "killall",
+    "bun", "npm", "yarn", "pnpm", "npx",
+})
+
+
+def _parallel_shell(tail: list[_W]) -> bool:
+    return bool(tail) and any(ch.isspace() or ch in ";|&" for ch in tail[0].text)
+
+
 @functools.lru_cache(maxsize=1 << 14)
 def _tokens(word: str) -> tuple[str, ...]:
     # the word, its brace expansions and the pieces of an option with a value (`--file=a:b,c`): each is read as a path
@@ -1131,7 +1157,7 @@ _SCRIPT_SHELL = re.compile(
     r"|(?<![\w.'\"])(?:system|popen|spawn)\s*\(|\$`[^`]+`"
 )
 _PERL_SHELL = re.compile(
-    r"(?:(?<![\w.'\"$@%/:])|(?<=CORE::)|(?<=Kernel::))(?:system|exec)\b(?:(?![\w'\"/:])|(?=['\"]))"
+    r"(?<![\w.'\"$@%/:])(?:(?:CORE|Kernel)?::)?(?:system|exec)\b(?:(?![\w'\"/:])|(?=['\"]))"
     r"|(?<![\w.'\"$@%/:])(?:qx|%x)\s*[^\w\s]|`[^`]+`"
 )
 _PHP_SHELL = re.compile(r"(?<![\w.'\"])exec\s*\(|`[^`]+`")
@@ -2584,6 +2610,8 @@ class _E:
         self.late: frozenset = frozenset()
         self.done: set[tuple] = set()
         self.written: dict[str, list[str]] = {}
+        self.written_evicted: set[str] = set()
+        self.fed_reads: set[int] = set()
         self.overflow: set[str] = set()
         self.okst: tuple | None = None
         self.exact: tuple | None = None  # the state after a ``cd X`` (X only), read by ``cd X || exit``
@@ -2597,6 +2625,7 @@ class _E:
         self.ev(tree, start)
         self.late = frozenset("?" + d for d in self.reach if d != self.pwd)  # where a later cd takes the command
         self.funcs, self.live, self.units, self.done, self.written = {}, set(), BUDGET, set(), {}
+        self.written_evicted, self.fed_reads = set(), set()
         self.ev(tree, start)
 
     # -- limits and states ---------------------------------------------------------------------------------------
@@ -2722,7 +2751,11 @@ class _E:
         held = self.values.setdefault(name, set())
         for text in texts:
             exps = _expansions(text, self.values)
-            if re.search(r"[$`]", text) and (len(exps) == 1 or any(re.search(r"[$`]", e) for e in exps[1:])):
+            if re.search(r"[$`]", text) and (
+                _has_unknown_var(text, self.values, self.overflow)
+                or len(exps) == 1
+                or any(re.search(r"[$`]", e) for e in exps[1:])
+            ):
                 self.overflow.add(name)
             for spelled in exps:
                 if spelled in held:
@@ -2857,15 +2890,19 @@ class _E:
         out = self.ev(stages[-1], start)
         return self.join(out, self.unknown()) if self.cds != n0 else out
 
-    def _xargs_many(self, head: list[_W], tail: list[_W], mark: str | None, words: list[str], st: tuple) -> None:
+    def _xargs_many(self, head: list[_W], tail: list[_W], mark: str | None, words: list[str], st: tuple,
+                    unsafe_ctx: bool) -> None:
         verb = Path(tail[0].text).name if tail else ""
         unsafe = (
-            not tail
+            unsafe_ctx
+            or not tail
+            or tail[0].dyn
+            or tail[0].glob
             or mark is not None
             or len(words) > 512
             or verb in SHELLS
             or verb in WALKERS
-            or verb in {"git", "sed", "parallel", "xargs"}
+            or verb in _XARGS_UNSAFE
             or bool(INTERP.fullmatch(verb))
         )
         if unsafe:
@@ -2879,12 +2916,16 @@ class _E:
             if _GLOB.search(tok):
                 self.secret_glob(tok, st[0])
 
-    def _run_xargs_mark(self, head: list[_W], tail: list[_W], mark: str, words: list[str], is_parallel: bool, st: tuple) -> None:
+    def _run_xargs_mark(self, head: list[_W], tail: list[_W], mark: str, words: list[str], is_parallel: bool,
+                        st: tuple, code_st: tuple) -> None:
+        p_shell = is_parallel and _parallel_shell(tail)
+        tmpl = " ".join(w.text for w in tail) if p_shell else ""
+        has_tmpl_mark = bool(p_shell and (mark in tmpl or re.search(r"\{[/\.]*\}", tmpl)))
         for tok in words:
-            if is_parallel and len(tail) == 1 and " " in tail[0].text:
-                cmd_str = _sub_parallel_mark(tail[0].text, tok)
+            if p_shell:
+                cmd_str = _sub_parallel_mark(tmpl, tok) if has_tmpl_mark else f"{tmpl} {tok}"
                 self.spend(max(1, len(cmd_str) // 4))
-                self.code(cmd_str, st)
+                self.code(cmd_str, code_st)
                 continue
             replaced = [
                 _word(_sub_parallel_mark(w.text, tok) if is_parallel else w.text.replace(mark, tok))
@@ -2896,10 +2937,16 @@ class _E:
             self.spend(max(len(cmd), sum(len(w.text) for w in replaced) // 4))
             self.local(("simple", [], cmd, []), st)
 
+    def _xargs_code_st(self, words: list[_W], chdir: tuple[int, str | None] | None, st: tuple) -> tuple:
+        if chdir is None:
+            return st
+        dirs = self.target_dirs(words[chdir[0]] if chdir[1] is None else None, chdir[1], st[0])
+        return (dirs if dirs is not None else self.unknown()[0], st[1])
+
     def xargs(self, node: tuple, made: list[str], st: tuple) -> None:
         # ``echo DIR | xargs rm -rf`` / ``parallel``: run the target with the words the pipe writes as its arguments.
         texts = [w.text for w in node[2]]
-        i, _c, _s = _unwrap(texts)
+        i, chdir, split = _unwrap(texts)
         wrapper_names = {Path(t).name for t in texts[:i]}
         if not (wrapper_names & {"xargs", "parallel"}):
             return
@@ -2916,21 +2963,27 @@ class _E:
         has_p_mark = is_parallel and any(re.search(r"\{[/\.]*\}", w.text) for w in tail)
         mark = _xargs_mark(texts[:i]) or ("{}" if has_p_mark else None)
         head = [_word(w.text) if w.subs else w for w in node[2][:i]]
+        p_shell = is_parallel and _parallel_shell(tail)
         if len(words) > 64:
-            self._xargs_many(head, tail, mark, words, st)
+            self._xargs_many(head, tail, mark, words, st, bool(chdir or split or p_shell))
             return
-        if mark is None and not (is_parallel and len(tail) == 1 and " " in tail[0].text):
+        if mark is None and not p_shell:
             cmd = head + tail + [_word(tok) for tok in words]
             self.spend(max(len(cmd), sum(len(w.text) for w in cmd) // 4))
             self.local(("simple", [], cmd, []), st)
             return
-        self._run_xargs_mark(head, tail, mark or "{}", words, is_parallel, st)
+        code_st = self._xargs_code_st(node[2], chdir, st) if p_shell else st
+        self._run_xargs_mark(head, tail, mark or "{}", words, is_parallel, st, code_st)
 
     def read_into(self, node: tuple, made: list[str]) -> None:
         # ``find DIR | while read f; do rm "$f"; done``: what a ``read`` in ``node`` sets is any word it is fed.
         words = [t for text in made for t in re.split(r"[\s\x00]+", text) if t]
         for s in _simples(node):
-            for name in _read_vars(s):
+            names = _read_vars(s)
+            if not names or not words or _has_file_stdin(s[3]):
+                continue
+            self.fed_reads.add(id(s))
+            for name in names:
                 self.assign(name, words)
 
     def ev_sub(self, node: tuple, st: tuple) -> tuple:
@@ -2959,7 +3012,11 @@ class _E:
         head, body = node[1], node[2]
         n0 = self.cds
         if isinstance(head, tuple):
-            self.read_into(head, _fed(node[3], []))  # ``while read f; do ...; done < <(find DIR)``
+            if _has_file_stdin(node[3]):
+                for s in _simples(head):
+                    self.overflow.update(_read_vars(s))
+            else:
+                self.read_into(head, _fed(node[3], []))  # ``while read f; do ...; done < <(find DIR)``
             cur = self.ev(head, st)
         else:
             for w in head:
@@ -3016,10 +3073,9 @@ class _E:
         # Where ``cd TARGET`` goes from every directory in ``cwds``; None when the target is not known.
         t = tail if tail is not None else (w.text if w else str(HOME))
         # ``cd $PWD/x``, ``cd $D``: the spellings the variables give, when every expansion in them is known
-        refs = {m.group(1) or m.group(3) for m in _EXPAND.finditer(t) if (m.group(1) or m.group(3))}
         exps = _expansions(t, self.values)[1:]
         known = [e for e in exps if not re.search(r"[$`]", e)]
-        if w is not None and w.dyn and not w.glob and known and not (refs & self.overflow) and len(known) == len(exps):
+        if w is not None and w.dyn and not w.glob and known and not _has_unknown_var(t, self.values, self.overflow) and len(known) == len(exps):
             self.spend(len(cwds) * len(known))
             new = frozenset(_abs_at(e, c) for e in known for c in cwds)
             if len(self.reach | new) > MAX_DIRS:  # a loop over many directories: read as an unknown directory
@@ -3055,6 +3111,9 @@ class _E:
         self.xargs(node, [*inline_stdin, *_fed(redirs, words)], st)
         if inline_stdin:
             self.read_into(node, inline_stdin)
+        read_vars = _read_vars(node)
+        if read_vars and (_has_file_stdin(redirs) or id(node) not in self.fed_reads):
+            self.overflow.update(read_vars)
         texts = [w.text for w in words]
         i, chdir, split = _unwrap(texts)
         for s in split:
@@ -3128,8 +3187,7 @@ class _E:
             return False
         if not first.dyn:
             return True
-        refs = {m.group(1) or m.group(3) for m in _EXPAND.finditer(first.text) if (m.group(1) or m.group(3))}
-        if refs & self.overflow:
+        if _has_unknown_var(first.text, self.values, self.overflow):
             return False
         exps = _expansions(first.text, self.values)[1:]
         return bool(exps) and all(not re.search(r"[$`*?[\]]", e) for e in exps)
@@ -3167,7 +3225,7 @@ class _E:
     def command(self, cw: list[_W], redirs: list[_R], st: tuple, run_st: tuple) -> tuple[tuple, tuple | None]:
         run = run_st[0]
         verb_w, args = cw[0], cw[1:]
-        verb = Path(verb_w.text).name
+        verb = "." if verb_w.text == "." else Path(verb_w.text).name
         atext = [a.text for a in args]
         if verb_w.dyn or (verb_w.glob and verb_w.text not in ("[", "[[")):  # a command word from an expansion: no verb rule applies, so read every word
             return self.dynamic_verb(cw, args, st, run)
@@ -3435,11 +3493,14 @@ class _E:
                 for c in run:
                     key = _abs_at(tok, c)
                     if key not in self.written and len(self.written) >= 32:
-                        self.written.pop(next(iter(self.written)))
+                        evicted = next(iter(self.written))
+                        self.written.pop(evicted)
+                        self.written_evicted.add(evicted)
                     bucket = self.written.setdefault(key, [])
                     if body in bucket:
                         continue
                     if len(bucket) >= 8:
+                        self.written_evicted.add(key)
                         bucket.pop(0)
                     bucket.append(body)
 
@@ -3470,9 +3531,19 @@ class _E:
             if targets:
                 self._store_written(targets, "\n".join(made), cwds)
 
+    def _written_bodies(self, name: str, cwds: frozenset) -> list[str]:
+        out: list[str] = []
+        for tok in self.spellings(name):
+            for c in cwds:
+                path = _abs_at(tok, c)
+                if path in self.written_evicted:
+                    self.spend(BUDGET + 1)
+                out.extend(self.written.get(path, ()))
+        return out
+
     def written_cat(self, stage: tuple, cwds: frozenset) -> list[str]:
         out: list[str] = []
-        if not self.written:
+        if not (self.written or self.written_evicted):
             return out
         for s in _simples(stage):
             texts = [w.text for w in s[2]]
@@ -3482,32 +3553,28 @@ class _E:
             names = [a for a in texts[i + 1:] if not a.startswith("-")]
             names += [r.target.text for r in s[3] if r.op == "<"]
             for name in names:
-                for tok in self.spellings(name):
-                    for c in cwds:
-                        out.extend(self.written.get(_abs_at(tok, c), ()))
+                out.extend(self._written_bodies(name, cwds))
         return out
 
     def check_written_script(self, verb: str, args: list[_W], redirs: list[_R], run_st: tuple) -> None:
         is_interp = bool(INTERP.fullmatch(verb))
-        if not self.written or not (is_interp or verb in SHELLS):
+        if not (self.written or self.written_evicted) or not (is_interp or verb in SHELLS or verb in (".", "source")):
             return
         run = run_st[0]
         argv = [t for w in args for t in (w.text, *_stand_in(w))]
         sources = [r.target.text for r in redirs if r.op == "<"]
         sources += [a.text for a in args if not a.text.startswith("-")]
         for src in sources:
-            for tok in self.spellings(src):
-                for c in run:
-                    for body in self.written.get(_abs_at(tok, c), ()):
-                        key = ("written", verb, body, tuple(argv), run)
-                        if key in self.done:
-                            continue
-                        self.done.add(key)
-                        self.spend(max(1, len(body) // 32))
-                        if is_interp:
-                            self.interp_text(verb, body, argv, run_st)
-                        else:
-                            self.feed(body, run_st)
+            for body in self._written_bodies(src, run):
+                key = ("written", verb, body, tuple(argv), run)
+                if key in self.done:
+                    continue
+                self.done.add(key)
+                self.spend(max(1, len(body) // 32))
+                if is_interp:
+                    self.interp_text(verb, body, argv, run_st)
+                else:
+                    self.feed(body, run_st)
 
     def _grep_attached_files(self, args: list[_W], run: frozenset) -> None:
         for w in args:

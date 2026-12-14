@@ -1269,3 +1269,36 @@ def test_p3_guard_r2_dos_patterns_stay_fast():
     for cmd in cmds:
         seconds, _hit = _check_cpu_seconds(cmd)
         assert seconds < 0.8, (seconds, cmd[:60])
+
+
+P3_GUARD_R3_REFUSED = [
+    ("wt1", f"xargs env -C {W}/LEVI rm -rf <<EOF\n" + " ".join(f"w{i}" for i in range(65)) + " .state/x\nEOF"),
+    ("wt1", f"env -C {W}/LEVI xargs rm -rf <<EOF\n" + " ".join(f"w{i}" for i in range(65)) + " .state/x\nEOF"),
+    ("levi", "xargs kill <<EOF\n" + " ".join(str(1000 + i) for i in range(65)) + " -1\nEOF"),
+    ("levi", "xargs kill -9 <<EOF\n" + " ".join(str(1000 + i) for i in range(65)) + " -1\nEOF"),
+    ("levi", "xargs pgrep <<EOF\n" + " ".join(f"w{i}" for i in range(65)) + " -f\nEOF"),
+    ("levi", "CMD=rm; xargs \"$CMD\" <<EOF\n" + " ".join(f"w{i}" for i in range(65)) + " .state/x\nEOF"),
+    ("levi", f"cd \"${{X:-{W}/LEVI/lab/worktrees/wt1}}\" && rm -rf .state/x"),
+    ("levi", f"D=\"${{X:-{W}/LEVI/lab/worktrees/wt1}}\"; cd \"$D\" && rm -rf .state/x"),
+    ("levi", f"D={W}/LEVI/lab/worktrees/wt1; read D < f; cd \"$D\" && rm -rf .state/x"),
+    ("levi", f"D={W}/LEVI/lab/worktrees/wt1; read -r D < f; cd \"$D\" && rm -rf .state/x"),
+    ("levi", f"D={W}/LEVI/lab/worktrees/wt1; cat f | while read D; do cd \"$D\" && rm -rf .state/x; done"),
+    ("levi", f"a=({W}/LEVI/lab/worktrees/wt1); mapfile -t a < f; cd \"${{a[0]}}\" && rm -rf .state/x"),
+    ("levi", f"D={W}/LEVI/lab/worktrees/wt1; while read D; do cd \"$D\" && rm -rf .state/x; done < f"),
+    ("levi", "cat > s.py <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\n" + "; ".join(f"echo 1 > f{i}" for i in range(32)) + "; python3 s.py .state/x"),
+    ("levi", "cat > s.py <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\n" + "; ".join(f"echo \"# {i}\" >> s.py" for i in range(8)) + "; python3 s.py .state/x"),
+    ("levi", "cat > run.txt <<EOF\ncat .env\nEOF\nsource run.txt"),
+    ("levi", "cat > run.txt <<EOF\ncat .env\nEOF\n. run.txt"),
+    ("levi", "ls -a | parallel $\x27cat\\t{}\x27"),
+    ("levi", "echo .state/x | parallel $\x27rm\\t-rf\\t{}\x27"),
+    ("levi", "ls -a | parallel \x27cat {}\x27 \x27\x27"),
+    ("levi", "echo .state/x | parallel \x27rm -rf {}\x27 \x27\x27"),
+    ("levi", "{ seq 65; echo .state/x; } | parallel \x27rm -rf \x27"),
+    ("levi", "ruby -e \x27::system \"rm -rf .state/x\"\x27"),
+]
+
+
+@pytest.mark.parametrize(("where", "cmd"), P3_GUARD_R3_REFUSED)
+def test_p3_guard_r3_security_regressions_are_refused(where, cmd):
+    pwd = f"{W}/LEVI" if where == "levi" else f"{W}/LEVI/lab/worktrees/wt1"
+    assert guard.check_bash(cmd, {"PWD": pwd}) is not None, (where, cmd)
