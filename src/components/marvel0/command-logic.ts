@@ -185,7 +185,7 @@ export function initialCommandForm(
     prompt: site.prompts.default,
     maxSteps: String(site.caps.maxSteps.default),
     evalNum: String(site.caps.evalNum.default),
-    minZ: String(site.minZ.default),
+    minZ: "",
     rtc: models.defaults.rtc,
     horizon: "",
     group: "",

@@ -54,7 +54,7 @@ export interface RunActions {
   refused: RunRefused | null;
   press: (action: KeyAction, confirm?: string) => Promise<boolean>;
   hold: () => Promise<boolean>;
-  end: (confirm: string) => Promise<boolean>;
+  end: (confirm: string, runId?: string | null) => Promise<boolean>;
   start: (
     form: Record<string, unknown>,
     confirm: string,
@@ -153,14 +153,16 @@ export function useRunActions(api: RunApi, poll: Polled<RunView>): RunActions {
   );
 
   const end = useCallback(
-    async (confirm: string) => {
+    async (confirm: string, runId?: string | null) => {
       if (busy.current) return false;
       busy.current = true;
       setWorking("end");
       setRefused(null);
       let ok = false;
       try {
-        const answer = await api.end(endBody(writeIds.next("end"), confirm));
+        const answer = await api.end(
+          endBody(writeIds.next("end"), confirm, runId),
+        );
         if (answer.ok) {
           writeIds.release();
           ok = true;

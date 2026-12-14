@@ -58,10 +58,19 @@ SFT_MODEL = Model(SFT, "pi05_fr3_all_state")
 CFG_MODEL = Model(CFG, "pi05_fr3_all_state_cfg", cfg_capable=True, verified=False)
 
 
+def install_real_machine_guard(monkeypatch):
+    # Shared by forbid_real_machine and regen_deploy_sample.py so standalone regen cannot read host files.
+    _install_real_machine_guard(monkeypatch)
+
+
 @pytest.fixture(autouse=True)
 def forbid_real_machine(monkeypatch):
     """A test never starts a process, signals one, opens a socket or reads the
     real ``/proc`` or ``/sys/fs/cgroup`` (the fake machine has its own)."""
+    _install_real_machine_guard(monkeypatch)
+
+
+def _install_real_machine_guard(monkeypatch):
 
     def refuse(*args, **kwargs):
         raise AssertionError("a test started a process or opened a socket")

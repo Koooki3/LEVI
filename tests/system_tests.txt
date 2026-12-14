@@ -65,6 +65,7 @@ tests/marvel0/test_marvel0_aeri_run_stop.py
 tests/marvel0/test_marvel0_aeri_takeover.py
 tests/marvel0/test_marvel0_catalog_route.py
 tests/marvel0/test_marvel0_deploy.py
+tests/marvel0/test_marvel0_deploy_regen.py
 tests/marvel0/test_marvel0_fake_stack_leftovers.py
 tests/marvel0/test_marvel0_net.py
 tests/marvel0/test_marvel0_preview.py

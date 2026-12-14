@@ -10,6 +10,7 @@ import resource
 import subprocess
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -98,9 +99,15 @@ print(repr(console.StdinKeys(fd=read).poll(1.0)))
 def test_an_escape_followed_by_a_hang_up_is_a_quit_not_an_endless_loop():
     # console review: the ESC swallow loop read b"" for ever once the writer hung up right after the ESC; a child
     # process, so the old code fails the test instead of spinning in the worker
+    checkout = Path(__file__).resolve().parents[2]
+    env = dict(os.environ)
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{checkout}{os.pathsep}{existing_pp}" if existing_pp else str(checkout)
     try:
         done = subprocess.run(
             [sys.executable, "-c", ESCAPE_THEN_HANG_UP],
+            cwd=str(checkout),
+            env=env,
             capture_output=True,
             text=True,
             timeout=10,
@@ -205,3 +212,44 @@ def test_the_terminal_is_released_when_the_console_closes_mid_takeover(pty_pair)
     assert not termios.tcgetattr(slave)[3] & termios.ICANON
     console.close()
     assert termios.tcgetattr(slave)[3] & termios.ICANON
+
+
+def test_cbreak_exit_retries_once_on_eintr_and_restores_terminal():
+    # CONSOLE-CBREAK-EINTR-1213: run in an isolated child process so tcsetattr interruption is tested on a real pty
+    # without mutating the worker process's termios module.
+    checkout = Path(__file__).resolve().parents[2]
+    env = dict(os.environ)
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{checkout}{os.pathsep}{existing_pp}" if existing_pp else str(checkout)
+    script = """
+import errno, os, pty, termios
+from levi.automatic import console
+master, slave = pty.openpty()
+try:
+    real_tcsetattr = termios.tcsetattr
+    calls = []
+    def flaky_tcsetattr(fd, when, attrs):
+        calls.append(when)
+        if len(calls) == 1:
+            raise termios.error(errno.EINTR, "Interrupted system call")
+        return real_tcsetattr(fd, when, attrs)
+    termios.tcsetattr = flaky_tcsetattr
+    keys = console.StdinKeys(fd=slave)
+    with keys.cbreak():
+        assert not (termios.tcgetattr(slave)[3] & termios.ICANON)
+    assert len(calls) == 2, calls
+    assert termios.tcgetattr(slave)[3] & termios.ICANON
+finally:
+    os.close(master)
+    os.close(slave)
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(checkout),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr

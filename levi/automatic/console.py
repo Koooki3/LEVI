@@ -35,6 +35,7 @@ banner shows the step count and how the episode ended, as the old client did.
 """
 
 import contextlib
+import errno
 import json
 import math
 import os
@@ -426,10 +427,23 @@ class StdinKeys:
         try:
             yield
         finally:
-            # a hung-up terminal refuses the restore with termios.error (EIO), which is not an OSError: the run must
-            # go on to its WAIT_HUMAN, not end on this exception (CONSOLE-CBREAK-EXIT-EIO-1213)
-            with contextlib.suppress(termios.error, OSError):
-                termios.tcsetattr(self.fd, termios.TCSADRAIN, saved)
+            # retry once on EINTR so a signal during TCSADRAIN does not leave the terminal without echo; ignore only
+            # EIO/ENOTTY/EBADF on a hung-up or closed terminal (CONSOLE-CBREAK-EXIT-EIO-1213, CONSOLE-CBREAK-EINTR-1213)
+            for attempt in range(2):
+                try:
+                    termios.tcsetattr(self.fd, termios.TCSADRAIN, saved)
+                    break
+                except (termios.error, OSError) as exc:
+                    err = (
+                        exc.errno
+                        if isinstance(exc, OSError)
+                        else (exc.args[0] if exc.args else None)
+                    )
+                    if err == errno.EINTR and attempt == 0:
+                        continue
+                    if err in (errno.EIO, errno.ENOTTY, errno.EBADF):
+                        break
+                    raise
 
 
 def from_environment(*, stdin=None, stdout=None, environ=None, keys=None, **options):

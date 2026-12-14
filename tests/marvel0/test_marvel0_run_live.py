@@ -753,3 +753,85 @@ def test_the_master_is_not_inherited_by_the_children_of_the_core(live):
         }
         assert not any("ptmx" in target for target in held)
         assert not any("arm.lock" in target for target in held)
+
+
+def test_end_rejects_mismatched_run_id_and_accepts_matching_run_id(live):
+    # MARVEL0-END-RUN-ID-1211: End must not kill a different run than the one on screen.
+    from levi.marvel0.run_api import EndBody
+
+    live.start()
+    live.wait_state("at_gate")
+    live.hold()
+    live.wait_state("held")
+    run_id = live.view()["run"]["run_id"]
+    assert run_id
+
+    body = EndBody(request_id=live.rid(), confirm=run.PHRASES["end"], run_id="wrong-run-id")
+    with pytest.raises(run.Refuse) as exc:
+        live.sup.end(body.model_dump())
+    assert exc.value.code == "run_changed"
+    assert exc.value.status == 409
+    assert live.view()["state"] == "held"
+
+    ok = live.end(run_id=run_id)
+    assert ok["ended"] is True
+
+
+def test_retried_key_replays_stored_answer_after_runs_disabled(live):
+    # MARVEL0-RUN-DISABLED-REPLAY-1211: switching hosted runs off must still replay an already-sent key.
+    from levi.marvel0 import record
+
+    live.start()
+    live.wait_state("at_gate")
+    chal = live.sup.challenge({"purpose": "enter"})
+    rid = live.rid()
+    body = {
+        "request_id": rid,
+        "action": "enter",
+        "challenge": chal["challenge"],
+        "confirm": "",
+    }
+    first = live.sup.key(body)
+    assert first["request_id"] == rid
+
+    live.enabled = False
+    replayed = live.sup.key(body)
+    assert replayed["replayed"] is True
+    assert replayed["request_id"] == rid
+    assert {k: v for k, v in replayed.items() if k != "replayed"} == {
+        k: v for k, v in first.items() if k != "replayed"
+    }
+
+    # An interrupted/sent request also replays as unknown instead of run_disabled.
+    sent_rid = live.rid()
+    sent_body = {
+        "request_id": sent_rid,
+        "action": "enter",
+        "challenge": chal["challenge"],
+        "confirm": "",
+    }
+    directory = live.sup._folder(live.site, create=False)
+    record.put_request(
+        directory,
+        sent_rid,
+        {
+            "fingerprint": record.fingerprint("key", run._fingerprint_body(sent_body)),
+            "action": "key",
+            "status": "sent",
+            "time": "2026-12-14T00:00:00Z",
+        },
+    )
+    incomplete = live.sup.key(sent_body)
+    assert incomplete["replayed"] is True
+    assert incomplete["done"] == "unknown"
+
+    # A brand new request_id is still refused with run_disabled.
+    fresh_body = {
+        "request_id": live.rid(),
+        "action": "enter",
+        "challenge": chal["challenge"],
+        "confirm": "",
+    }
+    with pytest.raises(run.Refuse) as exc:
+        live.sup.key(fresh_body)
+    assert exc.value.code == "run_disabled"

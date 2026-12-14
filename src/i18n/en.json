@@ -6019,6 +6019,7 @@
   "marvel0.run.refuse.challenge_expired": "That confirmation token expired (30 s); ask for a new one.",
   "marvel0.run.refuse.challenge_used": "That confirmation token was already used.",
   "marvel0.run.refuse.challenge_stale": "The run changed since that confirmation token was issued; ask for a new one.",
+  "marvel0.run.refuse.run_changed": "The active run on the server changed; reload and confirm again.",
   "marvel0.run.refuse.min_z_below_task_floor": "--min-z {min_z} is below {floor}, the floor the client measured for this task; the fingertips would reach the table.",
   "marvel0.run.refuse.start_failed": "The client could not be launched; nothing runs.",
   "marvel0.run.refuse.camera_preview_busy": "The camera preview did not give the cameras back in time, so the client was not started (it would fail on a busy camera). Wait until the live view says the cameras are free, then start again.",

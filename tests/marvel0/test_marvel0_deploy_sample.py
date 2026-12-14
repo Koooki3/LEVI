@@ -99,3 +99,4 @@ def test_a_deploy_state_has_no_aeri_registry_row(name):
     # (a poll does not read the run registry: see Supervisor._checks)
     rows = json.loads(SAMPLE.read_text())[name]["checks"]
     assert "aeri_run" not in [row["code"] for row in rows]
+

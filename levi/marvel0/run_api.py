@@ -129,6 +129,7 @@ class HoldBody(Closed):
 class EndBody(Closed):
     request_id: str
     confirm: str
+    run_id: str | None = None
 
 
 def _answer(call, body: dict):

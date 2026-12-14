@@ -63,6 +63,7 @@ class Env:
     def controller(self, **probe):
         ports = probe.get("ports", lambda: set())
         vram = probe.get("vram", lambda: None)
+        self.config.service.once_poll_s = probe.get("once_poll_s", self.once_poll_s)
         ctl = controller.Controller(
             self.config,
             # Every probe pinned: no test depends on this machine's GPU.
@@ -71,7 +72,6 @@ class Env:
             ),
             log=lambda *a: self.messages.append(" ".join(map(str, a))),
         )
-        ctl.once_poll_s = self.once_poll_s
         self.controllers.append(ctl)
         return ctl
 
@@ -1477,8 +1477,7 @@ def test_once_mode_waits_for_busy_dataset_to_clear_and_bounds_stuck_lock(env):
     holder = threading.Thread(target=hold_briefly, daemon=True)
     holder.start()
     assert entered.wait(scaled(5))
-    ctl = e.controller()
-    ctl.once_poll_s = 0.05
+    ctl = e.controller(once_poll_s=0.05)
     ctl.once_busy_timeout_s = scaled(10)
     runner = e.start(ctl, once=True, max_seconds=60)
     time.sleep(0.25)
@@ -1505,8 +1504,7 @@ def test_once_mode_waits_for_busy_dataset_to_clear_and_bounds_stuck_lock(env):
     stuck.start()
     assert entered2.wait(scaled(5))
     try:
-        ctl2 = e.controller()
-        ctl2.once_poll_s = 0.05
+        ctl2 = e.controller(once_poll_s=0.05)
         ctl2.once_busy_timeout_s = 0.2
         ctl2.run(once=True, max_seconds=scaled(10))
         ctl2.shutdown()

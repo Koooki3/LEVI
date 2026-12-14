@@ -65,6 +65,9 @@ OMIT_AT_DEFAULT = frozenset(
         ("online", "pressure_avg10_max"),
         ("online", "pressure_kinds"),
         ("online", "aeri_specs"),
+        ("service", "once_poll_s"),
+        ("vllm", "health_ttl_s"),
+        ("vllm", "stop_poll_s"),
     }
 )
 # Whole tables newer than the readers of older checkouts (which refuse an
@@ -91,6 +94,7 @@ class Service:
     # Polling: stat-only directory listings. Idle is slow, activity is fast.
     poll_idle_s: float = 15.0
     poll_active_s: float = 3.0
+    once_poll_s: float = 1.0
     # While a worker runs beside an evaluation session: how often the gate
     # (may the model work now?) is re-decided. A new episode closes it.
     gate_poll_s: float = 0.25
@@ -376,6 +380,8 @@ class Vllm:
     # default): no prefix, the CPUs are not restricted. ``levi live doctor``
     # fails a list that names none of the CPUs this process may use.
     cpus: str = ""
+    health_ttl_s: float = 1.0
+    stop_poll_s: float = 0.5
 
 
 @dataclass

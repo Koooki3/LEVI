@@ -219,4 +219,9 @@ export const holdBody = (requestId: string): Record<string, unknown> => ({
 export const endBody = (
   requestId: string,
   confirm: string,
-): Record<string, unknown> => ({ request_id: requestId, confirm });
+  runId?: string | null,
+): Record<string, unknown> => ({
+  request_id: requestId,
+  confirm,
+  ...(runId ? { run_id: runId } : {}),
+});

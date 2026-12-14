@@ -615,7 +615,7 @@ describe("leaving the run", () => {
     expect(state.calls).toHaveLength(1);
     expect(state.calls[0]).toMatchObject({
       op: "end",
-      body: { confirm: "end client run" },
+      body: { confirm: "end client run", run_id: "20261019T073000-4f2a91" },
     });
   });
 

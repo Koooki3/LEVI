@@ -82,7 +82,7 @@ describe("the form as it opens", () => {
       prompt: "pick the eggplant in the blue plate",
       maxSteps: "500",
       evalNum: "5",
-      minZ: "0.025",
+      minZ: "",
       rtc: true,
       horizon: "",
       group: "",
@@ -120,7 +120,6 @@ describe("the request body", () => {
       prompt: "pick the eggplant in the blue plate",
       max_steps: 500,
       eval_num: 5,
-      min_z: 0.025,
       rtc: true,
       inference_mode: "rtc",
     });
@@ -139,7 +138,6 @@ describe("the request body", () => {
       model_id: "pi05_fr3_all_step49999",
       prompt: "pick the eggplant in the blue plate",
       eval_num: 5,
-      min_z: 0.025,
       rtc: true,
       inference_mode: "rtc",
       rtc_horizon: 7,
@@ -1183,5 +1181,21 @@ describe("whether the policy server fits the command", () => {
         expect(
           sayText(match(data, "x", true).say, catalogue(lang)),
         ).not.toMatch(/^marvel0\./);
+  });
+});
+
+describe("minZ floor friction (MARVEL0-MINZ-FLOOR-FRICTION-1211)", () => {
+  test("default form leaves minZ empty and omits min_z so floor-bound instructions are not refused", () => {
+    const form = initialCommandForm(models, site);
+    expect(form.minZ).toBe("");
+    const { body, errors } = commandBody(form);
+    expect(errors).toEqual({});
+    expect("min_z" in body).toBe(false);
+  });
+
+  test("typing an explicit minZ sends min_z", () => {
+    const { body, errors } = commandBody(base({ minZ: "0.04" }));
+    expect(errors).toEqual({});
+    expect(body.min_z).toBe(0.04);
   });
 });

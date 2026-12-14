@@ -156,7 +156,6 @@ describe("the control rate field", () => {
         prompt: "pick the eggplant in the blue plate",
         max_steps: 500,
         eval_num: 5,
-        min_z: 0.025,
         rtc: true,
         inference_mode: "rtc",
       },

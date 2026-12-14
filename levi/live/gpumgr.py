@@ -1161,9 +1161,6 @@ class Vllm:
     # Seconds one /health answer is trusted, and between two looks while a stop
     # waits for the process to leave; a caller with a local fake server sets
     # shorter ones on its instance.
-    health_ttl_s = 1.0
-    stop_poll_s = 0.5
-
     def __init__(self, config, *, popen=subprocess.Popen, runner=subprocess.run):
         self.config = config
         self.popen = popen
@@ -1549,7 +1546,7 @@ class Vllm:
         """/health, asked at most once per ``health_ttl_s`` (the supervisor
         ticks four times a second while a worker runs)."""
         now = time.monotonic()
-        if now - self._health[0] >= self.health_ttl_s:
+        if now - self._health[0] >= self.config.vllm.health_ttl_s:
             self._health = (now, healthy(self.port))
         return self._health[1]
 
@@ -1690,7 +1687,7 @@ class Vllm:
                     process_state(pid, recorded) == "alive" and time.time() < deadline
                 ):
                     self._beat()
-                    time.sleep(self.stop_poll_s)
+                    time.sleep(self.config.vllm.stop_poll_s)
                 if process_state(pid, recorded) == "alive":
                     with contextlib.suppress(ProcessLookupError, PermissionError):
                         os.killpg(pid, signal.SIGKILL)
@@ -1719,7 +1716,7 @@ class Vllm:
                     record, "original process/group or GPU allocation remains"
                 )
             self._beat()
-            time.sleep(self.stop_poll_s)
+            time.sleep(self.config.vllm.stop_poll_s)
 
     def _launch_group(self, record):
         """Keep an observed launcher/group in the exit proof, without signalling it."""

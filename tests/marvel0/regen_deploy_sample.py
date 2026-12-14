@@ -24,7 +24,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from regen_sample import FOLDER, ROOT, fixed_zone
 from site_sample import make_checkpoints, write_site
-from test_marvel0_deploy import CFG, STOP, TOTAL_MIB, Marvel0
+from test_marvel0_deploy import (
+    CFG,
+    STOP,
+    TOTAL_MIB,
+    Marvel0,
+    install_real_machine_guard,
+)
 
 from levi.marvel0 import catalog_api, models
 from levi.marvel0 import site as marvel0_site
@@ -214,7 +220,12 @@ def _lines(value, indent, head, tail) -> list:
 def build() -> str:
     """The file's text. The deploy answers come from one fake machine each; the
     refusals the page words with their facts are collected under ``refusals``."""
-    with tempfile.TemporaryDirectory() as tmp, fixed_zone():
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        fixed_zone(),
+        pytest.MonkeyPatch.context() as patch,
+    ):
+        install_real_machine_guard(patch)
         samples = deploy_samples()
         samples["refusals"] = {
             "port_taken": samples.pop("port_taken"),

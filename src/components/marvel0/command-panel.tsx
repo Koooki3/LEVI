@@ -480,6 +480,7 @@ export function CommandPanel({
             >
               <Input
                 value={form.minZ}
+                placeholder={String(site.minZ.default)}
                 disabled={resuming}
                 inputMode="decimal"
                 autoComplete="off"

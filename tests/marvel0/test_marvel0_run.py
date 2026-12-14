@@ -1580,3 +1580,4 @@ def test_vlash_run_group_and_conflicts_are_not_plain(machine):
     )
     with pytest.raises(run.FormRefuse):
         run._group_of(machine.form(rtc=True, inference_mode="vlash"))
+

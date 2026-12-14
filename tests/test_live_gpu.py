@@ -326,9 +326,9 @@ LOCAL_POLL_S = 0.02
 
 
 def fast_vllm(config, **kw):
-    vllm = gpumgr.Vllm(config, **kw)
-    vllm.health_ttl_s = vllm.stop_poll_s = LOCAL_POLL_S
-    return vllm
+    config.vllm.health_ttl_s = LOCAL_POLL_S
+    config.vllm.stop_poll_s = LOCAL_POLL_S
+    return gpumgr.Vllm(config, **kw)
 
 
 def wait_for(predicate, seconds=20):
@@ -440,8 +440,12 @@ def ctl(live, monkeypatch):
     c, rollouts = live
     machine = Machine()
     spawned = []
-    ctl = controller.Controller(c, probes=machine.probes(), log=lambda *a: None)
-    ctl.vllm.health_ttl_s = ctl.vllm.stop_poll_s = LOCAL_POLL_S
+    ctl = controller.Controller(
+        c,
+        probes=machine.probes(),
+        vllm=fast_vllm(c),
+        log=lambda *a: None,
+    )
     # GPU admission is tested independently of CPU preparation, just as the
     # annotation worker below is simulated. Catalogue/lock interaction has
     # complete process regressions in test_live_catalogue.py.
@@ -1148,8 +1152,9 @@ def test_yesterday_s_finished_session_does_not_vouch_for_a_policy_server():
 def started_controller(live, machine=None):
     c, rollouts = live
     machine = machine or Machine()
-    ctl = controller.Controller(c, probes=machine.probes(), log=lambda *a: None)
-    ctl.vllm.health_ttl_s = ctl.vllm.stop_poll_s = LOCAL_POLL_S
+    ctl = controller.Controller(
+        c, probes=machine.probes(), vllm=fast_vllm(c), log=lambda *a: None
+    )
     ctl._spawn = lambda name, now=None: None
     ctl.machine, ctl.rollouts = machine, rollouts
     return ctl
@@ -1391,9 +1396,11 @@ def test_a_restarted_supervisor_reads_the_wait_for_a_person_and_starts_no_vllm(
         lambda *a: {"status": "planned", "plan": {"approval": None}},
     )
     again = controller.Controller(
-        ctl.config, probes=ctl.machine.probes(), log=lambda *a: None
+        ctl.config,
+        probes=ctl.machine.probes(),
+        vllm=fast_vllm(ctl.config),
+        log=lambda *a: None,
     )
-    again.vllm.health_ttl_s = again.vllm.stop_poll_s = LOCAL_POLL_S
     spawned = []
     again._spawn = lambda name, now=None: spawned.append(name)
     ctl.machine.ports = {8000}

@@ -6019,6 +6019,7 @@
   "marvel0.run.refuse.challenge_expired": "这个确认令牌已过期（30 秒）；请重新申请。",
   "marvel0.run.refuse.challenge_used": "这个确认令牌已经用过了。",
   "marvel0.run.refuse.challenge_stale": "确认令牌发出之后运行状态变了；请重新申请。",
+  "marvel0.run.refuse.run_changed": "服务端当前运行已变更；请刷新后再确认。",
   "marvel0.run.refuse.min_z_below_task_floor": "--min-z {min_z} 低于 {floor}，即客户端为这个任务测出的下限；指尖会碰到桌面。",
   "marvel0.run.refuse.start_failed": "客户端没能启动；没有东西在运行。",
   "marvel0.run.refuse.camera_preview_busy": "相机预览没能及时交还相机，所以客户端没有启动（否则它会因相机被占用而失败）。请等实时画面那里显示相机已空闲，再启动一次。",

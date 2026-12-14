@@ -74,6 +74,7 @@ test("VLASH travels through deployment, preview and saved run forms without beco
   expect(
     commandFormFromRun({
       ...body,
+      min_z: 0.025,
       rtc_horizon: 6,
       rollout_group: "g",
       note: "",

@@ -239,7 +239,9 @@ describe("the Client command card", () => {
       "500",
     );
     expect((field(c, "Eval number") as HTMLInputElement).value).toBe("5");
-    expect((field(c, "Lowest height") as HTMLInputElement).value).toBe("0.025");
+    const minZ = field(c, "Lowest height") as HTMLInputElement;
+    expect(minZ.value).toBe("");
+    expect(minZ.placeholder).toBe("0.025");
     const horizon = field(c, "RTC execute horizon") as HTMLInputElement;
     expect(horizon.value).toBe("");
     expect(horizon.placeholder).toBe("6");
@@ -1436,7 +1438,6 @@ describe("making the command", () => {
         prompt: "pick the eggplant in the blue plate",
         max_steps: 500,
         eval_num: 5,
-        min_z: 0.025,
         rtc: true,
         inference_mode: "rtc",
       },

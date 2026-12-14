@@ -179,10 +179,6 @@ class Probes:
 
 
 class Controller:
-    # How long (seconds) ``run(once=True)`` waits for a worker or a preparation
-    # before it looks again at the latest. A caller that waits on local
-    # processes and fakes sets a shorter one on its instance.
-    once_poll_s = 1.0
     # Upper bound (seconds) for ``run(once=True)`` to wait on a dataset lock held
     # by another process when no worker/orphan of this supervisor is active.
     once_busy_timeout_s = 60.0
@@ -2597,7 +2593,7 @@ class Controller:
                     break
             if max_seconds and time.time() - started > max_seconds:
                 break
-            self.wake.wait(min(wait, self.once_poll_s) if once else wait)
+            self.wake.wait(min(wait, self.config.service.once_poll_s) if once else wait)
             self.wake.clear()
         return self.state
 

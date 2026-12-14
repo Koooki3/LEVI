@@ -240,6 +240,10 @@ REFUSALS = {
         409,
         "The run changed since that confirmation token was issued; ask for a new one",
     ),
+    "run_changed": (
+        409,
+        "The active run on the server changed; reload and confirm again",
+    ),
     "preflight_failed": (409, "A start check fails: {first}"),
     "min_z_below_task_floor": (
         422,
@@ -2487,9 +2491,25 @@ class Supervisor:
         if action not in KEY_RULES:
             raise Refuse("state_not_allowed", state="unknown")
         site = self.site_loader()
-        # The switch is read before anything is written: with hosted runs off,
-        # only a key that stops the client (STOP_KEYS) still goes through.
+        # A retried key that was already sent returns its stored answer even if hosted runs were switched off meanwhile.
         if action not in STOP_KEYS and not self._enabled():
+            directory = self._folder(site, create=False)
+            if directory.is_dir():
+                fingerprint = record.fingerprint("key", _fingerprint_body(body))
+                stored = self._replayed(directory, request_id, fingerprint, locked=False)
+                if stored:
+                    return stored
+                try:
+                    incomplete = record.get_request(directory, request_id) is not None
+                except record.RecordCorrupt:
+                    incomplete = True
+                if incomplete:
+                    with self._operation("key"):
+                        stored = self._replayed(
+                            directory, request_id, fingerprint, locked=True
+                        )
+                        if stored:
+                            return stored
             raise Refuse("run_disabled")
         self._require_real()
         directory = self._existing_folder(site)
@@ -2631,15 +2651,25 @@ class Supervisor:
         request_id = self._request_id(body)
         if body.get("confirm") != PHRASES["end"]:
             raise Refuse("confirm_required", phrase=PHRASES["end"])
+        expected_run_id = body.get("run_id")
         site = self.site_loader()
         directory = self._existing_folder(site)
         return self._transaction(
-            "end", directory, request_id, body, lambda mark_sent: self._end(request_id)
+            "end",
+            directory,
+            request_id,
+            body,
+            lambda mark_sent: self._end(request_id, expected_run_id),
         )
 
-    def _end(self, request_id) -> dict:
+    def _end(self, request_id, expected_run_id) -> dict:
         with self._mutex:
             _, d, c = self._current()
+            current_run_id = (self._rec or {}).get("run_id")
+            if expected_run_id is not None and expected_run_id != current_run_id:
+                raise Refuse(
+                    "run_changed", expected=expected_run_id, actual=current_run_id
+                )
             entry = actions(d, c)["end"]
             if not entry["allowed"]:
                 why = entry["why_not"]

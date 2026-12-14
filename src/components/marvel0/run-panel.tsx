@@ -424,7 +424,7 @@ export function RunPanel({
         disabled={actions.working !== null}
         onClick={() => {
           actions.clear();
-          if (view) void actions.end(runPhrase(view, "end"));
+          if (view) void actions.end(runPhrase(view, "end"), view.run?.runId);
         }}
       >
         {t(ACTION_KEY.end)}
