@@ -1055,7 +1055,21 @@ _XARGS_UNSAFE = frozenset({
 
 
 def _parallel_shell(tail: list[_W]) -> bool:
-    return bool(tail) and any(ch.isspace() or ch in ";|&" for ch in tail[0].text)
+    return any(any(ch.isspace() or ch in ";|&" for ch in w.text) for w in tail)
+
+
+def _unset_vars(atext: list[str]) -> list[str]:
+    out, done = [], False
+    for a in atext:
+        if not done and a == "--":
+            done = True
+            continue
+        if not done and a.startswith("-"):
+            continue
+        m = re.fullmatch(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?", a)
+        if m:
+            out.append(m.group(1))
+    return out
 
 
 @functools.lru_cache(maxsize=1 << 14)
@@ -2926,7 +2940,8 @@ class _E:
                 cmd_str = _sub_parallel_mark(tmpl, tok) if has_tmpl_mark else f"{tmpl} {tok}"
                 self.spend(max(1, len(cmd_str) // 4))
                 self.code(cmd_str, code_st)
-                continue
+                if len(tail) == 1:
+                    continue
             replaced = [
                 _word(_sub_parallel_mark(w.text, tok) if is_parallel else w.text.replace(mark, tok))
                 if (mark in w.text or (is_parallel and re.search(r"\{[/\.]*\}", w.text)))
@@ -3212,6 +3227,8 @@ class _E:
                     raw = m.group(2)
                     vals = _array_vals(raw) if raw.startswith("(") and raw.endswith(")") else [raw]
                     self.assign(m.group(1), vals)
+        elif verb == "unset":
+            self.overflow.update(_unset_vars(atext))
 
     def call(self, name: str, st: tuple) -> tuple:
         if name in self.live:

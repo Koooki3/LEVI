@@ -1302,3 +1302,17 @@ P3_GUARD_R3_REFUSED = [
 def test_p3_guard_r3_security_regressions_are_refused(where, cmd):
     pwd = f"{W}/LEVI" if where == "levi" else f"{W}/LEVI/lab/worktrees/wt1"
     assert guard.check_bash(cmd, {"PWD": pwd}) is not None, (where, cmd)
+
+
+P3_GUARD_R4_REFUSED = [
+    f"D={W}/LEVI/lab/worktrees/wt1; unset D; cd \"$D\" && rm -rf .state/x",
+    f"D={W}/LEVI/lab/worktrees/wt1; unset -v -- D; cd \"$D\" && rm -rf .state/x",
+    "echo .state/x | parallel echo \x27&&\x27 rm -rf {}",
+    "{ seq 65; echo .state/x; } | parallel echo \x27&&\x27 rm -rf",
+    "echo .state/x | parallel true \x27; rm -rf {}\x27",
+]
+
+
+@pytest.mark.parametrize("cmd", P3_GUARD_R4_REFUSED)
+def test_p3_guard_r4_unset_and_parallel_tail_are_refused(cmd):
+    assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI"}) is not None, cmd
