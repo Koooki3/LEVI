@@ -52,6 +52,7 @@ export type NoAutoWhy =
   | "guessed"
   | "disagree"
   | "order"
+  | "multistep"
   | "choose"
   | "person"
   | "earlier";
@@ -96,6 +97,15 @@ export function autoPick(proposal: Proposal, armedAt: number): AutoPick {
   // must not start a run whose order is only a guess.
   if (match.taskSet?.orderUncertain || match.taskSet?.reordered)
     return { why: "order" };
+  // Multi-step spoken instructions wait for manual confirmation (user decision
+  // 2026-12-14, VOICE-ORDER-AUTORUN-1211): only single-step proposals auto-run.
+  if (
+    match.taskSet &&
+    (match.taskSet.tooMany ||
+      match.taskSet.steps.length >= 2 ||
+      match.taskSet.spokenSteps >= 2)
+  )
+    return { why: "multistep" };
   if (proposal.showAll || proposal.editing || proposal.picked !== null)
     return { why: "person" };
   const best = match.tier === "A" && match.best ? match.best.prompt : null;

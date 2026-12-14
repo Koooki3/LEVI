@@ -499,13 +499,13 @@ describe("the task set preview and the voice run", () => {
     const set = taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])]);
     const p = proposal(matchC({ task_set: set }));
     expect(p.match.taskSet?.steps.length).toBe(2);
-    expect(pick(p)).toEqual({ why: "choose" });
+    expect(pick(p)).toEqual({ why: "multistep" });
   });
 
-  test("only the whole transcript's own tier-A sentence runs, not a step's", () => {
+  test("any multi-step set waits for confirmation even with a tier-A whole transcript", () => {
     const set = taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])]);
     const p = proposal(matchA(KNOWN[2], { task_set: set }));
-    expect(pick(p)).toEqual(runs(KNOWN[2]));
+    expect(pick(p)).toEqual({ why: "multistep" });
   });
 
   test.each([
@@ -520,7 +520,7 @@ describe("the task set preview and the voice run", () => {
     expect(pick(p)).toEqual({ why: "order" });
   });
 
-  test("an uncertain order also stops the generated sentence", () => {
+  test("both uncertain and plain multi-step sets stop the generated sentence", () => {
     const set = taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])], {
       order_uncertain: true,
     });
@@ -532,12 +532,21 @@ describe("the task set preview and the voice run", () => {
         task_set: taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])]),
       }),
     );
-    expect("prompt" in pick(plain)).toBe(true);
+    expect(pick(plain)).toEqual({ why: "multistep" });
   });
 
-  test("a plain ordered set still runs the whole transcript's sentence", () => {
-    const set = taskSetOf([taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])]);
-    const p = proposal(matchA(KNOWN[2], { task_set: set }));
-    expect(pick(p)).toEqual(runs(KNOWN[2]));
+  test("a too-many-steps set waits for confirmation while a single-step match still runs", () => {
+    const tooMany = proposal(
+      matchA(KNOWN[2], {
+        task_set: taskSetOf([], { too_many: true, spoken_steps: 13 }),
+      }),
+    );
+    expect(pick(tooMany)).toEqual({ why: "multistep" });
+    const single = proposal(
+      matchA(KNOWN[2], {
+        task_set: taskSetOf([taskStep(1, [KNOWN[2]])]),
+      }),
+    );
+    expect(pick(single)).toEqual(runs(KNOWN[2]));
   });
 });

@@ -745,6 +745,7 @@ const NO_AUTO_KEY: Record<NoAutoWhy, string> = {
   guessed: "marvel0.speech.run.no_auto.guessed",
   disagree: "marvel0.speech.run.no_auto.disagree",
   order: "marvel0.speech.run.no_auto.order",
+  multistep: "marvel0.speech.run.no_auto.multistep",
   choose: "marvel0.speech.run.no_auto.choose",
   person: "marvel0.speech.run.no_auto.person",
   earlier: "marvel0.speech.run.no_auto.earlier",
