@@ -1,8 +1,10 @@
 import { act } from "react";
 import {
   click,
+  mountedCount,
   render,
   setupDom,
+  unmountAll,
   waitFor,
 } from "@/components/ds/__tests__/dom";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -90,15 +92,30 @@ function fake(initial: Doc) {
   return { api, state };
 }
 
-function Harness({ api, pollMs = 25 }: { api: StackApi; pollMs?: number }) {
+const DEFAULT_POLL_MS = 50 * (Number(process.env.LEVI_TEST_TIME_SCALE) || 1);
+
+function Harness({
+  api,
+  pollMs = DEFAULT_POLL_MS,
+}: {
+  api: StackApi;
+  pollMs?: number;
+}) {
   const poll = useStackPoll(api, { pollMs });
   return <StackPanel api={api} poll={poll} cards={cards} />;
 }
 
-async function open(initial: Doc, zhLanguage = false) {
+async function open(
+  initial: Doc,
+  zhLanguage = false,
+  { pollMs = DEFAULT_POLL_MS }: { pollMs?: number } = {},
+) {
+  // Unmount any earlier page opened in the same test so stacked 25 ms poll
+  // timers never starve a slow CI runner (L2-CI-MARVEL0-FLAKY).
+  await unmountAll();
   if (zhLanguage) localStorage.setItem("levi-language", "zh");
   const f = fake(initial);
-  const element = <Harness api={f.api} />;
+  const element = <Harness api={f.api} pollMs={pollMs} />;
   const view = await render(
     zhLanguage ? <LocaleProvider>{element}</LocaleProvider> : element,
   );
@@ -2484,7 +2501,7 @@ describe("a press acts only on what the page can still see", () => {
 
 describe("polling", () => {
   test("every read stops while the tab is hidden and one is made at once on return", async () => {
-    const { state } = await open(stackDoc("idle"));
+    const { state } = await open(stackDoc("idle"), false, { pollMs: 25 });
     await waitFor(() => state.reads >= 3, { label: "reads" });
     const hide = (hidden: boolean) => {
       Object.defineProperty(document, "visibilityState", {
@@ -2493,17 +2510,31 @@ describe("polling", () => {
       });
       document.dispatchEvent(new Event("visibilitychange"));
     };
-    await act(async () => hide(true));
-    const at = state.reads;
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-    });
-    expect(state.reads - at).toBeLessThanOrEqual(1);
-    const hiddenAt = state.reads;
-    await act(async () => hide(false));
-    await waitFor(() => state.reads > hiddenAt, {
-      label: "the read on return",
-    });
+    try {
+      await act(async () => hide(true));
+      const at = state.reads;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      });
+      expect(state.reads - at).toBeLessThanOrEqual(1);
+      const hiddenAt = state.reads;
+      await act(async () => hide(false));
+      await waitFor(() => state.reads > hiddenAt, {
+        label: "the read on return",
+      });
+    } finally {
+      hide(false);
+    }
+  });
+
+  test("re-opening in the same test unmounts the previous page and stops its polls", async () => {
+    const first = await open(stackDoc("idle"), false, { pollMs: 25 });
+    expect(mountedCount()).toBe(1);
+    const second = await open(stackDoc("idle"), false, { pollMs: 25 });
+    expect(mountedCount()).toBe(1);
+    const readsAfterSwap = first.state.reads;
+    await waitFor(() => second.state.reads >= 3, { label: "second reads" });
+    expect(first.state.reads).toBe(readsAfterSwap);
   });
 
   test("the age of the answer is on the page and counts", async () => {
