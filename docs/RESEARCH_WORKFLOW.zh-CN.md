@@ -99,6 +99,33 @@ LEVI 的证明层级与 RI 有效性等级的对应：有限域上的穷举（L1
 `EMPIRICAL_PROTOCOL` 加 `M0_HEURISTIC` 或 `M1_SOLVER_REPORTED`。一部分域穷举、其余抽样的检查记成两条。
 只凭经验性验证者，RI 拒绝 M2 及以上。
 
+## 端到端演练
+
+在临时目录与临时仓库（`LEVI_RI_HOME`、`LEVI_E2E_*`）上依次运行 `init`、`claim`、`attest` 与 `status`：
+
+<!-- levi:e2e requires=ri -->
+```sh
+python scripts/ri_levi.py init
+python scripts/ri_levi.py claim --repo "$LEVI_E2E_REPO" \
+  --question "doc-e2e sample" \
+  --prediction "candidate reads a smaller value than base" \
+  --falsifier "candidate is not smaller" \
+  --alternative "values are equal" \
+  --metric score --unit pts --direction min --support 0.5 --oppose -0.5 \
+  --base "$LEVI_E2E_BASE" --candidate "$LEVI_E2E_CAND" \
+  --pairs 2 --warmup 0 --value-regex 'value ([0-9.]+)' \
+  -- '{python}' -c "print('value', open('value.txt').read())"
+python scripts/ri_levi.py attest --repo "$LEVI_E2E_REPO" \
+  --question "doc-e2e sample" \
+  --subject "doc-e2e sample attestation" \
+  --artifact "$LEVI_E2E_CAND:scripts/value.py" \
+  --covers scripts/value.py --log "$LEVI_E2E_LOG" \
+  --kind EXACT_ARITHMETIC --verifier tests/test_doc_e2e.py \
+  --engineering E1_LOGGED --validity M2_EXACT_CERTIFIED \
+  --assumption "bounded scratch repository"
+python scripts/ri_levi.py status
+```
+
 ## 升级 RI
 
 改 `pyproject.toml`（`[dependency-groups] research`）里的提交号，运行 `uv lock`（只允许 RI 的几行变化），

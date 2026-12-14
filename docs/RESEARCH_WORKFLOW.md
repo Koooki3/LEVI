@@ -124,6 +124,33 @@ code over sampled inputs (L3) is `EMPIRICAL_PROTOCOL` with `M0_HEURISTIC` or `M1
 A check that is exhaustive on part of the domain and sampled on the rest is two records. RI refuses
 M2 or higher from an empirical verifier alone.
 
+## End-to-end walkthrough
+
+Run `init`, `claim`, `attest`, and `status` against a scratch repository (`LEVI_RI_HOME` and `LEVI_E2E_*` set to temporary paths):
+
+<!-- levi:e2e requires=ri -->
+```sh
+python scripts/ri_levi.py init
+python scripts/ri_levi.py claim --repo "$LEVI_E2E_REPO" \
+  --question "doc-e2e sample" \
+  --prediction "candidate reads a smaller value than base" \
+  --falsifier "candidate is not smaller" \
+  --alternative "values are equal" \
+  --metric score --unit pts --direction min --support 0.5 --oppose -0.5 \
+  --base "$LEVI_E2E_BASE" --candidate "$LEVI_E2E_CAND" \
+  --pairs 2 --warmup 0 --value-regex 'value ([0-9.]+)' \
+  -- '{python}' -c "print('value', open('value.txt').read())"
+python scripts/ri_levi.py attest --repo "$LEVI_E2E_REPO" \
+  --question "doc-e2e sample" \
+  --subject "doc-e2e sample attestation" \
+  --artifact "$LEVI_E2E_CAND:scripts/value.py" \
+  --covers scripts/value.py --log "$LEVI_E2E_LOG" \
+  --kind EXACT_ARITHMETIC --verifier tests/test_doc_e2e.py \
+  --engineering E1_LOGGED --validity M2_EXACT_CERTIFIED \
+  --assumption "bounded scratch repository"
+python scripts/ri_levi.py status
+```
+
 ## Updating RI
 
 Change the commit in `pyproject.toml` (`[dependency-groups] research`), run `uv lock` (only RI's
