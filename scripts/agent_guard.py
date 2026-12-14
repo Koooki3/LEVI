@@ -1372,8 +1372,9 @@ def _script_strings(verb: str, text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(out))
 
 
-_PY_C = re.compile(r"-[BEIOqsSuvx]*c")  # ``-c``, or flags that end in it (``-Ic``, ``-uc``), not ``-Wonce`` / ``-Xtracemalloc``
-_PY_C_ATT = re.compile(r"-[BEIOqsSuvx]*c(.+)", re.DOTALL)
+_PY_C = re.compile(r"-[bBdEiIOqsSuvx]*c")  # ``-c``, or flags that end in it (``-bc``, ``-Ic``, ``-uc``), not ``-Wonce`` / ``-Xtracemalloc``
+_PY_C_ATT = re.compile(r"-[bBdEiIOqsSuvx]*c(.+)", re.DOTALL)
+_PY_VAL = re.compile(r"-[bBdEiIOqsSuv]*[WX]")
 _E_FLAG = re.compile(r"-[0-9a-zA-Z]*[eE]|--eval|-p|--print")  # node/bun -e/-p, perl -e/-ne/-E/-0777e, ruby -e
 _E_ATT = re.compile(r"(?:--eval=|--print=|-[0-9a-zA-Z]*[eE])(.+)", re.DOTALL)
 _PHP_R = re.compile(r"-[a-zA-Z]*[rRBE]")
@@ -1393,7 +1394,7 @@ def _inline_py(atext: list[str]) -> list[str]:
         a = atext[k]
         if a in ("--", "-") or not a.startswith("-"):
             return []
-        if a in ("-W", "-X"):
+        if _PY_VAL.fullmatch(a) or a == "--check-hash-based-pycs":
             k += 2
             continue
         if a == "-m" or a.startswith("-m"):
@@ -1473,7 +1474,12 @@ def _inline_code(verb: str, atext: list[str], data: set[int]) -> list[str]:
     elif lang == "php":
         out = _inline_multi(atext, _PHP_R, _PHP_R_ATT, {"-c", "-d", "-f"})
     else:
-        out = _inline_multi(atext, _E_FLAG, _E_ATT, {"-I", "-M", "-m", "-r", "-C", "-l", "--require"})
+        val_opts = {
+            "perl": {"-I"},
+            "ruby": {"-I", "-r", "-C", "-E"},
+            "lua": {"-l"},
+        }.get(lang, {"-r", "--require", "--import", "--loader"})
+        out = _inline_multi(atext, _E_FLAG, _E_ATT, val_opts)
     if out:
         return out
     if any(not a.startswith("-") for a in atext):
@@ -2518,7 +2524,15 @@ class _E:
         if self.depth > 16:
             self.spend(BUDGET + 1)
         try:
-            return self.local(_parse(text), st)
+            tree = _parse(text)
+        except _Unparsed:
+            self.done.discard(key)
+            raise
+        finally:
+            self.depth -= 1
+        self.depth += 1
+        try:
+            return self.local(tree, st)
         finally:
             self.depth -= 1
 
@@ -3082,16 +3096,19 @@ class _E:
             return
         except _Unparsed:
             pass
-        parsed_any = False
+        if "\n" not in text:
+            self._fallback_unparsed_shell(text, run_st)
+            return
+        had_unparsed = False
         for line in text.split("\n"):
             if not line.strip():
                 continue
             try:
                 self.code(line, run_st)
-                parsed_any = True
             except _Unparsed:
+                had_unparsed = True
                 self._fallback_unparsed_shell(line, run_st)
-        if not parsed_any:
+        if had_unparsed:
             self._fallback_unparsed_shell(text, run_st)
 
     def script_shell(self, verb: str, text: str, run_st: tuple) -> None:

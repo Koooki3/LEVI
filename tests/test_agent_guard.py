@@ -1076,6 +1076,20 @@ SCRIPT_SHELL_REFUSED = [
     ('python3 -c \'import os; os.system("time -p { rm -rf .state; }")\'', 'read-only'),
     ('python3 <(echo \'import os; os.system("rm -rf .state")\')', 'read-only'),
     ('python3 < <(echo \'import os; os.system("rm -rf .state")\')', 'read-only'),
+    ('python3 -c \'import os; os.system("rm -rf .state; (")\'', 'read-only'),
+    ('python3 -c \'import os; os.system("git push origin main; (")\'', 'push'),
+    ('python3 -c \'import os; os.system("rm -rf \\\\\\n.state && (")\'', 'read-only'),
+    ('perl -l -e \'system("rm -rf .state")\'', 'read-only'),
+    ('perl -l -e \'system("git push origin main")\'', 'push'),
+    ('perl -C -e \'system("rm -rf .state")\'', 'read-only'),
+    ('ruby -l -e \'system("rm -rf .state")\'', 'read-only'),
+    ('python3 -bc \'import os; os.system("rm -rf .state")\'', 'read-only'),
+    ('python3 -dc \'import os; os.system("rm -rf .state")\'', 'read-only'),
+    ('python3 -ic \'import os; os.system("rm -rf .state")\'', 'read-only'),
+    ('python3 -uW once -c \'import os; os.system("rm -rf .state")\'', 'read-only'),
+    ('python3 -IW once -c \'import os; os.system("rm -rf .state")\'', 'read-only'),
+    ('python3 -uX tracemalloc -c \'import os; os.system("rm -rf .state")\'', 'read-only'),
+    ('python3 --check-hash-based-pycs default -c \'import os; os.system("rm -rf .state")\'', 'read-only'),
 ]
 
 SCRIPT_SHELL_ALLOWED = [
