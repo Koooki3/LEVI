@@ -1010,6 +1010,72 @@ def differential_counts(old):
     return counts
 
 
+
+# GUARD-SCRIPT-SHELL-STRING-1213: string literals in scripts calling system/subprocess/exec are parsed as shell.
+SCRIPT_SHELL_REFUSED = [
+    ("python3 -c 'import os; os.system(\"rm -rf .state\")'", "read-only"),
+    ("python3 -c 'import subprocess; subprocess.run(\"rm -rf .state\", shell=True)'", "read-only"),
+    ("python3 -c 'import os; os.system(\"git push origin main\")'", "push"),
+    ("python3 -c 'import subprocess; subprocess.run([\"git\", \"push\", \"origin\", \"main\"])'", "push"),
+    ("python3 -c 'import os; os.system(\"git \" + \"push origin main\")'", "push"),
+    ("python3 -c 'import os; os.system(\"\\x72\\x6d -rf .state\")'", "read-only"),
+    ("python3 -c 'import os; os.popen(\"cat \\x2eenv\")'", "secrets"),
+    ("python3 -c '# don\\x27t skip\nimport os; os.system(\"rm -rf .state\")'", "read-only"),
+    ("python3 -c'import os; os.system(\"rm -rf .state\")'", "read-only"),
+    ("python3 -c 'import os; os.system(\"find . -name .env* | xargs cat\")'", "secrets"),
+    ("perl -e 'system(\"rm -rf .state\")'", "read-only"),
+    ("perl -e 'system \"rm -rf .state\"'", "read-only"),
+    ("perl -e 'system q(rm -rf .state)'", "read-only"),
+    ("perl -e 'qx(rm -rf .state)'", "read-only"),
+    ("perl -e '`rm -rf .state`'", "read-only"),
+    ("perl -e '1' -e 'system(\"rm -rf .state\")'", "read-only"),
+    ("perl -e 'system qw(git push origin main)'", "push"),
+    ("ruby -e 'system(\"rm -rf .state\")'", "read-only"),
+    ("ruby -e '%x(rm -rf .state)'", "read-only"),
+    ("ruby -e 'system(*%w(git push origin main))'", "push"),
+    ("node -e 'require(\"child_process\").execSync(\"rm -rf .state\")'", "read-only"),
+    ("node -e 'require(\"child_process\").execSync(`rm -rf .state`)'", "read-only"),
+    ("php -r 'exec(\"rm -rf .state\");'", "read-only"),
+    ("lua -e 'os.execute(\"rm -rf .state\")'", "read-only"),
+    ("echo 'import os; os.system(\"rm -rf .state\")' | python3", "read-only"),
+    ("python3 <<'EOF'\nimport os\nos.system(\"rm -rf .state\")\nEOF", "read-only"),
+    ("cat > run.py <<'EOF'\nimport os\nos.system(\"rm -rf .state\")\nEOF", "read-only"),
+]
+
+SCRIPT_SHELL_ALLOWED = [
+    "python3 -c 'import subprocess; subprocess.run([\"pytest\", \"-q\"])'",
+    "python3 -c 'import os; os.system(\"echo ok && ls -la\")'",
+    "python3 -c 'import subprocess; subprocess.run([\"git\", \"status\"]); print(\"error: (unclosed\")'",
+    "perl -e 'system(\"ls\", \"-la\")'",
+    "node -e 'require(\"child_process\").execSync(\"echo ok\")'",
+]
+
+
+@pytest.mark.parametrize(("cmd", "rule"), SCRIPT_SHELL_REFUSED)
+def test_script_shell_strings_are_refused(cmd, rule):
+    hit = guard.check_bash(cmd, {"PWD": f"{W}/LEVI"})
+    assert hit is not None and hit[0] == rule, (cmd, hit)
+
+
+@pytest.mark.parametrize("cmd", SCRIPT_SHELL_ALLOWED)
+def test_benign_script_shell_strings_are_allowed(cmd):
+    assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI"}) is None, cmd
+    assert guard.check_bash(cmd, ENV) is None, cmd
+
+
+def test_script_shell_worktree_state_rm_stays_allowed():
+    cmd = "python3 -c 'import os; os.system(\"rm -rf .state/tmp/x\")'"
+    assert guard.check_bash(cmd, ENV) is None
+
+
+def test_script_shell_many_strings_stays_fast():
+    body = "import os; os.system(\"echo ok\"); x = [" + ", ".join(f'"s{i}"' for i in range(600)) + "]"
+    cmd = f"python3 -c '{body}'"
+    assert len(cmd.encode()) <= guard.MAX_INPUT_BYTES
+    seconds, hit = _check_cpu_seconds(cmd)
+    assert seconds < 1.0, (seconds, hit)
+    assert hit is None, hit
+
 def test_the_parser_guard_refuses_what_the_text_guard_of_660459fa_refused(tmp_path):
     counts = differential_counts(_load_old_guard(tmp_path))
     assert counts["total"] >= 5000, counts["total"]

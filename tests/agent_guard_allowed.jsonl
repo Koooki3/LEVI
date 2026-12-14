@@ -160,3 +160,5 @@
 {"cwd": "@W@/LEVI", "cmd": "node -e 'console.log(require(\"fs\").readFileSync(\".state/x.json\", \"utf8\"))'"}
 {"cwd": "@W@/LEVI", "cmd": "node -e 'require(\"fs\").rmSync(\"build\", {recursive: true})'"}
 {"cwd": "@W@/LEVI", "cmd": "perl -ne 'print if /x/' file.txt"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import subprocess; subprocess.run([\"git\", \"status\"])'"}
+{"cwd": "@W@/LEVI", "cmd": "perl -e 'system(\"ls\", \"-la\")'"}

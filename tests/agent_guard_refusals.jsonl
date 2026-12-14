@@ -1286,3 +1286,10 @@
 {"cwd": "@W@/LEVI", "cmd": "perl -e 'unlink \".state/x\"'", "kind": "guard-p2-1213"}
 {"cwd": "@W@/LEVI", "cmd": "node -e 'require(\"fs\").writeFileSync(\".state/x\", \"z\")'", "kind": "guard-p2-1213"}
 {"cwd": "@W@/LEVI", "cmd": "bun -e 'await Bun.write(\".state/x\", \"z\")'", "kind": "guard-p2-1213"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import os; os.system(\"rm -rf .state\")'", "kind": "guard-shell-string-1214"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import subprocess; subprocess.run(\"rm -rf .state\", shell=True)'", "kind": "guard-shell-string-1214"}
+{"cwd": "@W@/LEVI", "cmd": "python3 -c 'import os; os.system(\"git push origin main\")'", "kind": "guard-shell-string-1214"}
+{"cwd": "@W@/LEVI", "cmd": "perl -e 'system(\"rm -rf .state\")'", "kind": "guard-shell-string-1214"}
+{"cwd": "@W@/LEVI", "cmd": "perl -e 'system q(rm -rf .state)'", "kind": "guard-shell-string-1214"}
+{"cwd": "@W@/LEVI", "cmd": "ruby -e '%x(rm -rf .state)'", "kind": "guard-shell-string-1214"}
+{"cwd": "@W@/LEVI", "cmd": "node -e 'require(\"child_process\").execSync(\"rm -rf .state\")'", "kind": "guard-shell-string-1214"}

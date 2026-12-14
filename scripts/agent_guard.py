@@ -40,6 +40,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -1102,8 +1103,139 @@ def _path_literal(s: str) -> bool:
     return not (s.startswith(("*", "?", ".*")) or (s.startswith("[") and "/" not in s))
 
 
+_SCRIPT_SHELL = re.compile(
+    r"os\.(?:system|popen|exec\w*|spawn\w*|execute)|subprocess|pty\.spawn"
+    r"|child_process|execSync|execFileSync|spawnSync|execFile\(|Bun\.spawn|Deno\.(?:run|Command)"
+    r"|Kernel\.(?:system|exec)|IO\.popen|Open3|io\.popen|shell_exec|passthru|proc_open"
+    r"|(?<![\w.'\"])(?:system|popen)\("
+)
+_PERL_SHELL = re.compile(
+    r"(?<![\w.'\"$@%/:])(?:system|exec)\b(?![\w'\"/:])"
+    r"|(?<![\w.'\"$@%/:])(?:qx|%x)\s*[^\w\s]|`[^`]+`"
+)
+_PHP_EXEC = re.compile(r"(?<![\w.'\"])exec\(")
+_SCRIPT_ESC = re.compile(r"\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[0-7]{1,3}|.)")
+_DELIM_PREFIX = re.compile(r"(?<![\w$@%])(?:q[qxw]?|%[qQxwW])\s*([^\w\s])")
+_DELIM_PAIRS = {"(": ")", "{": "}", "[": "]", "<": ">"}
+_CONCAT_GAP = re.compile(r"\s*(?:[+.]\s*)?")
+_LIST_GAP = re.compile(r"\s*,\s*")
+
+
+def _script_runs_shell(verb: str, text: str) -> bool:
+    if _SCRIPT_SHELL.search(text):
+        return True
+    if verb.startswith(("perl", "ruby")) and _PERL_SHELL.search(text):
+        return True
+    return bool(verb.startswith("php") and _PHP_EXEC.search(text))
+
+
+def _decode_escape(m: re.Match[str]) -> str:
+    g = m.group(1)
+    if g.startswith(("x", "u")):
+        return chr(int(g[1:], 16))
+    if g[0] in "01234567":
+        return chr(int(g, 8) & 0xFF)
+    return _ANSI.get(g, g)
+
+
+def _decode_script_str(raw: str) -> str:
+    return _SCRIPT_ESC.sub(_decode_escape, raw) if "\\" in raw else raw
+
+
+def _scan_quoted(text: str, start: int, quote: str) -> tuple[str, int]:
+    j, n, qlen = start + len(quote), len(text), len(quote)
+    while j < n:
+        if text[j] == "\\" and j + 1 < n:
+            j += 2
+        elif text.startswith(quote, j):
+            return _decode_script_str(text[start + qlen:j]), j + qlen
+        else:
+            j += 1
+    return "", n
+
+
+def _scan_delim(text: str, body_start: int, open_ch: str) -> tuple[str, int]:
+    close_ch = _DELIM_PAIRS.get(open_ch, open_ch)
+    paired = close_ch != open_ch
+    j, n, depth = body_start, len(text), 1
+    while j < n:
+        ch = text[j]
+        if ch == "\\" and j + 1 < n:
+            j += 2
+        elif paired and ch == open_ch:
+            depth += 1
+            j += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return _decode_script_str(text[body_start:j]), j + 1
+            j += 1
+        else:
+            j += 1
+    return "", n
+
+
+def _next_script_token(text: str, i: int) -> tuple[tuple[int, int, str] | None, int]:
+    ch = text[i]
+    if ch in ("'", '"', "`"):
+        quote = text[i:i + 3] if ch != "`" and text[i:i + 3] == ch * 3 else ch
+        val, end = _scan_quoted(text, i, quote)
+        return ((i, end, val) if val else None), end
+    if ch in ("q", "%"):
+        m = _DELIM_PREFIX.match(text, i)
+        if m:
+            val, end = _scan_delim(text, m.end(), m.group(1))
+            return ((i, end, val) if val else None), end
+    if ch == "#" and (i == 0 or text[i - 1] != "$"):
+        nl = text.find("\n", i)
+        return None, (len(text) if nl < 0 else nl + 1)
+    return None, i + 1
+
+
+def _script_string_tokens(text: str) -> list[tuple[int, int, str]]:
+    tokens: list[tuple[int, int, str]] = []
+    i, n = 0, len(text)
+    while i < n:
+        tok, i = _next_script_token(text, i)
+        if tok is not None:
+            tokens.append(tok)
+    return tokens
+
+
+def _join_runs(text: str, tokens: list[tuple[int, int, str]], gap_re: re.Pattern[str], quote_items: bool) -> list[str]:
+    out: list[str] = []
+    i, n = 0, len(tokens)
+    while i < n:
+        run = [tokens[i][2]]
+        end = tokens[i][1]
+        j = i + 1
+        while j < n and gap_re.fullmatch(text[end:tokens[j][0]]):
+            run.append(tokens[j][2])
+            end = tokens[j][1]
+            j += 1
+        if len(run) > 1:
+            out.append(" ".join(shlex.quote(x) for x in run) if quote_items else "".join(run))
+        i = j
+    return out
+
+
+@functools.lru_cache(maxsize=256)
+def _script_strings(text: str) -> tuple[str, ...]:
+    tokens = _script_string_tokens(text)
+    if not tokens:
+        return ()
+    out = [t[2] for t in tokens]
+    out += _join_runs(text, tokens, _CONCAT_GAP, False)
+    out += _join_runs(text, tokens, _LIST_GAP, True)
+    return tuple(dict.fromkeys(out))
+
+
 _PY_C = re.compile(r"-[a-zA-Z]*c")  # ``-c``, or flags that end in it (``-Ic``, ``-uc``)
+_PY_C_ATT = re.compile(r"-[a-zA-Z]*c(.+)", re.DOTALL)
 _E_FLAG = re.compile(r"-[a-zA-Z]*e|--eval|-E|-p|--print")  # node/bun -e/-p, perl -e/-ne/-E, ruby -e
+_E_ATT = re.compile(r"(?:--eval=|--print=|-[a-zA-Z]*[eE])(.+)", re.DOTALL)
+_PHP_R = re.compile(r"-[a-zA-Z]*r")
+_PHP_R_ATT = re.compile(r"-[a-zA-Z]*r(.+)", re.DOTALL)
 
 
 _IN_PLACE = re.compile(r"-[0-9lnpaswW]*i.*")  # perl and ruby ``-i``, ``-pi``, ``-i.bak``: the files named are rewritten
@@ -1113,13 +1245,38 @@ def _in_place(verb: str, atext: list[str]) -> bool:
     return verb.startswith(("perl", "ruby")) and any(_IN_PLACE.fullmatch(a) for a in atext)
 
 
+def _inline_flags(verb: str) -> tuple[re.Pattern[str], re.Pattern[str], bool]:
+    if verb.startswith(("python", "pypy")):
+        return _PY_C, _PY_C_ATT, True
+    if verb.startswith("php"):
+        return _PHP_R, _PHP_R_ATT, False
+    return _E_FLAG, _E_ATT, False
+
+
 def _inline_code(verb: str, atext: list[str], data: set[int]) -> list[str]:
-    # The words an interpreter runs as code: python's ``-c`` string, the ``-e`` string of the others, deno's ``eval``;
-    # with a script file or module the rest is its arguments.
-    flag = _PY_C if verb.startswith("python") else _E_FLAG
-    for k, a in enumerate(atext[:-1]):
-        if flag.fullmatch(a) or (k == 0 and verb == "deno" and a == "eval"):
-            return [atext[k + 1]]
+    # The words an interpreter runs as code: python's ``-c`` string, the ``-e`` strings of the others, php ``-r``,
+    # deno's ``eval``; with a script file or module the rest is its arguments.
+    flag, attached, stop_first = _inline_flags(verb)
+    out: list[str] = []
+    k, n = 0, len(atext)
+    while k < n:
+        a = atext[k]
+        if a == "--":
+            break
+        if (flag.fullmatch(a) or (k == 0 and verb == "deno" and a == "eval")) and k + 1 < n:
+            out.append(atext[k + 1])
+            if stop_first:
+                return out
+            k += 2
+            continue
+        m = attached.fullmatch(a)
+        if m:
+            out.append(m.group(1))
+            if stop_first:
+                return out
+        k += 1
+    if out:
+        return out
     if any(not a.startswith("-") for a in atext):
         return []
     return [a for k, a in enumerate(atext) if k not in data]
@@ -2355,7 +2512,7 @@ class _E:
             for s in _simples(stage):
                 verb, argv = _stdin_interp(s)
                 for text in made if verb else ():
-                    self.interp_text(verb, text, argv, st[0] | self.late)
+                    self.interp_text(verb, text, argv, (st[0] | self.late, st[1]))
                 self.xargs(s, made, st)
             self.read_into(stage, made)
             made += [*_produced(stage), *_listed(stage)]
@@ -2675,11 +2832,34 @@ class _E:
                         self.feed(text, run_st)
         return docs
 
-    def interp_text(self, verb: str, text: str, argv: list[str], run: frozenset) -> None:
-        # A script an interpreter reads from stdin: its words are read as text and its writes as paths.
+    def interp_text(self, verb: str, text: str, argv: list[str], run_st: tuple) -> None:
+        # A script an interpreter reads from stdin: its words are read as text, its writes as paths, and any shell
+        # strings it invokes as shell commands.
         self.text_hit(text)
-        if self.code_writes_protected(verb, text, argv, run):
+        if self.code_writes_protected(verb, text, argv, run_st[0]):
             raise _Refused(_refuse("read-only", RO_WHY))
+        self.script_shell(verb, text, run_st)
+
+    def _run_script_shell(self, text: str, run_st: tuple) -> None:
+        try:
+            self.code(text, run_st)
+            return
+        except _Unparsed:
+            pass
+        for line in text.split("\n"):
+            if not line.strip():
+                continue
+            try:
+                self.code(line, run_st)
+            except _Unparsed:
+                pass
+
+    def script_shell(self, verb: str, text: str, run_st: tuple) -> None:
+        if not _script_runs_shell(verb, text):
+            return
+        for s in _script_strings(text):
+            self.spend(1)
+            self._run_script_shell(s, run_st)
 
     def code_writes_protected(self, verb: str, text: str, argv: list[str], run: frozenset) -> bool:
         # One decision for every script given inline, by heredoc, here-string or pipe, in any interpreter: it writes or
@@ -2699,8 +2879,10 @@ class _E:
                     self.code(text, run_st)
                 except _Unparsed:
                     pass
-            elif script_file == "py" and any(self.protected(t, run, False) for t in _code_paths("python", text)):
-                raise _Refused(_refuse("read-only", RO_WHY))
+            elif script_file == "py":
+                if any(self.protected(t, run, False) for t in _code_paths("python", text)):
+                    raise _Refused(_refuse("read-only", RO_WHY))
+                self.script_shell("python", text, run_st)
             else:
                 self.soft_text(text, run_st)
 
@@ -2781,6 +2963,8 @@ class _E:
         run = run_st[0]
         if self.writes_protected(verb, args, atext, data, docs, run):
             raise _Refused(_refuse("read-only", RO_WHY))
+        if INTERP.fullmatch(verb):
+            self.script_shell(verb, "\n".join([*_inline_code(verb, atext, data), *docs]), run_st)
         if verb == "sed":
             for k in sorted(_sed_args(args)[0]):
                 self.sed_script(args[k].text, run_st)
