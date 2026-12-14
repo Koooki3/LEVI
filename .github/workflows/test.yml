@@ -31,6 +31,15 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: "1.3.10"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .next/cache
+            .eslintcache
+          key: frontend-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'eslint.config.mjs', 'next.config.ts', 'tsconfig.json') }}-${{ github.sha }}
+          restore-keys: |
+            frontend-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'eslint.config.mjs', 'next.config.ts', 'tsconfig.json') }}-
+            frontend-cache-${{ runner.os }}-
       # The checks are the legs of scripts/ci_legs.py (the table the merge tier runs too). The
       # base's copy of the table runs when main has one, so a branch cannot loosen the checks it
       # is held to; python -I keeps the script's directory off sys.path.

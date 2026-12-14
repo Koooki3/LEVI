@@ -1,25 +1,24 @@
-// Runs every frontend test file in its own `bun test` process.
+// Runs frontend test files in isolated `bun test` processes, batching pure
+// `.test.ts` unit files (no `mock.module`, no DOM/React/global-state hooks) to
+// cut process-startup overhead while keeping per-file isolation everywhere else.
 //
 // Why: `mock.module(...)` (next/navigation, next/link, ...) is global to a bun
-// process and is not undone between files, so with one process the result
-// depends on the order the files are discovered in. That order differs between
-// file systems: the suite passed on the maintainer's machine and failed on the
-// GitHub runners (pool-errors, workbench-load, guide). One process per file
-// makes the outcome independent of the order and of the machine.
+// process and is not undone between files, so files touching module mocks, DOM
+// globals, or process state run one file per process. Pure `.test.ts` files run
+// in small batches and automatically fall back to one-file-per-process on any
+// failure or timeout so error output and GitHub `::error` annotations stay
+// file-granular.
 //
 //   bun run scripts/test-isolated.ts [substring ...]   (same as `bun run test`)
-//   LEVI_TEST_JOBS=4   files run at the same time (default: half the CPUs, 2..6)
-//   LEVI_TEST_FILE_TIMEOUT_S=60   a file still running after this is killed and
+//   LEVI_TEST_JOBS=4   workers run at the same time (default: half the CPUs, 2..6)
+//   LEVI_TEST_FILE_TIMEOUT_S=60   a task still running after this is killed and
 //                      counted as failed (default 120 s x LEVI_TEST_TIME_SCALE)
+//   LEVI_TEST_NO_BATCH=1   disable batching and run every file in its own process
 //
-// On GitHub Actions every failing file is also written as an `::error`
-// annotation (its last output lines), which the public API serves without a
-// login, unlike the job log.
-//
-// The last lines report wall time, the summed per-file time (what a serial run
-// would cost), and the slowest files, so a slow suite can be told apart from a
-// slow file without re-running anything. `--times` lists every file.
+// The last lines report wall time, summed time, and the slowest entries.
+// `--times` disables batching and lists every file individually.
 import { Glob } from "bun";
+import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 
 const args = process.argv.slice(2);
@@ -45,6 +44,11 @@ const timeScale = Number(process.env.LEVI_TEST_TIME_SCALE) || 1;
 const fileLimitS =
   Number(process.env.LEVI_TEST_FILE_TIMEOUT_S) || 120 * timeScale;
 const onGitHub = process.env.GITHUB_ACTIONS === "true";
+const disableBatch = showAllTimes || process.env.LEVI_TEST_NO_BATCH === "1";
+const BATCH_SIZE = 16;
+const ISOLATE_RX =
+  /mock\.module|happy-dom|@testing-library|global-registrator|\bdocument\b|\bwindow\b|process\.env|process\.on|globalThis|\bspyOn\b/;
+
 type Result = { file: string; code: number; out: string; ms: number };
 // bun colours its summary when FORCE_COLOR is set (agent shells do), which used
 // to turn every count into 0; strip the escapes before matching.
@@ -54,13 +58,21 @@ const count = (text: string, word: string) =>
     stripAnsi(text).match(new RegExp(`^\\s*(\\d+) ${word}$`, "m"))?.[1] ?? 0,
   );
 
-async function runOne(file: string): Promise<Result> {
+function isPureUnitFile(file: string): boolean {
+  if (disableBatch || !file.endsWith(".test.ts")) return false;
+  return !ISOLATE_RX.test(readFileSync(file, "utf8"));
+}
+
+async function runFiles(batch: string[], label: string): Promise<Result> {
   const t0 = Date.now();
-  const proc = Bun.spawn([process.execPath, "test", `./${file}`], {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: process.env,
-  });
+  const proc = Bun.spawn(
+    [process.execPath, "test", ...batch.map((f) => `./${f}`)],
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: process.env,
+    },
+  );
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -73,11 +85,17 @@ async function runOne(file: string): Promise<Result> {
   const code = await proc.exited;
   clearTimeout(timer);
   if (timedOut) {
-    const note = `\nkilled: ${file} did not finish within ${fileLimitS} s (LEVI_TEST_FILE_TIMEOUT_S)`;
-    return { file, code: 124, out: out + err + note, ms: Date.now() - t0 };
+    const note = `\nkilled: ${label} did not finish within ${fileLimitS} s (LEVI_TEST_FILE_TIMEOUT_S)`;
+    return {
+      file: label,
+      code: 124,
+      out: out + err + note,
+      ms: Date.now() - t0,
+    };
   }
-  return { file, code, out: out + err, ms: Date.now() - t0 };
+  return { file: label, code, out: out + err, ms: Date.now() - t0 };
 }
+
 // A GitHub workflow command: one annotation per failing file, its last lines.
 function annotate(r: Result) {
   const tail = stripAnsi(r.out).trimEnd().split("\n").slice(-30).join("\n");
@@ -91,19 +109,56 @@ function annotate(r: Result) {
   );
 }
 
+const isolated: string[] = [];
+const pure: string[] = [];
+for (const f of files) {
+  if (isPureUnitFile(f)) pure.push(f);
+  else isolated.push(f);
+}
+
+// Schedule isolated (generally heavier DOM/tsx) files before pure unit batches
+// so long files start early and do not form a tail after the pool drains.
+const work: string[][] = isolated.map((f) => [f]);
+for (let i = 0; i < pure.length; i += BATCH_SIZE) {
+  work.push(pure.slice(i, i + BATCH_SIZE));
+}
+
 const results: Result[] = [];
 const started = Date.now();
 let next = 0;
 await Promise.all(
-  Array.from({ length: Math.min(jobs, files.length) }, async () => {
-    while (next < files.length) {
-      const file = files[next++];
-      const r = await runOne(file);
-      results.push(r);
-      if (r.code) {
-        console.log(`\n=== FAILED ${file} (${(r.ms / 1000).toFixed(1)} s) ===`);
-        console.log(r.out.trimEnd());
-        if (onGitHub) annotate(r);
+  Array.from({ length: Math.min(jobs, work.length) }, async () => {
+    while (next < work.length) {
+      const batch = work[next++];
+      if (batch.length === 1) {
+        const r = await runFiles(batch, batch[0]);
+        results.push(r);
+        if (r.code) {
+          console.log(
+            `\n=== FAILED ${r.file} (${(r.ms / 1000).toFixed(1)} s) ===`,
+          );
+          console.log(r.out.trimEnd());
+          if (onGitHub) annotate(r);
+        }
+        continue;
+      }
+      const label = `batch[${batch.length} pure .test.ts: ${batch[0]} .. ${batch[batch.length - 1]}]`;
+      const r = await runFiles(batch, label);
+      if (r.code === 0 && count(r.out, "pass") > 0) {
+        results.push(r);
+        continue;
+      }
+      // Fall back to one process per file so failures/timeouts report exact files.
+      for (const file of batch) {
+        const single = await runFiles([file], file);
+        results.push(single);
+        if (single.code) {
+          console.log(
+            `\n=== FAILED ${single.file} (${(single.ms / 1000).toFixed(1)} s) ===`,
+          );
+          console.log(single.out.trimEnd());
+          if (onGitHub) annotate(single);
+        }
       }
     }
   }),
@@ -115,8 +170,11 @@ const bad = results.filter((r) => r.code);
 const wall = Date.now() - started;
 const summed = results.reduce((n, r) => n + r.ms, 0);
 const byTime = [...results].sort((a, b) => b.ms - a.ms);
+const batchNote = pure.length
+  ? ` (${pure.length} pure .test.ts in ${Math.ceil(pure.length / BATCH_SIZE)} batches, ${isolated.length} isolated)`
+  : "";
 console.log(
-  `\ntime: ${(wall / 1000).toFixed(1)} s wall, ${(summed / 1000).toFixed(1)} s summed over files` +
+  `\ntime: ${(wall / 1000).toFixed(1)} s wall, ${(summed / 1000).toFixed(1)} s summed over runs${batchNote}` +
     (showAllTimes ? "" : `; slowest ${Math.min(5, byTime.length)}:`),
 );
 for (const r of showAllTimes ? byTime : byTime.slice(0, 5)) {
