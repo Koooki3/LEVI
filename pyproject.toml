@@ -60,6 +60,14 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["levi", "backend"]
 
+[tool.uv]
+# Pin build backends for both this package (hatchling) and git-sourced research-infrastructure (setuptools)
+# so CI installs do not float on PyPI build-system resolution (RI-SUPPLY-CHAIN-1212).
+build-constraint-dependencies = [
+    "hatchling==1.32.4",
+    "setuptools==84.2.1",
+]
+
 [tool.pytest.ini_options]
 # integrations/chunk_accel: the chunk-acceleration engine's own suites (pure numpy;
 # the tests that need an openpi checkout skip unless CHUNK_ACCEL_OPENPI_ROOT is set).
