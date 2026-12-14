@@ -36,7 +36,6 @@ import types
 import unittest
 from pathlib import Path
 from typing import ClassVar
-from unittest import mock
 
 import numpy as np
 
@@ -95,6 +94,21 @@ VRT_LEVI = HERE.parent / "vlash/runtime.py"
 RCV_PATH = OPENPI / "lab/vlash/run_collect_vlash.py" if OPENPI else None
 
 _MISSING = object()
+
+
+@contextlib.contextmanager
+@contextlib.contextmanager
+def temp_env(**updates):
+    saved = {k: os.environ.get(k) for k in updates}
+    os.environ.update(updates)
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 @contextlib.contextmanager
@@ -922,7 +936,7 @@ class LoaderTests(unittest.TestCase):
     def test_default_paths_follow_the_openpi_root_variable(self):
         with (
             patched_modules(rtc_chunker=None),
-            mock.patch.dict(os.environ, {"CHUNK_ACCEL_OPENPI_ROOT": str(OPENPI)}),
+            temp_env(CHUNK_ACCEL_OPENPI_ROOT=str(OPENPI)),
         ):
             self.assertEqual(schedulers.openpi_root(), OPENPI)
             self.assertTrue(hasattr(schedulers.load_rtc_module(), "_Request"))
@@ -2104,23 +2118,37 @@ class VlashColdStartAndGraspReplanTests(unittest.TestCase):
     def test_a_replan_while_the_arm_lags_never_steps_the_target_back(self):
         """Closed loop, 8 mm rows at lambda 3 (the arm lags 50-60 mm), the policy planning a synchronous chunk from
         where the camera sees the arm: the close is re-planned, sent, and the target never moves backward."""
-        here = sys.modules[__name__]
-        orig = LineServer.vlash_request
-
-        def from_arm(self, obs, future):
-            if future is None:
-                obs = dict(obs)
-                obs["phase"] = phase_of(
-                    np.asarray(obs["robot_state"]["cartesian_position"])[:6]
-                )
-            return orig(self, obs, future)
-
         dx = np.array([0.008, 0.0, 0.0, 0.0, 0.0, 0.0])
-        with (
-            mock.patch.object(here, "DX", dx),
-            mock.patch.object(LineServer, "vlash_request", from_arm),
-        ):
-            r = run_line("vlash", SHIPPED, None, ticks=120, latencies=[0.083])
+
+        class FastArmLineServer(LineServer):
+            def _answer(self, phi0: float, call: dict):
+                rows = np.array(
+                    [[*(X0 + dx * (phi0 + j)), grip_at(phi0 + j)] for j in range(self.H)],
+                    dtype=np.float32,
+                )
+                call["chunk_index"] = len(self.chunks)
+                self.chunks.append(rows)
+                self.calls.append(call)
+                return rows
+
+            def vlash_request(self, obs, future):
+                if future is None:
+                    obs = dict(obs)
+                    pose6 = np.asarray(obs["robot_state"]["cartesian_position"], np.float64)[:6]
+                    obs["phase"] = float((pose6[0] - X0[0]) / dx[0])
+                    rows = self._answer(math.floor(obs["phase"]) + 1.0, {"kind": "sync", "obs": obs["id"]})
+                else:
+                    phi = float((np.asarray(future, np.float64)[0] - X0[0]) / dx[0])
+                    rows = self._answer(phi + 1.0, {"kind": "vlash", "obs": obs["id"], "future": np.array(future)})
+
+                def run():
+                    if future is None and self.clock is not None:
+                        self.clock.now += self.lat
+                    return rows.copy(), {}
+
+                return run
+
+        r = run_line("vlash", SHIPPED, None, ticks=120, latencies=[0.083], server_factory=FastArmLineServer)
         s = r["summary"]
         self.assertGreaterEqual(s["grasp_replans"], 1)
         self.assertEqual(s["starvations"], 0)

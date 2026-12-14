@@ -16,11 +16,8 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from unittest import mock
 
 from levi.marvel0 import api
-from levi.marvel0 import status as S
-from levi.setup import probes
 
 ROOT = Path(__file__).resolve().parents[2]
 FOLDER = ROOT / "src" / "components" / "marvel0" / "__tests__"
@@ -69,14 +66,14 @@ def build(busy=True) -> str:
             os.utime(session, (NOW - 12, NOW - 12))
         roots = ([str(folder / "rollouts")], None)
         units = UNITS if busy else ""
-        with (
-            mock.patch.object(api, "_READS", {}),
-            mock.patch.object(api, "marker_path", lambda: marker),
-            mock.patch.object(api, "rollout_roots", lambda: roots),
-            mock.patch.object(S, "run_systemctl", lambda argv, timeout: (0, units)),
-            mock.patch.object(probes, "status", lambda: ANSWER),
-        ):
-            answer = api.collect(NOW)
+        answer = api.collect_with(
+            NOW,
+            marker_path_fn=lambda: marker,
+            rollout_roots_fn=lambda: roots,
+            run_systemctl_fn=lambda argv, timeout: (0, units),
+            probes_status_fn=lambda: ANSWER,
+            reads={},
+        )
     return json.dumps(answer, indent=2) + "\n"
 
 

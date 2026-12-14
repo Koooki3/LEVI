@@ -5,7 +5,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -260,7 +259,8 @@ class PausedFrameTests(unittest.TestCase):
 
     def test_image_budget_and_new_serial_failure_never_reuse_previous_source(self):
         self.make()
-        with patch.object(W, "MAX_FRAME_BYTES", 4), self.assertRaises(InterventionUnproven):
+        self.ledger.max_frame_bytes = 4
+        with self.assertRaises(InterventionUnproven):
             self.adapter.stage(self.folder, self.obs)
         self.assertEqual(self.ledger.rows[-1], self.previous)
         with self.assertRaises(InterventionUnproven):

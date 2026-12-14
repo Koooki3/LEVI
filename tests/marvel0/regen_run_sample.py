@@ -25,7 +25,6 @@ has a sample."""
 import contextlib
 import tempfile
 from pathlib import Path
-from unittest import mock
 
 import pytest
 from regen_deploy_sample import _lines
@@ -338,6 +337,13 @@ class Counter:
         return "4f2a91"
 
 
+def _seeded_machine(tmp, patch, ids):
+    m = Machine(Path(tmp), patch)
+    m.host.token_urlsafe = m.sup.challenges._token_urlsafe = ids.urlsafe
+    m.host.token_hex = ids.hex
+    return m
+
+
 def answers() -> dict:
     """The answers of the other routes, from the scripted machine."""
     out, refused = {}, {}
@@ -345,11 +351,9 @@ def answers() -> dict:
     with (
         tempfile.TemporaryDirectory() as tmp,
         pytest.MonkeyPatch.context() as patch,
-        mock.patch.object(run.secrets, "token_urlsafe", ids.urlsafe),
-        mock.patch.object(run.secrets, "token_hex", ids.hex),
         contextlib.ExitStack() as stack,
     ):
-        m = stack.enter_context(contextlib.closing(Machine(Path(tmp), patch)))
+        m = stack.enter_context(contextlib.closing(_seeded_machine(tmp, patch, ids)))
         form = m.form()
         out["challenge_start"] = m.sup.challenge({"purpose": "start", "form": form})
         token = out["challenge_start"]
@@ -385,11 +389,9 @@ def answers() -> dict:
     with (
         tempfile.TemporaryDirectory() as tmp,
         pytest.MonkeyPatch.context() as patch,
-        mock.patch.object(run.secrets, "token_urlsafe", ids.urlsafe),
-        mock.patch.object(run.secrets, "token_hex", ids.hex),
         contextlib.ExitStack() as stack,
     ):
-        m = stack.enter_context(contextlib.closing(Machine(Path(tmp), patch)))
+        m = stack.enter_context(contextlib.closing(_seeded_machine(tmp, patch, ids)))
         form = m.form()
         token = m.sup.challenge({"purpose": "start", "form": form})
         good = {
@@ -462,11 +464,9 @@ def answers() -> dict:
     with (
         tempfile.TemporaryDirectory() as tmp,
         pytest.MonkeyPatch.context() as patch,
-        mock.patch.object(run.secrets, "token_urlsafe", ids.urlsafe),
-        mock.patch.object(run.secrets, "token_hex", ids.hex),
         contextlib.ExitStack() as stack,
     ):
-        m = stack.enter_context(contextlib.closing(Machine(Path(tmp), patch)))
+        m = stack.enter_context(contextlib.closing(_seeded_machine(tmp, patch, ids)))
         m.start()
         m.gate()
         m.look()

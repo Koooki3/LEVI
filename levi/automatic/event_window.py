@@ -83,6 +83,7 @@ class Ledger:
         self.rows = deque(maxlen=config.max_history)
         self.first = None
         self.identity = None
+        self.max_frame_bytes = MAX_FRAME_BYTES
 
     def stage(self, folder, observation):
         self._stage(folder, observation)
@@ -150,7 +151,7 @@ class Ledger:
             if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
                 raise ValueError("staged JPEG unavailable")
             encoded.append((role, data, hashlib.sha256(data).hexdigest()))
-        if sum(len(data) for _, data, _ in encoded) > MAX_FRAME_BYTES:
+        if sum(len(data) for _, data, _ in encoded) > self.max_frame_bytes:
             raise ValueError("staged source exceeds existing frame byte budget")
         source = Source(
             epoch,
@@ -177,9 +178,9 @@ class Ledger:
 
         # Preserve the original total byte budget, including the pinned start.
         new_bytes = sum(len(data) for _, data, _ in source.images)
-        while rows and retained() + new_bytes > MAX_FRAME_BYTES:
+        while rows and retained() + new_bytes > self.max_frame_bytes:
             rows.popleft()
-        if retained() + (0 if first is source else new_bytes) > MAX_FRAME_BYTES:
+        if retained() + (0 if first is source else new_bytes) > self.max_frame_bytes:
             raise ValueError("event ledger total JPEG byte budget exhausted")
         rows.append(source)
         self.identity, self.first, self.rows = identity, first, rows
@@ -311,7 +312,7 @@ class Ledger:
                     hashlib.sha256(data).hexdigest(),
                 )
             )
-            if sum(len(image["jpeg_b64"]) for image in images) > MAX_FRAME_BYTES:
+            if sum(len(image["jpeg_b64"]) for image in images) > self.max_frame_bytes:
                 raise ValueError("encoded event request exceeds total byte budget")
         end_proofs = tuple(proofs[: len(picked)])
         proof = Proof(

@@ -1198,12 +1198,13 @@ class Challenges:
 
     def __init__(self, clock=time.monotonic, wall=time.time, ttl=CHALLENGE_TTL_S):
         self._clock, self._wall, self._ttl = clock, wall, ttl
+        self._token_urlsafe = secrets.token_urlsafe
         self._lock = threading.Lock()
         self._open: dict = {}  # token -> entry
         self._closed: dict = {}  # token -> "used" | "expired", bounded
 
     def issue(self, purpose: str, bind: dict) -> dict:
-        token = secrets.token_urlsafe(16)  # 128 bits
+        token = self._token_urlsafe(16)  # 128 bits
         entry = {
             "purpose": purpose,
             "bind": dict(bind),
@@ -1373,6 +1374,8 @@ class Host:
     arm_facts: Callable = arm_facts.read
     cgroup: Callable = stack._read_self_cgroup
     in_main_checkout: Callable = stack._in_main_checkout
+    token_urlsafe: Callable = secrets.token_urlsafe
+    token_hex: Callable = secrets.token_hex
     environ: dict = field(default_factory=lambda: os.environ)
     python: str = sys.executable
     hostchild: str = str(Path(__file__).with_name(HOSTCHILD))
@@ -1527,6 +1530,7 @@ class Supervisor:
         self.catalog = catalog
         self.workspace = workspace
         self.challenges = Challenges(host.monotonic, host.now)
+        self.challenges._token_urlsafe = host.token_urlsafe
         self.stale_after_s = STALE_AFTER_S
         self.start_timeout_s = START_TIMEOUT_S
         self._guard = threading.Lock()  # one write at a time, in this process
@@ -2330,7 +2334,7 @@ class Supervisor:
         )
         if stem is None:
             raise Refuse("start_failed")
-        run_id = f"{time.strftime('%Y%m%dT%H%M%S', time.localtime(now))}-{secrets.token_hex(3)}"
+        run_id = f"{time.strftime('%Y%m%dT%H%M%S', time.localtime(now))}-{self.host.token_hex(3)}"
         log_name, exit_name, spec_name = (
             f"{stem}.log",
             f"{stem}.exit.json",

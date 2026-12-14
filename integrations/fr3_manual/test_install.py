@@ -8,7 +8,6 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from integrations.fr3_manual import install as I
 
@@ -119,11 +118,8 @@ class InstallerTests(unittest.TestCase):
             if path == self.package / I.SHARED[0]:
                 (self.package / I.SHARED[1]).write_text("# concurrent change\n")
 
-        with (
-            patch.object(I, "_atomic", mutate),
-            self.assertRaisesRegex(I.Refused, "Do not restart services"),
-        ):
-            I.apply(plan, self.root / "archive")
+        with self.assertRaisesRegex(I.Refused, "Do not restart services"):
+            I.apply_with(plan, self.root / "archive", atomic_write=mutate)
         manifest = json.loads((self.root / "archive" / "manifest.json").read_text())
         self.assertFalse(manifest["complete"])
         self.assertEqual(manifest["installed"], [I.SHARED[0]])
@@ -144,11 +140,17 @@ class InstallerTests(unittest.TestCase):
                 raise OSError("injected directory fsync failure after rename")
             return original_fsync(fd)
 
-        with (
-            patch.object(I.os, "fsync", fail_package_directory),
-            self.assertRaisesRegex(I.Refused, "Inspect ALL plan targets"),
-        ):
-            I.apply(plan, self.root / "archive")
+        def atomic_fail_fsync(path, data, mode, **kwargs):
+            return I._atomic_with(
+                path,
+                data,
+                mode,
+                expected=kwargs.get("expected", I._UNSPECIFIED),
+                fsync_fn=fail_package_directory,
+            )
+
+        with self.assertRaisesRegex(I.Refused, "Inspect ALL plan targets"):
+            I.apply_with(plan, self.root / "archive", atomic_write=atomic_fail_fsync)
         manifest = json.loads((self.root / "archive" / "manifest.json").read_text())
         self.assertEqual(manifest["pending"], I.SHARED[0])
         self.assertEqual(manifest["installed"], [])
@@ -170,11 +172,8 @@ class InstallerTests(unittest.TestCase):
                     raise OSError("injected manifest commit failure")
             return original_atomic(path, data, mode, **kwargs)
 
-        with (
-            patch.object(I, "_atomic", fail_commit_manifest),
-            self.assertRaisesRegex(I.Refused, "Inspect ALL plan targets"),
-        ):
-            I.apply(plan, self.root / "archive")
+        with self.assertRaisesRegex(I.Refused, "Inspect ALL plan targets"):
+            I.apply_with(plan, self.root / "archive", atomic_write=fail_commit_manifest)
         manifest = json.loads((self.root / "archive" / "manifest.json").read_text())
         self.assertEqual(manifest["pending"], I.SHARED[0])
         self.assertEqual(manifest["installed"], [])
@@ -197,11 +196,10 @@ class InstallerTests(unittest.TestCase):
 
     def cli(self, *args):
         with (
-            patch.object(I, "__file__", str(self.artifacts / "install.py")),
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            return I.main(list(args))
+            return I.run_cli(list(args), self.artifacts)
 
     def test_cli_requires_explicit_package(self):
         with (
@@ -213,10 +211,8 @@ class InstallerTests(unittest.TestCase):
 
     def test_cli_explicit_package_check_is_read_only(self):
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
-        with patch.object(
-            I, "apply", side_effect=AssertionError("check attempted apply")
-        ):
-            self.assertEqual(self.cli("--package", str(self.package)), 0)
+        self.assertEqual(self.cli("--package", str(self.package)), 0)
+        self.assertFalse((self.root / "archive").exists())
         self.assertEqual(
             before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         )

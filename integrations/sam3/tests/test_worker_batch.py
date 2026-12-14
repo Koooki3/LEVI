@@ -12,7 +12,6 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import mock
 
 from levi_sam3_worker import worker
 
@@ -29,15 +28,15 @@ class RunBatchTests(unittest.TestCase):
             calls.append((episode_index, camera_key))
             return [{"episode_index": episode_index, "camera_key": camera_key}]
 
-        with mock.patch.object(worker, "_run_episode_camera", fake_run_episode_camera):
-            annotations, item_errors = worker._run_batch(
-                predictor=object(),
-                root=Path("."),
-                info={},
-                plan=_plan([0, 1], ["cam_a", "cam_b"]),
-                np=None,
-                progress_path=None,
-            )
+        annotations, item_errors = worker._run_batch(
+            predictor=object(),
+            root=Path("."),
+            info={},
+            plan=_plan([0, 1], ["cam_a", "cam_b"]),
+            np=None,
+            progress_path=None,
+            run_item=fake_run_episode_camera,
+        )
 
         self.assertEqual(len(annotations), 4)
         self.assertEqual(item_errors, [])
@@ -52,15 +51,15 @@ class RunBatchTests(unittest.TestCase):
                 raise FileNotFoundError(f"no video for episode {episode_index}")
             return [{"episode_index": episode_index, "camera_key": camera_key}]
 
-        with mock.patch.object(worker, "_run_episode_camera", fake_run_episode_camera):
-            annotations, item_errors = worker._run_batch(
-                predictor=object(),
-                root=Path("."),
-                info={},
-                plan=_plan([0, 1, 2], ["cam_a"]),
-                np=None,
-                progress_path=None,
-            )
+        annotations, item_errors = worker._run_batch(
+            predictor=object(),
+            root=Path("."),
+            info={},
+            plan=_plan([0, 1, 2], ["cam_a"]),
+            np=None,
+            progress_path=None,
+            run_item=fake_run_episode_camera,
+        )
 
         self.assertEqual(len(annotations), 2)
         self.assertEqual(len(item_errors), 1)
@@ -72,15 +71,15 @@ class RunBatchTests(unittest.TestCase):
         def fake_run_episode_camera(*_args, **_kwargs):
             raise RuntimeError("boom")
 
-        with mock.patch.object(worker, "_run_episode_camera", fake_run_episode_camera):
-            annotations, item_errors = worker._run_batch(
-                predictor=object(),
-                root=Path("."),
-                info={},
-                plan=_plan([0, 1], ["cam_a"]),
-                np=None,
-                progress_path=None,
-            )
+        annotations, item_errors = worker._run_batch(
+            predictor=object(),
+            root=Path("."),
+            info={},
+            plan=_plan([0, 1], ["cam_a"]),
+            np=None,
+            progress_path=None,
+            run_item=fake_run_episode_camera,
+        )
 
         self.assertEqual(annotations, [])
         self.assertEqual(len(item_errors), 2)
@@ -91,15 +90,15 @@ class RunBatchTests(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             progress_path = Path(tmp) / "progress.json"
-            with mock.patch.object(worker, "_run_episode_camera", fake_run_episode_camera):
-                worker._run_batch(
-                    predictor=object(),
-                    root=Path("."),
-                    info={},
-                    plan=_plan([0, 1], ["cam_a"]),
-                    np=None,
-                    progress_path=progress_path,
-                )
+            worker._run_batch(
+                predictor=object(),
+                root=Path("."),
+                info={},
+                plan=_plan([0, 1], ["cam_a"]),
+                np=None,
+                progress_path=progress_path,
+                run_item=fake_run_episode_camera,
+            )
             payload = json.loads(progress_path.read_text())
         self.assertEqual(payload["done"], 2)
         self.assertEqual(payload["total"], 2)

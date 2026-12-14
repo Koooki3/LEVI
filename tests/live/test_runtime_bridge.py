@@ -1,11 +1,12 @@
 """CPU/memory fake evidence only; no IPC, real flock, GPU or service calls."""
 
+import base64
+import json
 import threading
 import time
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from levi.domain import aeri
 from levi.live.runtime_bridge import (
@@ -103,9 +104,8 @@ class FakeBackend:
         pass
 
 
-def assembled_fake(*, bind=True, other_judge=False, admit=True):
+def assembled_with_broker(broker, *, bind, other_judge, admit):
     now = [NOW]
-    broker = WorkloadBroker(run_id="run", clock_domain=CLOCK, profile_sha256=PROFILE)
     capability = BackendCapability("fake", "cd" * 32, True, True, True)
     driver = DriverIdentity("driver", 1, "session", WorkerIdentity(10, 20, "boot"))
     backend = FakeBackend(capability)
@@ -181,6 +181,11 @@ def assembled_fake(*, bind=True, other_judge=False, admit=True):
     if bind:
         bridge.bind_runtime(worker)
     return bridge, backend, now, lease, worker
+
+
+def assembled_fake(*, bind=True, other_judge=False, admit=True):
+    broker = WorkloadBroker(run_id="run", clock_domain=CLOCK, profile_sha256=PROFILE)
+    return assembled_with_broker(broker, bind=bind, other_judge=other_judge, admit=admit)
 
 
 class RuntimeBridgeTests(unittest.TestCase):
@@ -367,21 +372,27 @@ class RuntimeBridgeTests(unittest.TestCase):
         self.assertEqual(neighbour.workload_id, "other-judge")
 
     def test_admit_withdraws_own_request_when_neighbour_return_proof_fails(self):
-        bridge, admission = assembled_fake(other_judge=True, admit=False)
-        original = bridge.broker.return_unstarted
+        class RejectingProofBroker(WorkloadBroker):
+            def __init__(self):
+                super().__init__(run_id="run", clock_domain=CLOCK, profile_sha256=PROFILE)
+                self.cancelled = []
 
-        def reject_proof(lease, proof, *, now_ns):
-            return original(
-                lease, replace(proof, clock_domain="foreign-clock"), now_ns=now_ns
-            )
+            def return_unstarted(self, lease, proof, *, now_ns):
+                return super().return_unstarted(
+                    lease, replace(proof, clock_domain="foreign-clock"), now_ns=now_ns
+                )
 
-        with (
-            patch.object(bridge.broker, "return_unstarted", side_effect=reject_proof),
-            patch.object(bridge.broker, "cancel", wraps=bridge.broker.cancel) as cancel,
-        ):
-            with self.assertRaises(ValueError):
-                bridge.admit_runtime(*admission)
-            cancel.assert_called_once_with("resident", now_ns=NOW)
+            def cancel(self, workload_id, *, now_ns):
+                self.cancelled.append((workload_id, now_ns))
+                return super().cancel(workload_id, now_ns=now_ns)
+
+        custom_broker = RejectingProofBroker()
+        bridge, admission = assembled_with_broker(
+            custom_broker, bind=True, other_judge=True, admit=False
+        )
+        with self.assertRaises(ValueError):
+            bridge.admit_runtime(*admission)
+        self.assertEqual(custom_broker.cancelled, [("resident", NOW)])
         snapshot = bridge.broker.snapshot(now_ns=NOW)
         self.assertEqual(snapshot["queued"], 0)
         self.assertEqual(snapshot["active"]["workload_id"], "other-judge")
@@ -487,16 +498,22 @@ class RuntimeBridgeTests(unittest.TestCase):
         judge.gpu = SimpleNamespace(
             runtime_bridge=bridge, online_admit=admit, online_done=lambda: None
         )
-        judge.spec = None
+        judge.spec = SimpleNamespace(
+            views=[SimpleNamespace(role="side", offsets_seconds=(0.0,))],
+            start=None,
+        )
         judge.identity = {"id": "fake", "version": 1}
         judge._busy, judge._owner, judge._stop_reason = threading.Lock(), None, None
         judge.record = lambda *args: None
         judge.log = lambda *args: None
         judge._run = lambda *args: {"status": "ok", "answer": {}, "outcome": True}
-        request = SimpleNamespace(episode={}, images=[], start_images=[])
+        payload = json.dumps({
+            "schema": online.REQUEST_SCHEMA,
+            "task": "pick item",
+            "images": [{"role": "side", "offset_s": 0.0, "jpeg_b64": base64.b64encode(b"\xff\xd8\xff\xd9").decode()}],
+        }).encode()
         backend.fail = True
-        with patch.object(online, "parse", return_value=request):
-            _, result = judge.handle(b"fake")
+        _, result = judge.handle(payload)
         self.assertEqual(result["status"], "unavailable")
         self.assertTrue(judge._busy.locked())
         backend.fail = False

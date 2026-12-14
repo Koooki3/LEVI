@@ -250,6 +250,46 @@ def _recheck(plan, installed):
 _UNSPECIFIED = object()
 
 
+def _atomic_with(path, data, mode, *, expected, fsync_fn):
+    path = checked_path(path, allow_missing=True)
+    parent = checked_path(path.parent)
+    fd_dir = _open_directory(parent)
+    temp = "." + path.name + ".manual-install-" + os.urandom(12).hex()
+    try:
+        fd = os.open(
+            temp,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            mode,
+            dir_fd=fd_dir,
+        )
+        try:
+            view = memoryview(data)
+            while view:
+                written = os.write(fd, view)
+                if written <= 0:
+                    raise OSError("short atomic write")
+                view = view[written:]
+            os.fchmod(fd, mode)
+            fsync_fn(fd)
+        finally:
+            os.close(fd)
+        checked_path(path, allow_missing=True)
+        if expected is not _UNSPECIFIED:
+            current, current_mode = read_regular(path, optional=expected is None)
+            if current != expected or (current is not None and current_mode != mode):
+                raise Refused(
+                    "target drift immediately before replacement: " + str(path)
+                )
+        os.replace(temp, path.name, src_dir_fd=fd_dir, dst_dir_fd=fd_dir)
+        fsync_fn(fd_dir)
+    finally:
+        try:
+            os.unlink(temp, dir_fd=fd_dir)
+        except FileNotFoundError:
+            pass
+        os.close(fd_dir)
+
+
 def _atomic(path, data, mode, *, expected=_UNSPECIFIED):
     """Exclusive temp plus rename in the same checked directory."""
     path = checked_path(path, allow_missing=True)
@@ -338,12 +378,7 @@ def recovery_status(plan):
     return observed
 
 
-def apply(plan, archive):
-    """Back up exact originals first; retain explicit recovery data on failure.
-
-    No auto rollback: a concurrent human edit must never be overwritten by an
-    inferred rollback. Each file replacement is atomic, not a multi-file commit.
-    """
+def apply_with(plan, archive, *, atomic_write):
     archive = checked_path(archive, allow_missing=True)
     if archive.exists():
         raise Refused("archive must be a new directory")
@@ -360,8 +395,8 @@ def apply(plan, archive):
     try:
         for entry in plan.entries:
             if entry.before is not None:
-                _atomic(archive / entry.name, entry.before, entry.mode)
-        _atomic(
+                atomic_write(archive / entry.name, entry.before, entry.mode)
+        atomic_write(
             archive / "manifest.json",
             json.dumps(manifest, indent=2).encode() + b"\n",
             0o644,
@@ -373,13 +408,13 @@ def apply(plan, archive):
             # Persist intent before any target rename. Even a successful rename
             # followed by fsync failure remains discoverable through pending.
             manifest["pending"] = entry.name
-            _atomic(
+            atomic_write(
                 archive / "manifest.json",
                 json.dumps(manifest, indent=2).encode() + b"\n",
                 0o644,
             )
             _recheck(plan, installed)
-            _atomic(
+            atomic_write(
                 plan.package / entry.name,
                 entry.after,
                 entry.mode,
@@ -388,14 +423,14 @@ def apply(plan, archive):
             installed.add(entry.name)
             manifest["installed"] = sorted(installed)
             manifest["pending"] = None
-            _atomic(
+            atomic_write(
                 archive / "manifest.json",
                 json.dumps(manifest, indent=2).encode() + b"\n",
                 0o644,
             )
         _recheck(plan, installed)
         manifest["complete"] = True
-        _atomic(
+        atomic_write(
             archive / "manifest.json",
             json.dumps(manifest, indent=2).encode() + b"\n",
             0o644,
@@ -414,7 +449,16 @@ def apply(plan, archive):
     return manifest
 
 
-def main(argv=None):
+def apply(plan, archive):
+    """Back up exact originals first; retain explicit recovery data on failure.
+
+    No auto rollback: a concurrent human edit must never be overwritten by an
+    inferred rollback. Each file replacement is atomic, not a multi-file commit.
+    """
+    return apply_with(plan, archive, atomic_write=_atomic)
+
+
+def run_cli(argv, artifacts_dir):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="read-only check (default)")
@@ -444,7 +488,7 @@ def main(argv=None):
         # Explicit offline tool configuration does not authorize a target.
         # The caller must already have approval for package and archive paths.
         package = checked_path(args.package)
-        artifacts = checked_path(Path(__file__).absolute().parent)
+        artifacts = checked_path(artifacts_dir)
         plan = prepare(package, artifacts)
         print(json.dumps(plan.report(), indent=2))
         if args.apply:
@@ -482,6 +526,10 @@ def main(argv=None):
     except (Refused, OSError, ValueError, SyntaxError, UnicodeDecodeError) as exc:
         print("REFUSED: " + str(exc), file=sys.stderr)
         return 2
+
+
+def main(argv=None):
+    return run_cli(argv, Path(__file__).absolute().parent)
 
 
 if __name__ == "__main__":

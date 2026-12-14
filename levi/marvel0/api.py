@@ -206,6 +206,83 @@ def _await(name, task, fallback):
     return fallback(f"timed out after {LIMITS[name]:g} s")
 
 
+def _acquire_from(reads, name, read, fallback):
+    now = monotonic()
+    with _LOCK:
+        latest = reads.get(name)
+        if latest is not None:
+            age = now - latest.began
+            if latest.done.is_set():
+                if age < CACHE_S.get(name, 0.0):
+                    return latest.value, None
+            elif age >= LIMITS[name]:
+                return fallback(STILL_BLOCKED), None
+            else:
+                return None, latest
+        mine = reads[name] = Read(now, fallback(f"{name} did not finish"))
+
+    def run():
+        try:
+            mine.value = read()
+        except Exception as exc:  # noqa: BLE001 - one failing part never fails the others
+            mine.value = fallback(f"{name} could not be read ({type(exc).__name__})")
+        finally:
+            mine.done.set()
+
+    try:
+        threading.Thread(target=run, name=f"levi-marvel0-{name}", daemon=True).start()
+    except RuntimeError as exc:  # no thread to be had: answer for the part now
+        mine.value = fallback(f"{name} could not be read ({type(exc).__name__})")
+        mine.done.set()
+        return mine.value, None
+    return None, mine
+
+
+def _guard_from(probes_status_fn) -> dict:
+    answer = probes_status_fn()
+    guard = answer.get("guard") if isinstance(answer, dict) else None
+    if isinstance(guard, dict):
+        if _old_sample(answer):
+            return _unknown_guard(
+                "the setup probes sample is old; a robot process cannot be ruled out",
+                status.GUARD_OLD_SAMPLE,
+            )
+        return guard
+    detail = answer.get("detail") if isinstance(answer, dict) else None
+    return {
+        "state": "unknown",
+        "detail": str(detail or "the setup probes gave no guard part")[:200],
+    }
+
+
+def collect_with(
+    now, *, marker_path_fn, rollout_roots_fn, run_systemctl_fn, probes_status_fn, reads
+) -> dict:
+    def sessions_part():
+        roots, why = rollout_roots_fn()
+        return status.sessions_part(roots, now, why)
+
+    parts = {
+        "marker": (
+            lambda: status.marker_part(marker_path_fn(), now),
+            status.unknown_marker,
+        ),
+        "eval_sessions": (sessions_part, status.unknown_sessions),
+        "units": (
+            lambda: status.units_part(run_systemctl_fn),
+            status.unknown_units,
+        ),
+        "guard": (lambda: _guard_from(probes_status_fn), _unknown_guard),
+    }
+    started = {name: _acquire_from(reads, name, *part) for name, part in parts.items()}
+    out = {}
+    for name, (value, task) in started.items():
+        out[name] = value if task is None else _await(name, task, parts[name][1])
+    return status.document(
+        now, out["marker"], out["eval_sessions"], out["units"], out["guard"]
+    )
+
+
 def collect(now=None) -> dict:
     """The ``levi.marvel0.status.v1`` document for this moment."""
     now = time.time() if now is None else now

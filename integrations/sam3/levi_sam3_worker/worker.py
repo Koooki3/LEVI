@@ -641,6 +641,7 @@ def _run_batch(
     plan: dict[str, Any],
     np: Any,
     progress_path: Path | None,
+    run_item: Any,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Run every (episode, camera) pair, isolating one bad pair from the rest.
 
@@ -661,7 +662,7 @@ def _run_batch(
     for done, (episode_index, camera_key) in enumerate(pairs, start=1):
         try:
             annotations.extend(
-                _run_episode_camera(
+                run_item(
                     predictor,
                     root,
                     info,
@@ -715,7 +716,13 @@ def run_plan(
     predictor = build_sam3_video_predictor(checkpoint_path=str(checkpoint))
     try:
         annotations, item_errors = _run_batch(
-            predictor, root, info, plan=plan, np=np, progress_path=progress_path
+            predictor,
+            root,
+            info,
+            plan=plan,
+            np=np,
+            progress_path=progress_path,
+            run_item=_run_episode_camera,
         )
     finally:
         shutdown = getattr(predictor, "shutdown", None)
