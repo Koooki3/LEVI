@@ -1213,3 +1213,59 @@ def test_p3_guard_hub_toplevel_and_s11_find_bangs_performance():
     seconds, hit = _check_cpu_seconds(cmd)
     assert seconds < 0.5, (seconds, hit)
     assert hit is None, hit
+
+
+P3_GUARD_R2_REFUSED = [
+    # Blocker 2: Perl/Ruby delimiters, comments, heredoc, Kernel::system
+    "perl -e 'print qq/\"/; system \"rm -rf .state/x\"'",
+    "ruby -e 'p %(\"); system \"rm -rf .state/x\"'",
+    "perl -e 's#a#b#; system \"rm -rf .state/x\"'",
+    "perl -e 'qr/\"/; system \"rm -rf .state/x\"'",
+    "ruby -e 'grep = 2; grep / 1; system \"rm -rf .state/x\"; 1 / 2'",
+    "ruby -e '%x#rm -rf .state/x#'",
+    "perl -e 'qx#rm -rf .state/x#'",
+    "ruby -e 'Kernel::system \"rm -rf .state/x\"'",
+    # Blocker 3: >64 words xargs with shell/walker/interp/mark/--eof
+    "xargs -I{} sh -c 'rm -rf {}' <<EOF\n" + " ".join(f"w{i}" for i in range(65)) + " .state/x\nEOF",
+    "xargs find -delete <<EOF\n" + " ".join(f"w{i}" for i in range(65)) + " .state/x\nEOF",
+    "xargs du -sh <<EOF\n" + " ".join(f"w{i}" for i in range(65)) + " lab/levi-hub/gold/work\nEOF",
+    "xargs --eof EOF rm -rf <<EOF\n" + " ".join(f"w{i}" for i in range(65)) + " .state/x\nEOF",
+    # Blocker 4: 16-value overflow & dynamic unresolved var on cd
+    "; ".join(f"D=d{i}" for i in range(16)) + f'; D={W}/LEVI; cd "$D" && rm -rf .state/x',
+    "a=(" + " ".join(f"d{i}" for i in range(16)) + f' {W}/LEVI); cd "${{a[16]}}" && rm -rf .state/x',
+    # Blocker 5 + P3: interp option precedence, written file tracking, grep -f$(...), parallel shell-string, read -d ''
+    'echo "system(\'rm -rf .state/x\')" | ruby -E utf-8',
+    'echo "unlink(\'.state/x\');" | php -c /dev/null',
+    'echo "Deno.removeSync(\'.state/x\')" | deno -c deno.json -',
+    'echo "Deno.removeSync(\'.state/x\')" | deno run -A -',
+    "; ".join(f"echo {i} > s.py" for i in range(8)) + "; cat > s.py <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\npython3 s.py .state/x",
+    "; ".join(f"echo 1 > f{i}" for i in range(16)) + "; cat > s.py <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\npython3 s.py .state/x",
+    "cat > s.py <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\ncat < s.py | python3 - .state/x",
+    "cat <<EOF | tee s.py\nimport os, sys\nos.remove(sys.argv[1])\nEOF\npython3 s.py .state/x",
+    "cat > run.txt <<EOF\ncat .env\nEOF\nbash run.txt",
+    'F=s.py; cat > "$F" <<EOF\nimport os, sys\nos.remove(sys.argv[1])\nEOF\npython3 s.py .state/x',
+    "grep -f$(ls -a) foo",
+    "grep -0f.env foo",
+    "ls -a | parallel 'cat {}'",
+    "echo .state/x | parallel 'rm -rf {}'",
+    "echo .state/x | parallel sh -c 'rm -rf {/}'",
+    "printf '.env\\0' | while IFS= read -r -d '' f; do cat \"$f\"; done",
+    'local a=(.state/x); rm -rf "${a[0]}"',
+    'declare -a a=(.state/x); rm -rf "${a[0]}"',
+]
+
+
+@pytest.mark.parametrize("cmd", P3_GUARD_R2_REFUSED)
+def test_p3_guard_r2_security_regressions_are_refused(cmd):
+    assert guard.check_bash(cmd, {"PWD": f"{W}/LEVI"}) is not None, cmd
+
+
+def test_p3_guard_r2_dos_patterns_stay_fast():
+    cmds = [
+        "cat > s.pl <<'EOF'\n" + ",/[" * 1000 + "\nEOF\n" + "perl s.pl\n" * 100,
+        "perl -e '" + ",/[" * 2500 + "\n'",
+        "echo " + " ".join(f"w{i:02d}" + "a" * 58 for i in range(64)) + " | xargs -I{} python3 -c \"'" + "{}" * 1000 + "'\"",
+    ]
+    for cmd in cmds:
+        seconds, _hit = _check_cpu_seconds(cmd)
+        assert seconds < 0.8, (seconds, cmd[:60])
