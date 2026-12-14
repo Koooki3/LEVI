@@ -1055,11 +1055,12 @@ _XARGS_UNSAFE = frozenset({
 
 
 def _parallel_shell(tail: list[_W]) -> bool:
-    return any(any(ch.isspace() or ch in ";|&" for ch in w.text) for w in tail)
+    return any(any(ch.isspace() or ch in ";|&<>()$`" for ch in w.text) for w in tail)
 
 
-def _unset_vars(atext: list[str]) -> list[str]:
-    out, done = [], False
+def _unset_vars(atext: list[str], values: dict[str, set[str]], overflow: set[str]) -> set[str]:
+    out: set[str] = set()
+    done = False
     for a in atext:
         if not done and a == "--":
             done = True
@@ -1068,7 +1069,28 @@ def _unset_vars(atext: list[str]) -> list[str]:
             continue
         m = re.fullmatch(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?", a)
         if m:
-            out.append(m.group(1))
+            out.add(m.group(1))
+            continue
+        exps = _expansions(a, values)[1:]
+        if _has_unknown_var(a, values, overflow) or not exps:
+            return set(values)
+        for e in exps:
+            em = re.fullmatch(r"([A-Za-z_]\w*)(?:\[[^\]]*\])?", e)
+            if not em:
+                return set(values)
+            out.add(em.group(1))
+    return out
+
+
+def _decl_bare_vars(verb: str, atext: list[str]) -> set[str]:
+    if verb not in ("declare", "local", "typeset"):
+        return set()
+    out: set[str] = set()
+    for a in atext:
+        if a.startswith(("-", "+")) or "=" in a:
+            continue
+        if re.fullmatch(r"[A-Za-z_]\w*", a):
+            out.add(a)
     return out
 
 
@@ -3227,8 +3249,9 @@ class _E:
                     raw = m.group(2)
                     vals = _array_vals(raw) if raw.startswith("(") and raw.endswith(")") else [raw]
                     self.assign(m.group(1), vals)
+            self.overflow.update(_decl_bare_vars(verb, atext))
         elif verb == "unset":
-            self.overflow.update(_unset_vars(atext))
+            self.overflow.update(_unset_vars(atext, self.values, self.overflow))
 
     def call(self, name: str, st: tuple) -> tuple:
         if name in self.live:

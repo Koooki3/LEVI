@@ -1307,9 +1307,15 @@ def test_p3_guard_r3_security_regressions_are_refused(where, cmd):
 P3_GUARD_R4_REFUSED = [
     f"D={W}/LEVI/lab/worktrees/wt1; unset D; cd \"$D\" && rm -rf .state/x",
     f"D={W}/LEVI/lab/worktrees/wt1; unset -v -- D; cd \"$D\" && rm -rf .state/x",
+    f"D={W}/LEVI/lab/worktrees/wt1; X=D; unset \"$X\"; cd \"$D\" && rm -rf .state/x",
+    f"D={W}/LEVI/lab/worktrees/wt1; unset \"$UNKNOWN\"; cd \"$D\" && rm -rf .state/x",
+    f"D={W}/LEVI/lab/worktrees/wt1; f() {{ local D; cd \"$D\" && rm -rf .state/x; }}; f",
     "echo .state/x | parallel echo \x27&&\x27 rm -rf {}",
     "{ seq 65; echo .state/x; } | parallel echo \x27&&\x27 rm -rf",
     "echo .state/x | parallel true \x27; rm -rf {}\x27",
+    "echo .state/x | parallel \x27echo>.state/x\x27",
+    "echo .state/x | parallel \x27ls>{}\x27",
+    "echo .state/x | parallel \x27sh<.env\x27",
 ]
 
 

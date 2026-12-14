@@ -36,10 +36,9 @@ jobs:
           path: |
             .next/cache
             .eslintcache
-          key: frontend-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'eslint.config.mjs', 'next.config.ts', 'tsconfig.json') }}-${{ github.sha }}
+          key: frontend-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'eslint.config.mjs', 'next.config.ts', 'tsconfig.json', 'tsconfig.test.json') }}-${{ github.sha }}
           restore-keys: |
-            frontend-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'eslint.config.mjs', 'next.config.ts', 'tsconfig.json') }}-
-            frontend-cache-${{ runner.os }}-
+            frontend-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json', 'eslint.config.mjs', 'next.config.ts', 'tsconfig.json', 'tsconfig.test.json') }}-
       # The checks are the legs of scripts/ci_legs.py (the table the merge tier runs too). The
       # base's copy of the table runs when main has one, so a branch cannot loosen the checks it
       # is held to; python -I keeps the script's directory off sys.path.

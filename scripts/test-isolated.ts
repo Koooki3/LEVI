@@ -47,7 +47,7 @@ const onGitHub = process.env.GITHUB_ACTIONS === "true";
 const disableBatch = showAllTimes || process.env.LEVI_TEST_NO_BATCH === "1";
 const BATCH_SIZE = 16;
 const ISOLATE_RX =
-  /mock\.module|happy-dom|@testing-library|global-registrator|\bdocument\b|\bwindow\b|process\.env|process\.on|globalThis|\bspyOn\b/;
+  /mock\.module|happy-dom|@testing-library|global-registrator|\bdocument\b|\bwindow\b|process\.env|process\.on|globalThis|\bglobal\.|\blocalStorage\b|\bspyOn\b|setSystemTime|useFakeTimers|installFakeAudio/;
 
 type Result = { file: string; code: number; out: string; ms: number };
 // bun colours its summary when FORCE_COLOR is set (agent shells do), which used
@@ -149,16 +149,23 @@ await Promise.all(
         continue;
       }
       // Fall back to one process per file so failures/timeouts report exact files.
+      let anySingleFailed = false;
       for (const file of batch) {
         const single = await runFiles([file], file);
         results.push(single);
         if (single.code) {
+          anySingleFailed = true;
           console.log(
             `\n=== FAILED ${single.file} (${(single.ms / 1000).toFixed(1)} s) ===`,
           );
           console.log(single.out.trimEnd());
           if (onGitHub) annotate(single);
         }
+      }
+      if (!anySingleFailed) {
+        console.warn(
+          `\n[warn] ${label} exited ${r.code} in batch mode but all ${batch.length} files passed in isolation`,
+        );
       }
     }
   }),
