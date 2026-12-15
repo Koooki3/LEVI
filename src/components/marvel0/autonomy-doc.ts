@@ -250,10 +250,6 @@ export const ASSIST_FACTS = [
 ] as const;
 export type AssistFact = (typeof ASSIST_FACTS)[number];
 /** The only facts on which "hand back" may be clicked. */
-export const HANDBACK_FACTS: readonly AssistFact[] = [
-  "holding_candidate",
-  "holding_verified",
-];
 
 /** The top-level fields of a run document; the closed set the backend sample
  * is compared with. */

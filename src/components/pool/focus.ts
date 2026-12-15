@@ -19,16 +19,3 @@ export function focusRowControl(
   target.focus();
   return true;
 }
-
-/** Focus the first of these that exists and can take focus. */
-export function focusFirst(
-  candidates: Array<HTMLElement | null | undefined>,
-): boolean {
-  for (const el of candidates) {
-    if (el && !(el as HTMLButtonElement).disabled) {
-      el.focus();
-      return true;
-    }
-  }
-  return false;
-}

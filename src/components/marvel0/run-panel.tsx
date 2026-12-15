@@ -79,7 +79,6 @@ export type EpisodeChangeStatus =
 
 /** The three things only a person can check before a client starts; the
  * statements one press of Start makes (run-start.tsx), ticked here. */
-export const CHANGE_ACKS = ["estop", "scene_reset", "area_clear"] as const;
 export type ChangeAttest = Ack;
 /** While the old client is being ended or the new one started, Enter stays
  * off; after a refusal or an unknown end it is the person's again. */

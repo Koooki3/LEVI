@@ -111,15 +111,5 @@ export function usePrefersReducedMotion(): boolean {
   return override ?? reduced;
 }
 
-/** Motion durations in ms, mirroring tokens.css (§4.9 of the proposal). */
-export const DURATION = {
-  instant: 0,
-  fast: 120,
-  base: 200,
-  baseExit: 140,
-  slow: 320,
-  slowExit: 220,
-} as const;
-
 /** Breakpoints in px (§4.8); CSS media queries cannot read variables. */
 export const BREAKPOINT = { sm: 640, md: 900, lg: 1200, xl: 1440 } as const;

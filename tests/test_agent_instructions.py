@@ -157,3 +157,10 @@ def test_ei_vendor_update_reproduces_a_checkout(tmp_path):
     (kit / "SKILL.md").write_text("dirty\n", encoding="utf-8")
     with pytest.raises(SystemExit):
         ei_vendor.update(up, dest)
+
+
+def test_every_listed_instruction_file_exists_on_disk():
+    missing = [
+        rel for rel in CONF.get("instruction_files", []) if not (ROOT / rel).is_file()
+    ]
+    assert not missing, f".ewk.json instruction_files lists missing files: {missing}"

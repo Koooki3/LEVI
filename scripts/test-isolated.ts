@@ -18,7 +18,7 @@
 // The last lines report wall time, summed time, and the slowest entries.
 // `--times` disables batching and lists every file individually.
 import { Glob } from "bun";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { cpus } from "node:os";
 
 const args = process.argv.slice(2);
@@ -116,8 +116,18 @@ for (const f of files) {
   else isolated.push(f);
 }
 
-// Schedule isolated (generally heavier DOM/tsx) files before pure unit batches
-// so long files start early and do not form a tail after the pool drains.
+// Schedule isolated files largest-first (LPT) before pure unit batches so
+// slow suites (autonomy-*, stack-panel, speech-panel) start immediately and
+// do not create a late tail after other workers finish.
+const priority = (f: string) =>
+  /autonomy-macro-run|autonomy-prepare|autonomy-run|autonomy-inventory-run|autonomy-start-run|stack-panel/.test(
+    f,
+  )
+    ? 1
+    : 0;
+isolated.sort(
+  (a, b) => priority(b) - priority(a) || statSync(b).size - statSync(a).size,
+);
 const work: string[][] = isolated.map((f) => [f]);
 for (let i = 0; i < pure.length; i += BATCH_SIZE) {
   work.push(pure.slice(i, i + BATCH_SIZE));

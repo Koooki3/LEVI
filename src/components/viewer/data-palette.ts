@@ -27,11 +27,6 @@ export function seriesColor(index: number): string {
   return DATA_SERIES[((index % n) + n) % n];
 }
 
-/** Positive / negative / neutral data (advantage, value, pass/flag bars). */
-export const DATA_POSITIVE = "var(--dv-positive)";
-export const DATA_NEGATIVE = "var(--dv-negative)";
-export const DATA_NEUTRAL = "var(--dv-neutral)";
-
 /**
  * The same eight slots as plain colours for drawing on video and canvas:
  * the dark steps of the design tokens --ds-data-1 … --ds-data-8 (same

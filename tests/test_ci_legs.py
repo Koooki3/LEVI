@@ -2,6 +2,7 @@
 # The workflow keeps checkout, setup and artifact steps; every job calls `ci_legs.py run <job>`, and a
 # job whose legs were not all run fails (a leg that silently did not run reported green).
 
+import json
 import os
 import subprocess
 import sys
@@ -691,3 +692,30 @@ def test_a_failure_that_becomes_a_skip_on_rerun_fails_with_did_not_pass_all(tmp_
     done, _ = run_rerun_with(root, {}, ROOT / "scripts")
     assert done.returncode == 1, done.stdout + done.stderr
     assert "did not pass all 1 failed tests" in done.stdout, done.stdout
+
+
+def test_eslint_cache_uses_content_strategy_for_ci_checkout_resilience():
+    pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    lint_cmd = pkg["scripts"]["lint"]
+    if "--cache" in lint_cmd:
+        assert "--cache-strategy content" in lint_cmd, (
+            "eslint --cache without --cache-strategy content has 0% hit rate after actions/checkout resets mtimes"
+        )
+
+
+def test_frontend_ci_cache_hashes_lock_and_all_build_configs():
+    fe_steps = workflow_jobs()["frontend"]["steps"]
+    cache_steps = [
+        s for s in fe_steps if str(s.get("uses", "")).startswith("actions/cache@")
+    ]
+    assert cache_steps, "frontend job must cache .next/cache and .eslintcache"
+    key = cache_steps[0]["with"]["key"]
+    for cfg in (
+        "bun.lock",
+        "package.json",
+        "eslint.config.mjs",
+        "next.config.ts",
+        "tsconfig.json",
+        "tsconfig.test.json",
+    ):
+        assert cfg in key, f"frontend cache key missing {cfg}"
