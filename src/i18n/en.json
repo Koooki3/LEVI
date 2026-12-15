@@ -6557,6 +6557,7 @@
   "marvel0.speech.run.no_auto.guessed": "A word was guessed from a likely recognition mistake: check it and press a run button.",
   "marvel0.speech.run.no_auto.disagree": "The generated sentence and the matched instruction differ: choose one and press its run button.",
   "marvel0.speech.run.no_auto.order": "The order of the steps could not be read with confidence: check it and press a run button.",
+  "marvel0.speech.run.no_auto.unclear": "One or more steps were not fully understood: check what was heard and press a run button.",
   "marvel0.speech.run.no_auto.multistep": "Multi-step instructions wait for confirmation: check the steps and press a run button.",
   "marvel0.speech.run.no_auto.choose": "No single instruction is clear: choose one and press its run button.",
   "marvel0.speech.run.status.starting": "Making the command and starting the client for: {prompt}",

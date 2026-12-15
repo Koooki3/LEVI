@@ -164,3 +164,10 @@ def test_every_listed_instruction_file_exists_on_disk():
         rel for rel in CONF.get("instruction_files", []) if not (ROOT / rel).is_file()
     ]
     assert not missing, f".ewk.json instruction_files lists missing files: {missing}"
+
+
+def test_project_ei_stays_slim_without_unopened_prose_dirs():
+    assert not (SKILL / "references").exists()
+    assert not (SKILL / "templates").exists()
+    assert not (ROOT / ".claude" / "skills" / "skill-lifecycle").exists()
+    assert not (ROOT / "docs" / "CODEBASE_MAP.md").exists()

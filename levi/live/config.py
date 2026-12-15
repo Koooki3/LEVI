@@ -9,6 +9,7 @@ Standard library only (the idle supervisor imports this).
 """
 
 import dataclasses
+import math
 import os
 import tomllib
 from dataclasses import dataclass, field
@@ -43,6 +44,7 @@ SESSION_STATES = (
 PRESSURE_KINDS = ("cpu", "memory", "io")
 # A CPU number larger than this in ``vllm.cpus`` is a typo, not a machine.
 MAX_CPU = 8191
+MAX_POLL_INTERVAL_S = 3600.0
 # Session states that end a session: never judged crashed, never deleted, so
 # a quiet one would keep the gate closed for good.
 TERMINAL_STATES = ("stopped", "finished")
@@ -660,8 +662,7 @@ class Config:
             problems.append("vllm.min_model_len must be 4096..max_model_len")
         if v.idle_action not in ("auto", "sleep", "stop"):
             problems.append("vllm.idle_action must be auto, sleep or stop")
-        if s.poll_idle_s < 1 or s.poll_active_s < 0.5:
-            problems.append("service.poll_idle_s >= 1 and poll_active_s >= 0.5")
+        problems.extend(_poll_problems(s, v))
         if not 0 <= r.nice <= 19:
             problems.append("resources.nice must be 0-19")
         problems.extend(_quiet_problems(g))
@@ -694,6 +695,34 @@ class Config:
         if problems:
             raise ValueError("Invalid live configuration: " + "; ".join(problems))
         return self
+
+
+def _bounded_positive_seconds_problem(key: str, value) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return f"{key} must be a finite number in (0, {MAX_POLL_INTERVAL_S:g}] seconds"
+    try:
+        seconds = float(value)
+    except OverflowError:
+        # Omit {value!r} so arbitrarily large ints do not hit int_max_str_digits.
+        return f"{key} must be a finite number in (0, {MAX_POLL_INTERVAL_S:g}] seconds"
+    if not math.isfinite(seconds) or not 0.0 < seconds <= MAX_POLL_INTERVAL_S:
+        return f"{key} must be a finite number in (0, {MAX_POLL_INTERVAL_S:g}] seconds"
+    return None
+
+
+def _poll_problems(s: Service, v: Vllm) -> list:
+    out = []
+    if s.poll_idle_s < 1 or s.poll_active_s < 0.5:
+        out.append("service.poll_idle_s >= 1 and poll_active_s >= 0.5")
+    for key, value in (
+        ("service.once_poll_s", s.once_poll_s),
+        ("vllm.health_ttl_s", v.health_ttl_s),
+        ("vllm.stop_poll_s", v.stop_poll_s),
+    ):
+        problem = _bounded_positive_seconds_problem(key, value)
+        if problem:
+            out.append(problem)
+    return out
 
 
 def _queue_problems(config) -> list:
@@ -1383,6 +1412,18 @@ def preflight(config: "Config", *, watching: bool = True) -> list:
     return [c for c in found if c["level"] == "warn"]
 
 
+def _parse_float(value) -> tuple[bool, object]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False, value
+    try:
+        parsed = float(value)
+    except OverflowError:
+        return False, value
+    if not math.isfinite(parsed):
+        return False, value
+    return True, parsed
+
+
 def _fill(cls, data: dict, where: str):
     """A dataclass from a TOML table; unknown keys and wrong types are errors."""
     # A key that is a Python keyword (``yield``) is stored under another
@@ -1405,8 +1446,7 @@ def _fill(cls, data: dict, where: str):
         elif isinstance(default, int):
             ok = isinstance(value, int) and not isinstance(value, bool)
         elif isinstance(default, float):
-            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
-            value = float(value) if ok else value
+            ok, value = _parse_float(value)
         elif isinstance(default, list):
             ok = isinstance(value, list)
         elif isinstance(default, dict):
@@ -1415,7 +1455,9 @@ def _fill(cls, data: dict, where: str):
             ok = isinstance(value, str)
         if not ok:
             raise ValueError(
-                f"{where}.{key} must be {type(default).__name__}, got {value!r}"
+                f"{where}.{key} must be finite {type(default).__name__}"
+                if isinstance(default, float)
+                else f"{where}.{key} must be {type(default).__name__}, got {value!r}"
             )
         kwargs[name] = value
     return cls(**kwargs)

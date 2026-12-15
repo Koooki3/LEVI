@@ -719,3 +719,21 @@ def test_frontend_ci_cache_hashes_lock_and_all_build_configs():
         "tsconfig.test.json",
     ):
         assert cfg in key, f"frontend cache key missing {cfg}"
+
+
+def test_test_isolated_respects_cpu_affinity_under_taskset():
+    import shutil
+
+    if not shutil.which("taskset") or not shutil.which("bun"):
+        pytest.skip("requires taskset and bun")
+    env = {k: v for k, v in os.environ.items() if k != "LEVI_TEST_JOBS"}
+    r = subprocess.run(
+        ["taskset", "-c", "0-3", "bun", "run", "scripts/test-isolated.ts", "voice-run.test.ts"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "3 at a time" in r.stdout, r.stdout

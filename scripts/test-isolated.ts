@@ -31,10 +31,51 @@ if (!files.length) {
   console.error("no test files match");
   process.exit(1);
 }
+function parseCpuListCount(text: string): number {
+  let count = 0;
+  for (const part of text.trim().split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const dash = trimmed.indexOf("-");
+    if (dash === -1) {
+      const n = Number(trimmed);
+      if (Number.isInteger(n) && n >= 0) count += 1;
+      continue;
+    }
+    const lo = Number(trimmed.slice(0, dash));
+    const hi = Number(trimmed.slice(dash + 1));
+    if (Number.isInteger(lo) && Number.isInteger(hi) && hi >= lo) {
+      count += hi - lo + 1;
+    }
+  }
+  return count;
+}
+
+function defaultJobsForCpus(availableCpus: number): number {
+  const n = Math.max(1, Math.floor(availableCpus));
+  // Under 4-core taskset affinity, 6 workers over-subscribe real-timer DOM tests;
+  // leave one core of headroom when pinned to <=4 CPUs.
+  if (n <= 4) return Math.max(1, n - 1);
+  return Math.min(6, Math.max(2, Math.floor(n / 2)));
+}
+
+function availableCpus(): number {
+  try {
+    const status = readFileSync("/proc/self/status", "utf8");
+    const match = status.match(/^Cpus_allowed_list:\s*(.+)$/m);
+    if (match) {
+      const count = parseCpuListCount(match[1]);
+      if (count > 0) return count;
+    }
+  } catch {
+    // Non-Linux hosts fall back to os.cpus().length.
+  }
+  return cpus().length;
+}
+
 const jobs = Math.max(
   1,
-  Number(process.env.LEVI_TEST_JOBS) ||
-    Math.min(6, Math.max(2, Math.floor(cpus().length / 2))),
+  Number(process.env.LEVI_TEST_JOBS) || defaultJobsForCpus(availableCpus()),
 );
 
 // A file whose process never exits (a synchronous loop, a handle that keeps it

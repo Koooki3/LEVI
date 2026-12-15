@@ -549,4 +549,77 @@ describe("the task set preview and the voice run", () => {
     );
     expect(pick(single)).toEqual(runs(KNOWN[2]));
   });
+
+  test("a task set with unclear steps never auto-runs on single or generated matches", () => {
+    const single = taskSetOf([taskStep(1, [KNOWN[2]])], { unclear: [1] });
+    expect(pick(proposal(matchA(KNOWN[2], { task_set: single })))).toEqual({
+      why: "unclear",
+    });
+    expect(
+      pick(proposal(matchC({ generated: generated(), task_set: single }))),
+    ).toEqual({ why: "unclear" });
+  });
+
+  test("unclear priority sits after vetoed/earlier/edited/truncated/order and before multistep/person", () => {
+    const singleUnclear = taskSetOf([taskStep(1, [KNOWN[0]])], {
+      unclear: [1],
+    });
+    const multiUnclear = taskSetOf(
+      [taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])],
+      { unclear: [2] },
+    );
+    const tooManyUnclear = taskSetOf([taskStep(1, [KNOWN[0]])], {
+      too_many: true,
+      spoken_steps: 13,
+      unclear: [1],
+    });
+    expect(
+      pick(proposal(matchA(KNOWN[2], { task_set: multiUnclear }))),
+    ).toEqual({ why: "unclear" });
+    expect(
+      pick(proposal(matchA(KNOWN[2], { task_set: tooManyUnclear }))),
+    ).toEqual({ why: "unclear" });
+    expect(
+      pick(
+        proposal(matchA(KNOWN[0], { task_set: singleUnclear }), {
+          showAll: true,
+        }),
+      ),
+    ).toEqual({ why: "unclear" });
+
+    expect(pick(proposal(matchV("stop", { task_set: singleUnclear })))).toEqual(
+      { why: "vetoed" },
+    );
+    expect(
+      autoPick(
+        proposal(matchA(KNOWN[0], { task_set: singleUnclear }), {
+          shownAt: 50,
+        }),
+        100,
+      ),
+    ).toEqual({ why: "earlier" });
+    expect(
+      pick(
+        proposal(matchA(KNOWN[0], { task_set: singleUnclear }), {
+          edited: true,
+        }),
+      ),
+    ).toEqual({ why: "edited" });
+    expect(
+      pick(
+        proposal(matchA(KNOWN[0], { task_set: singleUnclear }), {
+          truncated: true,
+        }),
+      ),
+    ).toEqual({ why: "truncated" });
+    for (const orderFlag of [{ order_uncertain: true }, { reordered: true }]) {
+      const orderedUnclear = taskSetOf(
+        [taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])],
+        { ...orderFlag, unclear: [2] },
+      );
+      expect(
+        pick(proposal(matchA(KNOWN[2], { task_set: orderedUnclear }))),
+      ).toEqual({ why: "order" });
+    }
+  });
 });

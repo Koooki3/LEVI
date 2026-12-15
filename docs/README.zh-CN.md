@@ -4,10 +4,9 @@
 
 | 主题 | 指南 |
 | --- | --- |
-| **开始** | [架构图集（英文）](ARCHITECTURE.md) · [代码地图](CODEBASE_MAP.zh-CN.md) · [English](CODEBASE_MAP.md) · [安装](../INSTALL.zh-CN.md) · [English](../INSTALL.md) · [给 agent](../INSTALL.agent.md) · [工作区](WORKSPACE.md) · [设计系统](DESIGN.zh-CN.md) · [English](DESIGN.md) |
+| **开始** | [架构图集（英文）](ARCHITECTURE.md) · [安装](../INSTALL.zh-CN.md) · [English](../INSTALL.md) · [给 agent](../INSTALL.agent.md) · [工作区](WORKSPACE.md) · [设计系统](DESIGN.zh-CN.md) · [English](DESIGN.md) |
 | **数据** | [转换](CONVERSION.md) · [数据质量](QUALITY.md) · [训练池](TRAINING_POOL.md) · [复位导出](RESET_EXPORT.zh-CN.md) · [训练清单](TRAINING_MANIFEST.md) · [RECAP](RECAP.md) · [反事实数据](COUNTERFACTUAL.zh-CN.md) · [English](COUNTERFACTUAL.md) |
 | **Agent 与模型** | [Agents](AGENTS.md) · [本地模型](OLLAMA.zh-CN.md) · [English](OLLAMA.md) · [vLLM](VLLM.zh-CN.md) · [English](VLLM.md) · [崩溃恢复](SUPERVISION.md) · [Pilot](PILOT.zh-CN.md) · [English](PILOT.md) · [内置知识](KNOWLEDGE.md) |
-| **开发用技能** | [Codex 与 Claude Code 使用 Skill Loom](SKILL_LOOM.zh-CN.md) · [English](SKILL_LOOM.md) |
 | **标注方法** | [实时标注服务](LIVE.zh-CN.md) · [English](LIVE.md) · [锚定复核](ANCHORED_REVIEW.md) · [SAM3](SAM3.md) · [快速分割](SEGMENTATION.md) · [评测记录与教师 / harness / 直接调用对比表](EVALUATION.zh-CN.md) · [English](EVALUATION.md) |
 | **自动评测与实验** | [AERI 快速上手](AERI_QUICKSTART.zh-CN.md) · [English](AERI_QUICKSTART.md) · [外部智能体桥接](AERI_EXTERNAL.zh-CN.md) · [English](AERI_EXTERNAL.md) · [AERI 供应者](AERI_PROVIDERS.zh-CN.md) · [English](AERI_PROVIDERS.md) · [自动评测计划](AUTOMATIC_CAMPAIGN.zh-CN.md) · [English](AUTOMATIC_CAMPAIGN.md) · [评测结果](EVALUATION_RESULTS.zh-CN.md) · [English](EVALUATION_RESULTS.md) · [安装向导](SETUP_WIZARD.zh-CN.md) · [English](SETUP_WIZARD.md) · [语音输入](SPEECH.md) |
 | **机械臂页面（marvel0）** | [自主运行系统，第 5 步（总览）](MARVEL0_AUTONOMY.md) · [终端 D 按钮：托管、按键、停止](MARVEL0_AERI_RUN.md) · [AERI 运行的准备与就绪](MARVEL0_AERI_PREP.md)（每个文件都含中英两部分） |

@@ -22,7 +22,9 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
     const taskSets = [
       "none",
       "single_clean",
+      "single_unclear",
       "multi_plain",
+      "multi_unclear",
       "multi_reordered",
       "multi_uncertain",
       "too_many",
@@ -50,11 +52,20 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
                     if (flag) extra.flag = flag;
                     if (ts === "single_clean") {
                       extra.task_set = taskSetOf([taskStep(1, [KNOWN[0]])]);
+                    } else if (ts === "single_unclear") {
+                      extra.task_set = taskSetOf([taskStep(1, [KNOWN[0]])], {
+                        unclear: [1],
+                      });
                     } else if (ts === "multi_plain") {
                       extra.task_set = taskSetOf([
                         taskStep(1, [KNOWN[0]]),
                         taskStep(2, [KNOWN[1]]),
                       ]);
+                    } else if (ts === "multi_unclear") {
+                      extra.task_set = taskSetOf(
+                        [taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])],
+                        { unclear: [2] },
+                      );
                     } else if (ts === "multi_reordered") {
                       extra.task_set = taskSetOf(
                         [taskStep(1, [KNOWN[0]]), taskStep(2, [KNOWN[1]])],
@@ -119,8 +130,10 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
                     };
                     const res = autoPick(proposal, 1000);
                     total += 1;
-                    const isMulti =
+                    const isBlockedTaskSet =
+                      ts === "single_unclear" ||
                       ts === "multi_plain" ||
+                      ts === "multi_unclear" ||
                       ts === "multi_reordered" ||
                       ts === "multi_uncertain" ||
                       ts === "too_many";
@@ -131,7 +144,7 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
                       edited ||
                       truncated ||
                       person !== "none" ||
-                      isMulti ||
+                      isBlockedTaskSet ||
                       gm === "repaired" ||
                       (tier === "A" && gm === "disagree") ||
                       (tier !== "A" && (gm === "none" || gm === "restricted"));

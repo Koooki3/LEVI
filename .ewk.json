@@ -13,7 +13,6 @@
     "AGENTS.md",
     "CLAUDE.md",
     ".claude/skills/engineering-workflow/SKILL.md",
-    ".claude/skills/skill-lifecycle/SKILL.md",
     "docs/AGENTS.md",
     "levi/agent/skills/annotation-validation/SKILL.md",
     "levi/agent/skills/dataset-review/SKILL.md",
@@ -23,9 +22,8 @@
     "levi/agent/skills/temporal-annotation/SKILL.md"
   ],
   "levi_instruction_budgets": {
-    "AGENTS.md": 2048,
+    "AGENTS.md": 512,
     "CLAUDE.md": 64,
-    ".claude/skills/engineering-workflow/SKILL.md": 6344,
-    ".claude/skills/skill-lifecycle/SKILL.md": 2657
+    ".claude/skills/engineering-workflow/SKILL.md": 512
   }
 }

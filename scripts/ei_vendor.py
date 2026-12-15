@@ -34,9 +34,16 @@ def update(src: Path, dest: Path = DEST) -> dict:
         raise SystemExit(f"{src}: checkout has uncommitted changes; the recorded commit would not match the bytes")
     commit = _git(src, "rev-parse", "HEAD")
     old = json.loads((dest / "ORIGIN.json").read_text(encoding="utf-8")) if (dest / "ORIGIN.json").exists() else {}
+    kept_skill = (dest / "SKILL.md").read_bytes() if (dest / "SKILL.md").is_file() else None
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(src / UPSTREAM_DIR, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (dest / "scripts").mkdir(parents=True, exist_ok=True)
+    for script in sorted((src / UPSTREAM_DIR / "scripts").glob("*.py")):
+        shutil.copy2(script, dest / "scripts" / script.name)
+    if kept_skill is not None:
+        (dest / "SKILL.md").write_bytes(kept_skill)
+    else:
+        shutil.copy2(src / UPSTREAM_DIR / "SKILL.md", dest / "SKILL.md")
     shutil.copy2(src / "LICENSE", dest / "LICENSE")
     files = {
         p.relative_to(dest).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
