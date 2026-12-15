@@ -167,7 +167,39 @@ def test_every_listed_instruction_file_exists_on_disk():
 
 
 def test_project_ei_stays_slim_without_unopened_prose_dirs():
-    assert not (SKILL / "references").exists()
-    assert not (SKILL / "templates").exists()
-    assert not (ROOT / ".claude" / "skills" / "skill-lifecycle").exists()
-    assert not (ROOT / "docs" / "CODEBASE_MAP.md").exists()
+    for absent in (
+        SKILL / "references",
+        SKILL / "templates",
+        ROOT / ".claude" / "skills" / "skill-lifecycle",
+        ROOT / ".agents" / "skills" / "skill-lifecycle",
+        ROOT / "docs" / "CODEBASE_MAP.md",
+        ROOT / "docs" / "CODEBASE_MAP.zh-CN.md",
+        ROOT / "docs" / "SKILL_LOOM.md",
+        ROOT / "docs" / "SKILL_LOOM.zh-CN.md",
+    ):
+        assert not absent.exists() and not absent.is_symlink(), str(absent)
+
+
+def test_ei_vendor_update_preserves_slim_skill_and_prunes_prose_dirs(tmp_path):
+    up = tmp_path / "up"
+    kit = up / ei_vendor.UPSTREAM_DIR
+    (kit / "scripts").mkdir(parents=True)
+    (kit / "references").mkdir(parents=True)
+    (kit / "templates").mkdir(parents=True)
+    (kit / "SKILL.md").write_text("---\nname: engineering-workflow\ndescription: big\n---\n" + "x" * 2000, encoding="utf-8")
+    (kit / "references" / "workflow.md").write_text("prose\n", encoding="utf-8")
+    (kit / "templates" / "task-card.md").write_text("tpl\n", encoding="utf-8")
+    (kit / "scripts" / "ewk.py").write_text("print('ok')\n", encoding="utf-8")
+    (up / "LICENSE").write_text("Apache\n", encoding="utf-8")
+    git = ["git", "-C", str(up), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "x"], check=True)
+    dest = tmp_path / "skill"
+    dest.mkdir()
+    slim = "---\nname: engineering-workflow\ndescription: slim\n---\n"
+    (dest / "SKILL.md").write_text(slim, encoding="utf-8")
+    origin = ei_vendor.update(up, dest)
+    assert set(origin["files"]) == {"SKILL.md", "scripts/ewk.py", "LICENSE"}
+    assert (dest / "SKILL.md").read_text(encoding="utf-8") == slim
+    assert not (dest / "references").exists() and not (dest / "templates").exists()

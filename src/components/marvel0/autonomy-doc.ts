@@ -249,8 +249,6 @@ export const ASSIST_FACTS = [
   "unreadable",
 ] as const;
 export type AssistFact = (typeof ASSIST_FACTS)[number];
-/** The only facts on which "hand back" may be clicked. */
-
 /** The top-level fields of a run document; the closed set the backend sample
  * is compared with. */
 export const RUN_FIELDS = [

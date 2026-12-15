@@ -726,6 +726,8 @@ def test_test_isolated_respects_cpu_affinity_under_taskset():
 
     if not shutil.which("taskset") or not shutil.which("bun"):
         pytest.skip("requires taskset and bun")
+    if hasattr(os, "sched_getaffinity") and len(os.sched_getaffinity(0)) < 4:
+        pytest.skip("requires at least 4 available CPUs")
     env = {k: v for k, v in os.environ.items() if k != "LEVI_TEST_JOBS"}
     r = subprocess.run(
         ["taskset", "-c", "0-3", "bun", "run", "scripts/test-isolated.ts", "voice-run.test.ts"],

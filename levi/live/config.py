@@ -710,9 +710,20 @@ def _bounded_positive_seconds_problem(key: str, value) -> str | None:
     return None
 
 
+def _finite_real(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        num = float(value)
+    except OverflowError:
+        return None
+    return num if math.isfinite(num) else None
+
+
 def _poll_problems(s: Service, v: Vllm) -> list:
     out = []
-    if s.poll_idle_s < 1 or s.poll_active_s < 0.5:
+    idle, active = _finite_real(s.poll_idle_s), _finite_real(s.poll_active_s)
+    if idle is None or active is None or idle < 1 or active < 0.5:
         out.append("service.poll_idle_s >= 1 and poll_active_s >= 0.5")
     for key, value in (
         ("service.once_poll_s", s.once_poll_s),
@@ -1412,14 +1423,15 @@ def preflight(config: "Config", *, watching: bool = True) -> list:
     return [c for c in found if c["level"] == "warn"]
 
 
+def _safe_repr(value) -> str:
+    if isinstance(value, int) and not isinstance(value, bool) and value.bit_length() > 1024:
+        return "<int overflow>"
+    return repr(value)
+
+
 def _parse_float(value) -> tuple[bool, object]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False, value
-    try:
-        parsed = float(value)
-    except OverflowError:
-        return False, value
-    if not math.isfinite(parsed):
+    parsed = _finite_real(value)
+    if parsed is None:
         return False, value
     return True, parsed
 
@@ -1455,9 +1467,7 @@ def _fill(cls, data: dict, where: str):
             ok = isinstance(value, str)
         if not ok:
             raise ValueError(
-                f"{where}.{key} must be finite {type(default).__name__}"
-                if isinstance(default, float)
-                else f"{where}.{key} must be {type(default).__name__}, got {value!r}"
+                f"{where}.{key} must be {type(default).__name__}, got {_safe_repr(value)}"
             )
         kwargs[name] = value
     return cls(**kwargs)

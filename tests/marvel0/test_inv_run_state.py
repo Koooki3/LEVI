@@ -31,8 +31,9 @@ def test_inv26_replayed_outcomes_idempotent_across_all_states_and_fingerprints(
     record.put_request(req_dir, "req-sent", {"status": "sent", "fingerprint": fp})
     record.put_request(req_dir, "req-unknown", {"status": "unknown", "fingerprint": fp})
 
-    done_ans = sup._replayed(req_dir, "req-done", fp, locked=False)
-    assert done_ans == {"ok": True, "ended": True, "replayed": True}
+    for locked in (False, True):
+        done_ans = sup._replayed(req_dir, "req-done", fp, locked=locked)
+        assert done_ans == {"ok": True, "ended": True, "replayed": True}
 
     for req_id in ("req-sent", "req-unknown"):
         assert sup._replayed(req_dir, req_id, fp, locked=False) is None
@@ -42,8 +43,9 @@ def test_inv26_replayed_outcomes_idempotent_across_all_states_and_fingerprints(
         assert locked_ans["reason"]["code"] == "request_incomplete"
 
     for req_id in ("req-done", "req-sent", "req-unknown"):
-        with pytest.raises(run.Refuse) as exc:
-            sup._replayed(req_dir, req_id, "other-fp", locked=True)
-        assert exc.value.code == "request_id_used"
+        for locked in (False, True):
+            with pytest.raises(run.Refuse) as exc:
+                sup._replayed(req_dir, req_id, "other-fp", locked=locked)
+            assert exc.value.code == "request_id_used"
 
     assert sup._replayed(req_dir, "req-fresh", fp, locked=True) is None

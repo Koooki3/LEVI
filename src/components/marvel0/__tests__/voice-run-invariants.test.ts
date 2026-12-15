@@ -1,4 +1,4 @@
-// INV-24: Exhaustive combinatorial safety proof of voice-run autoPick().
+// INV-24: Exhaustive combinatorial two-sided (iff) safety proof of voice-run autoPick().
 import { describe, expect, test } from "bun:test";
 import { autoPick } from "../voice-run";
 import { readMatch, type Proposal } from "../speech-logic";
@@ -13,16 +13,18 @@ import {
   taskStep,
 } from "./speech-fixtures";
 
-describe("INV-24: autoPick safety invariant across exhaustive state space", () => {
-  test("never returns a runnable prompt for any vetoed, stale, edited, truncated, busy, repaired, disagreed, restricted-generated, or multi-step proposal", () => {
+describe("INV-24: autoPick exact iff safety invariant across exhaustive state space", () => {
+  test("auto-runs if and only if proposal is fresh, unedited, uncut, unvetoed, single clear step, no person intervention, and unambiguous", () => {
     const tiers = ["A", "B", "C", "V"] as const;
     const flags = [null, "stop"] as const;
     const bools = [false, true] as const;
+    const shownTimes = [500, 1000, 1500] as const;
     const personModes = ["none", "showAll", "editing", "picked"] as const;
     const taskSets = [
       "none",
       "single_clean",
       "single_unclear",
+      "single_spoken2",
       "multi_plain",
       "multi_unclear",
       "multi_reordered",
@@ -34,17 +36,19 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
       "clean",
       "repaired",
       "disagree",
-      "restricted",
+      "restricted_same",
+      "restricted_diff",
     ] as const;
 
     let total = 0;
+    let skipped = 0;
     let allowed = 0;
 
     for (const tier of tiers) {
       for (const flag of flags) {
         for (const edited of bools) {
           for (const truncated of bools) {
-            for (const stale of bools) {
+            for (const shownAt of shownTimes) {
               for (const person of personModes) {
                 for (const ts of taskSets) {
                   for (const gm of genModes) {
@@ -55,6 +59,10 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
                     } else if (ts === "single_unclear") {
                       extra.task_set = taskSetOf([taskStep(1, [KNOWN[0]])], {
                         unclear: [1],
+                      });
+                    } else if (ts === "single_spoken2") {
+                      extra.task_set = taskSetOf([taskStep(1, [KNOWN[0]])], {
+                        spoken_steps: 2,
                       });
                     } else if (ts === "multi_plain") {
                       extra.task_set = taskSetOf([
@@ -97,7 +105,13 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
                         prompt: KNOWN[1],
                         dataset_original: KNOWN[1],
                       });
-                    } else if (gm === "restricted") {
+                    } else if (gm === "restricted_same") {
+                      extra.family = "restricted";
+                      extra.generated = generated({
+                        prompt: KNOWN[0],
+                        dataset_original: KNOWN[0],
+                      });
+                    } else if (gm === "restricted_diff") {
                       extra.family = "restricted";
                       extra.generated = generated({ prompt: KNOWN[1] });
                     }
@@ -110,7 +124,10 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
                             ? matchC(extra)
                             : matchV("stop", extra);
                     const match = readMatch(raw);
-                    if (!match) continue;
+                    if (!match) {
+                      skipped += 1;
+                      continue;
+                    }
                     const proposal: Proposal = {
                       id: 1,
                       transcript: "heard",
@@ -121,7 +138,7 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
                       checking: false,
                       draft: "heard",
                       match,
-                      shownAt: stale ? 500 : 1500,
+                      shownAt,
                       edited,
                       truncated,
                       showAll: person === "showAll",
@@ -130,29 +147,24 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
                     };
                     const res = autoPick(proposal, 1000);
                     total += 1;
-                    const isBlockedTaskSet =
-                      ts === "single_unclear" ||
-                      ts === "multi_plain" ||
-                      ts === "multi_unclear" ||
-                      ts === "multi_reordered" ||
-                      ts === "multi_uncertain" ||
-                      ts === "too_many";
+                    const blockedTaskSet =
+                      ts !== "none" && ts !== "single_clean";
+                    const genUsable = gm === "clean" || gm === "disagree";
                     const mustWait =
                       tier === "V" ||
                       flag !== null ||
-                      stale ||
+                      shownAt < 1000 ||
                       edited ||
                       truncated ||
+                      blockedTaskSet ||
                       person !== "none" ||
-                      isBlockedTaskSet ||
                       gm === "repaired" ||
                       (tier === "A" && gm === "disagree") ||
-                      (tier !== "A" && (gm === "none" || gm === "restricted"));
-                    if (mustWait) {
-                      expect("why" in res).toBe(true);
-                    } else if ("prompt" in res) {
-                      allowed += 1;
-                    }
+                      (tier !== "A" && !genUsable);
+                    const canAutoRun = !mustWait;
+                    expect("prompt" in res).toBe(canAutoRun);
+                    expect("why" in res).toBe(mustWait);
+                    if (canAutoRun) allowed += 1;
                   }
                 }
               }
@@ -161,7 +173,8 @@ describe("INV-24: autoPick safety invariant across exhaustive state space", () =
         }
       }
     }
-    expect(total).toBeGreaterThan(2000);
+    expect(skipped).toBe(0);
+    expect(total).toBe(4 * 2 * 2 * 2 * 3 * 4 * 9 * 6);
     expect(allowed).toBeGreaterThan(0);
   });
 });

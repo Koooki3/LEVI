@@ -34,29 +34,21 @@ if (!files.length) {
 function parseCpuListCount(text: string): number {
   let count = 0;
   for (const part of text.trim().split(",")) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const dash = trimmed.indexOf("-");
-    if (dash === -1) {
-      const n = Number(trimmed);
-      if (Number.isInteger(n) && n >= 0) count += 1;
-      continue;
-    }
-    const lo = Number(trimmed.slice(0, dash));
-    const hi = Number(trimmed.slice(dash + 1));
-    if (Number.isInteger(lo) && Number.isInteger(hi) && hi >= lo) {
-      count += hi - lo + 1;
-    }
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part.trim());
+    if (!m) continue;
+    const lo = Number(m[1]);
+    const hi = m[2] === undefined ? lo : Number(m[2]);
+    if (hi >= lo) count += hi - lo + 1;
   }
   return count;
 }
 
 function defaultJobsForCpus(availableCpus: number): number {
   const n = Math.max(1, Math.floor(availableCpus));
-  // Under 4-core taskset affinity, 6 workers over-subscribe real-timer DOM tests;
-  // leave one core of headroom when pinned to <=4 CPUs.
+  // Leave one core of headroom when pinned to <=4 CPUs so real-timer DOM tests
+  // do not starve, and stay monotonic for n >= 5.
   if (n <= 4) return Math.max(1, n - 1);
-  return Math.min(6, Math.max(2, Math.floor(n / 2)));
+  return Math.min(6, Math.max(3, Math.floor(n / 2)));
 }
 
 function availableCpus(): number {
