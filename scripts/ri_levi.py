@@ -61,7 +61,7 @@ AGGREGATE = {
     "mean": "mean_paired_signed_effect",
     "median": "median_paired_signed_effect",
 }
-# RI 0d510359 discovery._scientific_verdict: any other disposition makes the verdict INVALID
+# RI ca134fe7 discovery._scientific_verdict: any other disposition makes the verdict INVALID
 SCORED = {"PROMOTED", "RECORDED", "EVALUATED_ONLY", "REPRODUCED"}
 # The evaluator RI runs in its child interpreter: it only looks the measured value up.
 LOOKUP = b"def score(config, dataset, seed):\n    return dataset['values'][str(seed)][config['arm']]\n"

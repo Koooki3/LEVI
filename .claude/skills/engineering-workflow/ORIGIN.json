@@ -2,23 +2,25 @@
   "name": "engineering-workflow",
   "kind": "slim project-level deployment from upstream Engineering-Infrastructure (scripts/LICENSE verbatim; references/templates pruned after 2026-12-15 blinded ablation)",
   "created": "2026-12-11",
-  "local_configuration": ".ewk.json at repository root; SKILL.md is slimmed to <= 512 B CLI pointers while scripts/ewk.py, scripts/lifecycle.py and LICENSE remain verbatim from upstream",
+  "local_configuration": ".ewk.json at repository root; SKILL.md is slimmed to <= 512 B CLI pointers while scripts/{ewk,lifecycle,contrast,review_bundle}.py and LICENSE remain verbatim from upstream",
   "update": "python3 scripts/ei_vendor.py update --from <clean checkout at the new commit>",
   "validation": {
     "static": "python3 scripts/check_skills.py (every file has its recorded sha256, no other file); tests/test_agent_instructions.py (scripts/ei_vendor.py update rebuilds the directory and ORIGIN.json from a checkout; tested on a synthetic checkout, not against this copy)",
-    "behavioural": "upstream suites at the pinned commit, 2026-12-12: engineering-workflow-kit/tests 111 (1 skipped), adaptive-skills-kit/tests 26, tools 56, all passed (python -I -B -W error::ResourceWarning -m unittest discover, as upstream CI); run them with TMPDIR outside any git repository (inside one, three not-a-repo cases fail)",
+    "behavioural": "upstream suites at the pinned commit, 2026-12-29: engineering-workflow-kit/tests 137 (1 skipped), adaptive-skills-kit/tests 26, tools 60, all passed (python -I -B -W error::ResourceWarning -m unittest discover, as upstream CI); run them with TMPDIR outside any git repository (inside one, three not-a-repo cases fail)",
     "repository": "ewk.py guard runs in CI (python-base job) against .ewk.json; scripts/merge_tier.py records every merge-tier leg as ewk evidence"
   },
   "upstream": {
     "repository": "https://github.com/Koooki3/Engineering-Infrastructure",
     "path": "engineering-workflow-kit/engineering-workflow",
-    "commit": "2501200b10ef2e7bcbd6ccc10f92ec87c0ac14a2",
+    "commit": "7c2bb3a3b06f59cf2d8a43a5f49d35a5bb1b1bf7",
     "license": "Apache-2.0 (LICENSE copied from the repository root)"
   },
   "files": {
     "LICENSE": "50e6751797c50dedd75ef1b8a0d9e42f5f8472e9fbce91f34718e9f97b0c780a",
-    "SKILL.md": "d1081e839caa8cb43a69d0508b044d79782de86958774c5a00c49ab2c1aecd9a",
-    "scripts/ewk.py": "a585b6a24e20720c33fd9763bec3abc2c466b0fd5f97abbfa8d81f1daf6349dd",
-    "scripts/lifecycle.py": "28ca1c63902417a12079d1b2f1ca8b38180acf5db3f2d7e806f67c259390ec93"
+    "SKILL.md": "f0ff0d2788c6af509388e791f5c631d634c5bd1fdd22bd5ad25127d44013c8f0",
+    "scripts/contrast.py": "b858db761b8b70393c0c396c9152ac72ecd57fd3f90ad638747b75da087cec5c",
+    "scripts/ewk.py": "e0ef7a8185ffab5c09ae2cee3b2911ac515d9100ef6fe2369096c4f01b799759",
+    "scripts/lifecycle.py": "fddf414303cdb99e04f383743f0b9675425a8c7ed96801eaed819b61de2fd120",
+    "scripts/review_bundle.py": "bd3832755c69de00a84e2b53396f95410b7bc6b5359202c8d0db2ae8c534a0c0"
   }
 }

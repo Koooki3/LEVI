@@ -47,7 +47,7 @@ def _findings(files, added=None, repo_files=None, blobs=None):
         lambda rel: blobs.get(rel, b""),
         instruction_files=CONF["instruction_files"],
         strict_instruction_inventory=CONF.get("strict_instruction_inventory", False),
-        repo_files=repo_files if repo_files is not None else [],
+        repo_files=set(repo_files) if repo_files is not None else set(),
     )
 
 
@@ -203,3 +203,18 @@ def test_ei_vendor_update_preserves_slim_skill_and_prunes_prose_dirs(tmp_path):
     assert set(origin["files"]) == {"SKILL.md", "scripts/ewk.py", "LICENSE"}
     assert (dest / "SKILL.md").read_text(encoding="utf-8") == slim
     assert not (dest / "references").exists() and not (dest / "templates").exists()
+
+
+def test_guard_rejects_missing_listed_instruction_file():
+    subset = [f for f in CONF["instruction_files"] if f != "CLAUDE.md"]
+    fails = _findings([], repo_files=subset)
+    assert any("missing files" in what and "CLAUDE.md" in what for what, _ in fails)
+
+
+@pytest.mark.parametrize("script", ["ewk.py", "lifecycle.py", "contrast.py", "review_bundle.py"])
+def test_vendored_ei_scripts_cli_help(script):
+    done = subprocess.run(
+        [sys.executable, str(SKILL / "scripts" / script), "--help"],
+        capture_output=True, text=True, cwd=ROOT, check=False,
+    )
+    assert done.returncode == 0, f"{script} --help failed: {done.stderr[-300:]}"

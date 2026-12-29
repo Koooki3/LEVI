@@ -379,8 +379,9 @@ def integrate(cwd, record, path, manifest, owner):
     if record.exists():
         raise ValueError('Task ID already has a record')
     empty_path(path)
-    if any(Path(entry['worktree']) in path.parents for entry in worktrees(cwd)):
-        raise ValueError('Choose a destination outside existing worktrees')
+    path = path.resolve()
+    if any(Path(entry['worktree']) in (path, *path.parents) for entry in worktrees(cwd)):
+        raise ValueError('Choose a destination outside registered worktrees')
     task = {**manifest, 'path': str(path), 'owner': owner, 'phase': 'ASSEMBLING', 'applied': [], 'skipped': []}
     save(record, task)
     try:

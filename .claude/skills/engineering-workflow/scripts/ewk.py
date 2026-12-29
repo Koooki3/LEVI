@@ -141,12 +141,22 @@ def state_id(repo, exclude=(), _depth=0):
         if _norm(path) in skip or ".ewk" in git_path.split("/"):
             continue
         try:
-            mode = os.lstat(path).st_mode
+            attrs = os.lstat(path)
+            mode = attrs.st_mode
             if stat.S_ISLNK(mode):
                 add(b"L", raw, os.fsencode(os.readlink(path)))
             elif stat.S_ISREG(mode):
+                execute = mode & 0o111
+                if execute:
+                    add(b"X", bytes([execute]))
+                # Preserve length framing without allocating the entire file.
+                add(b"U", raw)
+                h.update(attrs.st_size.to_bytes(8, "big"))
                 with open(path, "rb") as f:
-                    add(b"U", raw, f.read())
+                    for block in iter(lambda: f.read(1024 * 1024), b""):
+                        h.update(block)
+                    if f.tell() != attrs.st_size:
+                        return None
             else:
                 return None
         except OSError:
@@ -384,6 +394,7 @@ def cmd_check(a):
     repo = os.path.abspath(a.repo)
     cur = state_id(repo, (ev_path, ev_path + ".tmp"))
     problems, seen = [], {}
+    bound = set()
     for r in data["records"]:
         if not isinstance(r, dict):
             problems.append(f"malformed record: {r!r}")
@@ -427,11 +438,21 @@ def cmd_check(a):
                     base = input_directory(repo, r.get("cwd"), recorded)
                     current = input_hashes(base, recorded, ev_path)
                     for name in recorded:
+                        bound.add((rid, _norm(os.path.join(base, name))))
                         if recorded[name] != current[name]:
                             problems.append(f"{rid}: STALE input {name!r}; re-run")
                 except ValueError as err:
                     problems.append(f"{rid}: STALE input; {err}")
-    for rid in (item for group in a.require for item in group.split(",")):
+    required = [item for group in a.require for item in group.split(",")]
+    for rid, name in a.require_input:
+        required.append(rid)
+        path = os.path.join(repo, name)
+        try:
+            if not stat.S_ISREG(os.lstat(path).st_mode) or (rid, _norm(path)) not in bound:
+                problems.append(f"{rid}: missing required input {name!r}")
+        except (OSError, ValueError) as err:
+            problems.append(f"{rid}: unavailable required input {name!r}: {err}")
+    for rid in dict.fromkeys(required):
         if not rid.strip():
             problems.append("--require needs a nonempty ID in every position")
             continue
@@ -532,7 +553,7 @@ def cmd_guard(a):
     if top is None or top.returncode != 0:
         print("ewk guard: not a git repository; cannot determine changes (not a pass)")
         return 2
-    root = top.stdout.decode().strip()
+    root = os.fsdecode(top.stdout.removesuffix(b"\n"))
     conf = {}
     cpath = os.path.join(root, ".ewk.json")
     if os.path.exists(cpath):
@@ -547,7 +568,17 @@ def cmd_guard(a):
         return 2
     protected = conf.get("protected_paths", [])
     local_re = conf.get("local_path_re", "")
-    bases = conf.get("bases", []) + DEFAULT_BASES
+    bases = conf.get("bases", [])
+    if not all(isinstance(group, list) and all(isinstance(v, str) and v.strip() for v in group)
+               for group in (protected, bases)) or not isinstance(local_re, str):
+        print("ewk guard: invalid protected_paths, bases or local_path_re")
+        return 2
+    try:
+        re.compile(local_re, re.I)
+    except re.error as err:
+        print(f"ewk guard: invalid local_path_re: {err}")
+        return 2
+    bases += DEFAULT_BASES
     max_instruction_bytes = a.max_instruction_bytes
     if max_instruction_bytes is None and "max_instruction_bytes" in conf:
         max_instruction_bytes = conf["max_instruction_bytes"]
@@ -583,34 +614,32 @@ def cmd_guard(a):
                 print("ewk guard: no base ref found; pass --base or --worktree-only (not a pass)")
                 return 2
 
-    files, patch = set(), []
+    targets = [f"{base}...HEAD", "HEAD"] if base else ["HEAD"]
+    calls = []
+    flags = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames")
+    for target in targets:
+        calls.extend([(*flags, "--name-only", "-z", target, "--"), (*flags, "-U0", target, "--")])
+    calls.append(("ls-files", "--others", "--exclude-standard", "-z"))
+    if strict_inventory:
+        calls.append(("ls-files", "--cached", "-z"))
+    results = _git_parallel(root, calls)
+    for args, result in zip(calls, results):
+        if result is None or result.returncode:
+            print(f"ewk guard: could not read changes (git {' '.join(args)}); not a pass")
+            return 2
 
-    def collect(*args):
-        r = git(root, *args)
-        if r is None or r.returncode != 0:
-            raise RuntimeError("git " + " ".join(args))
-        return r.stdout
+    def names(result):
+        return {os.fsdecode(x) for x in result.stdout.split(b"\0") if x}
 
-    try:
-        if base:
-            files |= {x.decode("utf-8", "replace") for x in
-                      collect("diff", "--name-only", "-z", "--no-renames", f"{base}...HEAD").split(b"\0") if x}
-            patch += _lines(collect("diff", "-U0", "--no-ext-diff", f"{base}...HEAD"))
-        files |= {x.decode("utf-8", "replace") for x in
-                  collect("diff", "--name-only", "-z", "--no-renames", "HEAD").split(b"\0") if x}
-        patch += _lines(collect("diff", "-U0", "--no-ext-diff", "HEAD"))
-        untracked = [x.decode("utf-8", "replace") for x in
-                     collect("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if x]
-        repo_files = None
-        if strict_inventory:
-            tracked_all = [x.decode("utf-8", "replace") for x in
-                           collect("ls-files", "--cached", "-z").split(b"\0") if x]
-            repo_files = {p.replace("\\", "/") for p in (*tracked_all, *untracked)
-                          if is_agent_instruction_path(p) and os.path.isfile(os.path.join(root, p))}
-    except RuntimeError as e:
-        print(f"ewk guard: could not read changes ({e}); not a pass")
-        return 2
-    files |= set(untracked)
+    repo_files = None
+    tracked = names(results.pop()) if strict_inventory else set()
+    untracked = names(results.pop())
+    if strict_inventory:
+        listed = set(instruction_files)
+        repo_files = {p for p in tracked | untracked if (p in listed or is_agent_instruction_path(p))
+                      and os.path.isfile(os.path.join(root, p))}
+    files = untracked.union(*(names(r) for r in results[::2]))
+    patch = (line for r in results[1::2] for line in _lines(r.stdout))
     added, in_hunk = [], False
     for l in patch:
         if l.startswith("diff --git"):
@@ -619,7 +648,7 @@ def cmd_guard(a):
             in_hunk = True
         elif in_hunk and l.startswith("+"):
             added.append(l[1:])
-    for rel in untracked:
+    for rel in sorted(untracked):
         try:
             with open(os.path.join(root, rel), "rb") as f:
                 blob = f.read()
@@ -648,7 +677,7 @@ def cmd_guard(a):
         local_re,
         worktree_blob,
         max_instruction_bytes=max_instruction_bytes,
-        instruction_files=instruction_files,
+        instruction_files=instruction_files if "instruction_files" in conf else None,
         strict_instruction_inventory=strict_inventory,
         repo_files=repo_files,
         read_base_blob=base_blob,
@@ -662,7 +691,7 @@ def cmd_guard(a):
 
 
 def guard_findings(files, added, protected, local_re, read_blob,
-                   max_instruction_bytes=None, instruction_files=DEFAULT_INSTRUCTION_FILES,
+                   max_instruction_bytes=None, instruction_files=None,
                    strict_instruction_inventory=False, repo_files=None, read_base_blob=None):
     """Apply the same content rules to worktree files or committed Git blobs."""
     fails = []
@@ -736,6 +765,9 @@ def guard_findings(files, added, protected, local_re, read_blob,
                 bad("added line contains a local path/identity matching local_path_re",
                     "use a relative path or configuration; keep local paths out of the repository")
                 break
+    explicit = instruction_files is not None
+    if not explicit:
+        instruction_files = DEFAULT_INSTRUCTION_FILES
     if max_instruction_bytes is not None:
         for rel in instruction_files:
             blob = read_blob(rel)
@@ -751,6 +783,9 @@ def guard_findings(files, added, protected, local_re, read_blob,
         else:
             reviewed = {path.replace("\\", "/") for path in instruction_files}
             discovered = {path.replace("\\", "/") for path in repo_files if is_agent_instruction_path(path)}
+            if explicit and reviewed - repo_files:
+                bad(f"strict_instruction_inventory: missing files: {', '.join(sorted(reviewed - repo_files))}",
+                    "restore the listed files or review the inventory change")
             unreviewed = sorted(discovered - reviewed)
             if unreviewed:
                 bad(f"strict_instruction_inventory: unreviewed agent instruction files outside instruction_files: {', '.join(unreviewed)}",
@@ -773,8 +808,11 @@ STANDARD_PATH = [
 DOC_EXT = {".md", ".txt", ".rst"}
 DOC_ASSET_EXT = {".gif", ".jpeg", ".jpg", ".png", ".svg", ".webp"}
 FLAGS = ["irreversible", "concurrency", "data_migration", "security", "public_release", "perf_critical"]
-TASK_TYPES = ("bug", "feature", "perf", "ui", "concurrency", "release")
+TASK_TYPES = ("bug", "feature", "perf", "ui", "concurrency", "release", "research")
 TASK_METHODS = {
+    ("research", "Fast"): ["research-engineering"],
+    ("research", "Standard"): ["research-engineering"],
+    ("research", "Critical"): ["research-engineering", "interrogate-evidence"],
     ("bug", "Critical"): ["interrogate-evidence"],
     ("feature", "Critical"): ["architect-options", "blast-radius-proof", "interrogate-evidence"],
     ("perf", "Fast"): ["benchmark-checklist"],
@@ -859,6 +897,8 @@ def main(argv=None):
     c = sp.add_parser("check", help="validate evidence against current state")
     c.add_argument("--evidence", required=True)
     c.add_argument("--repo", default=".")
+    c.add_argument("--require-input", action="append", nargs=2, default=[], metavar=("ID", "FILE"),
+                   help="require a PASS that fingerprinted FILE (relative to --repo, repeatable)")
     c.add_argument("--require", action="append", default=[], help="required PASS IDs, comma-separated or repeated")
     c.add_argument("--allow-unbound", action="store_true", help="accept PASS records with no git state (non-git dirs)")
     g = sp.add_parser("guard", help="mechanical diff checks")
