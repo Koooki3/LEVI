@@ -21,9 +21,12 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { robotGlbLoader } from "@/lib/robot-studio/glb-loader";
 import { FR3_JOINT_NAMES } from "@/lib/robot-studio/fr3-kinematics";
 import {
-  MEDIA_BACKGROUND,
-  MEDIA_GRID,
-  MEDIA_GRID_SECTION,
+  MEDIA_DARK_BACKGROUND,
+  MEDIA_DARK_GRID,
+  MEDIA_DARK_GRID_SECTION,
+  MEDIA_LIGHT_BACKGROUND,
+  MEDIA_LIGHT_GRID,
+  MEDIA_LIGHT_GRID_SECTION,
   URDF_LIGHT,
   URDF_MATERIAL,
   mediaColor,
@@ -264,12 +267,49 @@ export function Fr3CameraView({
   return null;
 }
 
-/** Black backdrop, the studio's three-point lights, floor grid and base axes. */
+function readViewportTheme(): "light" | "dark" {
+  if (typeof document === "undefined") return "dark";
+  const explicit = document.documentElement.getAttribute("data-theme");
+  if (explicit === "light" || explicit === "dark") return explicit;
+  if (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: light)").matches
+  ) {
+    return "light";
+  }
+  return "dark";
+}
+
+/** Theme-matched studio backdrop, three-point lights, floor grid and base axes. */
 export function Fr3Backdrop() {
+  const [theme, setTheme] = useState<"light" | "dark">(readViewportTheme);
+  useEffect(() => {
+    const sync = () => setTheme(readViewportTheme());
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    const mq =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: light)")
+        : null;
+    mq?.addEventListener?.("change", sync);
+    return () => {
+      obs.disconnect();
+      mq?.removeEventListener?.("change", sync);
+    };
+  }, []);
+  const bg = theme === "light" ? MEDIA_LIGHT_BACKGROUND : MEDIA_DARK_BACKGROUND;
+  const grid = theme === "light" ? MEDIA_LIGHT_GRID : MEDIA_DARK_GRID;
+  const section =
+    theme === "light" ? MEDIA_LIGHT_GRID_SECTION : MEDIA_DARK_GRID_SECTION;
   return (
     <>
-      <color attach="background" args={[MEDIA_BACKGROUND]} />
-      <ambientLight intensity={0.8} />
+      <color attach="background" args={[bg]} />
+      <ambientLight intensity={theme === "light" ? 0.95 : 0.8} />
       <directionalLight
         color={URDF_LIGHT.key}
         position={[2, 1, 3]}
@@ -286,7 +326,8 @@ export function Fr3Backdrop() {
         intensity={1.8}
       />
       <gridHelper
-        args={[2, 20, MEDIA_GRID_SECTION, MEDIA_GRID]}
+        key={theme}
+        args={[2, 20, section, grid]}
         rotation={[Math.PI / 2, 0, 0]}
       />
       <axesHelper args={[0.16]} />

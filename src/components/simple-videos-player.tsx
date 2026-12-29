@@ -53,8 +53,23 @@ export const SimpleVideosPlayer = ({
   annotationRepoId,
   onPrimaryVideo,
 }: VideoPlayerProps) => {
-  const { currentTime, seek, externalSeekVersion, isPlaying, setIsPlaying } =
-    useTime();
+  const {
+    currentTime,
+    seek,
+    externalSeekVersion,
+    exactSeekVersion,
+    isPlaying,
+    setIsPlaying,
+    playbackRate,
+    loop,
+    setSeeking,
+    setCameraSyncDriftMs,
+  } = useTime();
+  const loopRef = useRef(loop);
+  loopRef.current = loop;
+  const playbackRateRef = useRef(playbackRate);
+  playbackRateRef.current = playbackRate;
+  const lastExactSeekRef = useRef(exactSeekVersion);
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
   // Mirror videoRefs into state so the absolutely-positioned VQA overlay can
   // re-render with the actual <video> element once it mounts. Using a ref
@@ -251,7 +266,14 @@ export const SimpleVideosPlayer = ({
             // Primary drives the coordinated loop. Non-primary cameras
             // that race ahead just snap to segmentStart and wait — the
             // primary's next loop will re-align everyone.
-            if (index === firstVisibleIdxRef.current) {
+            if (!loopRef.current) {
+              if (index === firstVisibleIdxRef.current) {
+                videoRefs.current.forEach((other) => other?.pause());
+                setIsPlaying(false);
+              } else {
+                video.pause();
+              }
+            } else if (index === firstVisibleIdxRef.current) {
               loopAllVideos();
             } else {
               video.currentTime = segmentStart;
@@ -265,7 +287,29 @@ export const SimpleVideosPlayer = ({
             globalTime = video.currentTime - (info.segmentStart ?? 0);
           }
           seek(globalTime, "video");
+          // Measure real inter-camera drift across visible streams.
+          let maxDrift = 0;
+          videoRefs.current.forEach((other, otherIdx) => {
+            if (!other || otherIdx === index) return;
+            const otherInfo = videosInfo[otherIdx];
+            if (!otherInfo || other.readyState < 2) return;
+            const otherGlobal = otherInfo.isSegmented
+              ? other.currentTime - (otherInfo.segmentStart ?? 0)
+              : other.currentTime;
+            maxDrift = Math.max(maxDrift, Math.abs(otherGlobal - globalTime));
+          });
+          setCameraSyncDriftMs(Math.round(maxDrift * 1000));
         }
+      };
+
+      const handleLoadedMetadata = () => {
+        video.playbackRate = playbackRateRef.current;
+      };
+      const handleSeeking = () => {
+        if (index === firstVisibleIdxRef.current) setSeeking(true);
+      };
+      const handleSeeked = () => {
+        if (index === firstVisibleIdxRef.current) setSeeking(false);
       };
 
       // For segmented videos, snap into the segment when play() is called
@@ -296,14 +340,25 @@ export const SimpleVideosPlayer = ({
             // Same coordinated loop strategy for non-segmented videos at
             // their natural end — primary drives, others wait for primary
             // to align them.
-            if (index === firstVisibleIdxRef.current) {
+            if (!loopRef.current) {
+              if (index === firstVisibleIdxRef.current) {
+                videoRefs.current.forEach((other) => other?.pause());
+                setIsPlaying(false);
+              } else {
+                video.pause();
+              }
+            } else if (index === firstVisibleIdxRef.current) {
               loopAllVideos();
             } else {
               video.currentTime = 0;
             }
           };
 
+      video.playbackRate = playbackRateRef.current;
       video.addEventListener("timeupdate", handleTimeUpdate);
+      video.addEventListener("loadedmetadata", handleLoadedMetadata);
+      video.addEventListener("seeking", handleSeeking);
+      video.addEventListener("seeked", handleSeeked);
       if (handlePlay) video.addEventListener("play", handlePlay);
       if (handleEnded) video.addEventListener("ended", handleEnded);
 
@@ -328,6 +383,9 @@ export const SimpleVideosPlayer = ({
 
       videoEventCleanup.set(video, () => {
         video.removeEventListener("timeupdate", handleTimeUpdate);
+        video.removeEventListener("loadedmetadata", handleLoadedMetadata);
+        video.removeEventListener("seeking", handleSeeking);
+        video.removeEventListener("seeked", handleSeeked);
         if (handlePlay) video.removeEventListener("play", handlePlay);
         if (handleLoadedData)
           video.removeEventListener("loadeddata", handleLoadedData);
@@ -352,7 +410,7 @@ export const SimpleVideosPlayer = ({
     // firstVisibleIdxRef above).
     // onVideosReady intentionally omitted — read via onVideosReadyRef so
     // an inline parent prop doesn't tear this effect down on every render.
-  }, [videosInfo, setIsPlaying, seek]);
+  }, [videosInfo, setIsPlaying, seek, setCameraSyncDriftMs, setSeeking]);
 
   // Handle play/pause — skip hidden videos
   useEffect(() => {
@@ -378,9 +436,18 @@ export const SimpleVideosPlayer = ({
   // and incorrectly classified it as a user seek — causing every camera to
   // re-seek, which itself stalled them in a feedback spiral.
   useEffect(() => {
+    videoRefs.current.forEach((video) => {
+      if (video) video.playbackRate = playbackRate;
+    });
+  }, [playbackRate, videosReady, videosInfo]);
+
+  useEffect(() => {
     if (!videosReady) return;
-    if (externalSeekVersion === lastSeekVersionRef.current) return;
+    const isExact = exactSeekVersion !== lastExactSeekRef.current;
+    if (externalSeekVersion === lastSeekVersionRef.current && !isExact) return;
     lastSeekVersionRef.current = externalSeekVersion;
+    lastExactSeekRef.current = exactSeekVersion;
+    const tolerance = isExact ? 0.001 : THRESHOLDS.VIDEO_SYNC_TOLERANCE;
 
     videoRefs.current.forEach((video, index) => {
       if (!video) return;
@@ -392,14 +459,18 @@ export const SimpleVideosPlayer = ({
         targetTime = (info.segmentStart ?? 0) + currentTime;
       }
 
-      if (
-        Math.abs(video.currentTime - targetTime) >
-        THRESHOLDS.VIDEO_SYNC_TOLERANCE
-      ) {
+      if (Math.abs(video.currentTime - targetTime) > tolerance) {
         video.currentTime = targetTime;
       }
     });
-  }, [externalSeekVersion, currentTime, videosInfo, videosReady, hiddenSet]);
+  }, [
+    externalSeekVersion,
+    exactSeekVersion,
+    currentTime,
+    videosInfo,
+    videosReady,
+    hiddenSet,
+  ]);
 
   const { t } = useLocale();
   const visibleCount = videosInfo.filter(

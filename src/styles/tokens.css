@@ -1,9 +1,11 @@
-/* LEVI design tokens (design system "ds", stage 1).
+/* LEVI design tokens (design system "ds", Optical Mineral Slate + Cerulean Signal).
  *
- * Source: levi-hub UI redesign proposal §4 with the user's decisions of
- * 2026-10-04 (accent A "graphite", light + dark following the system,
- * system fonts only). Every name starts with `--ds-`; the older `--bg` /
- * `--accent` / `--surface-*` variables and `levi.css` no longer exist.
+ * Calibrated cool mineral-slate surfaces keep robot camera RGB frames, 3D URDF
+ * kinematics, 8-series telemetry curves, and SAM3 segmentation masks optically
+ * neutral; high-contrast obsidian/titanium primary actions never compete with
+ * data hues; Optical Cerulean (--ds-cursor / --ds-focus-ring / --ds-selected-indicator
+ * / --ds-progress) provides a precision instrumentation cursor with >= 68 deg hue
+ * separation from --ds-data-3 aqua and > 145 deg from warning/danger statuses.
  *
  * Themes: light is the default; dark applies when the system asks for it
  * (`prefers-color-scheme: dark`) unless an ancestor says
@@ -11,40 +13,40 @@
  * works on any element, so a subtree can be themed on its own.
  *
  * Components use the semantic tokens only, never the raw gray steps.
- * Contrast of the key pairs is checked by
+ * Contrast of all key pairs is verified by
  * src/components/ds/__tests__/tokens-contrast.test.ts.
  */
 
 :root {
-  /* ── Raw neutral scales (proposal §4.1). Do not use in components. ── */
+  /* ── Raw Optical Mineral Slate scales. Do not use directly in components. ── */
   --ds-gray-l-0: #ffffff;
-  --ds-gray-l-1: #fbfbfd;
-  --ds-gray-l-2: #f5f5f7;
-  --ds-gray-l-3: #ededf0;
-  --ds-gray-l-4: #e3e3e8;
-  --ds-gray-l-5: #d2d2d7;
-  --ds-gray-l-6: #b8b8be;
-  --ds-gray-l-7: #86868b;
-  --ds-gray-l-8: #6e6e73;
-  --ds-gray-l-9: #515154;
-  --ds-gray-l-10: #3a3a3c;
-  --ds-gray-l-11: #1d1d1f;
+  --ds-gray-l-1: #f9fafc;
+  --ds-gray-l-2: #f3f5f8;
+  --ds-gray-l-3: #e8ecf2;
+  --ds-gray-l-4: #dde3ec;
+  --ds-gray-l-5: #cbd3df;
+  --ds-gray-l-6: #b1bccb;
+  --ds-gray-l-7: #7b8696;
+  --ds-gray-l-8: #667080;
+  --ds-gray-l-9: #4a5362;
+  --ds-gray-l-10: #2e3644;
+  --ds-gray-l-11: #111827;
 
   --ds-gray-d-0: #000000;
-  --ds-gray-d-1: #0b0b0c;
-  --ds-gray-d-2: #141416;
-  --ds-gray-d-3: #1c1c1e;
-  --ds-gray-d-4: #242426;
-  --ds-gray-d-5: #2c2c2e;
-  --ds-gray-d-6: #3a3a3c;
-  --ds-gray-d-7: #48484a;
-  --ds-gray-d-8: #6e6e73;
-  --ds-gray-d-9: #8e8e93;
-  --ds-gray-d-10: #aeaeb2;
-  --ds-gray-d-11: #d1d1d6;
-  --ds-gray-d-12: #f5f5f7;
+  --ds-gray-d-1: #0c0f14;
+  --ds-gray-d-2: #121720;
+  --ds-gray-d-3: #171d27;
+  --ds-gray-d-4: #1f2633;
+  --ds-gray-d-5: #252e3d;
+  --ds-gray-d-6: #313c4f;
+  --ds-gray-d-7: #414e64;
+  --ds-gray-d-8: #647289;
+  --ds-gray-d-9: #8593aa;
+  --ds-gray-d-10: #a8b5ca;
+  --ds-gray-d-11: #d0d9e6;
+  --ds-gray-d-12: #eef2f8;
 
-  /* ── Typography (§4.7). System fonts only; nothing is downloaded. ── */
+  /* ── Typography (§4.7). System fonts only; 100% offline. ── */
   --ds-font-sans:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable",
     "Segoe UI", "Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC",
@@ -74,8 +76,8 @@
   --ds-weight-medium: 500;
   --ds-weight-semibold: 600;
 
-  --ds-tracking-title: -0.01em; /* titles under 24px */
-  --ds-tracking-display: -0.02em; /* titles of 24px and more */
+  --ds-tracking-title: -0.012em; /* titles under 24px */
+  --ds-tracking-display: -0.022em; /* titles of 24px and more */
 
   /* ── Radius: five steps (§4.8). ── */
   --ds-radius-xs: 4px;
@@ -97,8 +99,7 @@
   --ds-space-12: 48px;
   --ds-space-16: 64px;
 
-  /* Page frame (layout audit 2026-10-21, P1; user: two widths, one set of
-     margins): reading pages 1200, work pages 1360. */
+  /* Page frame (two widths, one set of margins): reading 1200, work 1360. */
   --ds-page-max-reading: 1200px;
   --ds-page-max-wide: 1360px;
   /* The frame's current width; .ds-page and .ds-page--reading pick one. */
@@ -106,7 +107,7 @@
   --ds-page-inset: var(--ds-space-6);
   --ds-page-top: var(--ds-space-8);
   --ds-page-bottom: var(--ds-space-16);
-  /* Card grids (layout P3): the narrowest column before the grid wraps. */
+  /* Card grids: the narrowest column before the grid wraps. */
   --ds-card-min: 280px;
 
   /* ── Control heights and icon sizes (§4.8, §6). ── */
@@ -120,29 +121,29 @@
   --ds-icon-stroke-sm: 1.75;
   --ds-icon-stroke-md: 1.5;
 
-  /* ── Motion (§4.9). ── */
+  /* ── Motion (§4.9): crisp optical detent physics. ── */
   --ds-dur-instant: 0ms;
   --ds-dur-fast: 120ms;
-  --ds-dur-base: 200ms;
-  --ds-dur-base-exit: 140ms;
-  --ds-dur-slow: 320ms;
-  --ds-dur-slow-exit: 220ms;
+  --ds-dur-base: 190ms;
+  --ds-dur-base-exit: 130ms;
+  --ds-dur-slow: 280ms;
+  --ds-dur-slow-exit: 200ms;
   --ds-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ds-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ds-ease-spring: linear(
     0,
-    0.38 9%,
-    0.79 20%,
-    1.02 32%,
-    1.06 40%,
-    1.02 52%,
-    1 64%,
+    0.42 10%,
+    0.84 22%,
+    1.01 36%,
+    1.03 44%,
+    1.01 58%,
+    1 72%,
     1
   );
   /* Movement amounts; set to none under reduced motion. */
   --ds-motion-shift: 4px;
   --ds-motion-toast-shift: 8px;
-  --ds-motion-dialog-scale: 0.97;
+  --ds-motion-dialog-scale: 0.975;
   --ds-motion-press-scale: 0.98;
   --ds-motion-drawer-shift: 100%;
 
@@ -156,7 +157,7 @@
   --ds-z-toast: 60;
 
   /* ── Material (§4.2 item 4). Only for layers floating over content. ── */
-  --ds-material-filter: saturate(180%) blur(20px);
+  --ds-material-filter: saturate(170%) blur(18px);
 }
 
 /* ── Light theme (default) ─────────────────────────────────────────── */
@@ -170,6 +171,7 @@
   --ds-surface-hover: var(--ds-gray-l-4);
   --ds-surface-hover-on-raised: var(--ds-gray-l-4);
   --ds-surface-selected: var(--ds-gray-l-4);
+  --ds-surface-3d: var(--ds-gray-l-3);
   --ds-field-bg: var(--ds-gray-l-0);
   --ds-skeleton: var(--ds-gray-l-4);
   --ds-separator: var(--ds-gray-l-5);
@@ -180,46 +182,39 @@
   --ds-text-primary: var(--ds-gray-l-11);
   --ds-text-secondary: var(--ds-gray-l-9);
   --ds-text-tertiary: var(--ds-gray-l-8);
-  /* Placeholder text: the plain tertiary step on a field, which dialogs and
-     menus do not remap (their tertiary is darker, and a placeholder
-     would read as a typed value). */
+  /* Placeholder text: plain tertiary step on a field, never remapped by raised layers. */
   --ds-text-placeholder: var(--ds-gray-l-8);
-  /* gray-8 fails 4.5:1 on sunken (4.34) and hover (3.97): use gray-9 there. */
+  /* gray-l-8 fails 4.5:1 on sunken (4.22) and hover (3.88): use gray-l-9 there. */
   --ds-text-tertiary-on-sunken: var(--ds-gray-l-9);
   --ds-text-tertiary-on-hover: var(--ds-gray-l-9);
   --ds-text-tertiary-on-selected: var(--ds-gray-l-9);
-  /* Raised layers have hover rows (gray-4), where gray-8 is 3.97:1. */
   --ds-text-tertiary-on-raised: var(--ds-gray-l-9);
   --ds-text-disabled: var(--ds-gray-l-7);
   --ds-icon: var(--ds-gray-l-10);
 
-  /* Accent A "graphite" (§4.4). */
+  /* High-contrast obsidian primary action + Optical Cerulean instrument signal. */
   --ds-accent: var(--ds-gray-l-11);
   --ds-accent-hover: var(--ds-gray-l-10);
   --ds-on-accent: #ffffff;
-  --ds-focus-ring: var(--ds-gray-l-11);
-  --ds-selected-indicator: var(--ds-gray-l-11);
-  --ds-progress: var(--ds-gray-l-11);
+  --ds-cursor: #0a5c8a;
+  --ds-cursor-soft: rgb(10 92 138 / 0.12);
+  --ds-focus-ring: var(--ds-cursor);
+  --ds-selected-indicator: var(--ds-cursor);
+  --ds-progress: var(--ds-cursor);
   --ds-progress-track: var(--ds-gray-l-4);
 
-  /* Status colours (§4.5): only on status badges, dots, toasts, notes. */
-  --ds-success: #28704a;
-  --ds-success-bg: #eaf3ed;
-  --ds-warning: #8a5a00;
-  --ds-warning-bg: #f7f0e1;
-  --ds-danger: #b3362b;
-  --ds-danger-bg: #f8e9e7;
-  /* Proposal had #3d6a99: 4.41:1 on surface-hover; one step darker. */
-  --ds-info: #3a6693;
-  --ds-info-bg: #e9eff6;
+  /* Status colours: only on status badges, dots, toasts, notes. */
+  --ds-success: #1f6c45;
+  --ds-success-bg: #e7f4ed;
+  --ds-warning: #875700;
+  --ds-warning-bg: #f8f0df;
+  --ds-danger: #b33429;
+  --ds-danger-bg: #f9e8e6;
+  --ds-info: #2e5f91;
+  --ds-info-bg: #e7eff8;
   --ds-on-danger: #ffffff;
 
-  /* Data colours (charts, time segments, series), fixed order. Validated
-     with the dataviz palette checks (adjacent colour-vision-deficiency
-     ΔE ≥ 8.4, normal vision ΔE ≥ 19.3); every dark step is at least 3:1 on
-     the dark page and card. Light steps 3, 4 and 5 (aqua, yellow, magenta)
-     are under 3:1 on white, so a series always has words beside its colour
-     (legend, lane name). Never used for text or interface state. */
+  /* Data colours (charts, time segments, series), fixed CVD-validated order. */
   --ds-data-1: #2a78d6; /* blue */
   --ds-data-2: #eb6834; /* orange */
   --ds-data-3: #1baf7a; /* aqua */
@@ -234,13 +229,14 @@
   --ds-on-media: #ffffff;
   --ds-on-media-secondary: rgb(255 255 255 / 0.78);
   --ds-media-scrim: rgb(0 0 0 / 0.56);
-  --ds-scrim: rgb(0 0 0 / 0.32);
+  --ds-scrim: rgb(15 23 42 / 0.34);
 
-  --ds-shadow-1: 0 1px 2px rgb(0 0 0 / 0.06);
-  --ds-shadow-2: 0 4px 16px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.06);
-  --ds-shadow-3: 0 12px 40px rgb(0 0 0 / 0.14);
-  --ds-ring-raised: 0 0 0 0 transparent;
-  --ds-material-bar: rgb(251 251 253 / 0.72);
+  --ds-shadow-1: 0 1px 2px rgb(17 24 39 / 0.05), 0 0 0 1px rgb(17 24 39 / 0.02);
+  --ds-shadow-2:
+    0 6px 20px rgb(17 24 39 / 0.09), 0 1px 3px rgb(17 24 39 / 0.06);
+  --ds-shadow-3: 0 16px 44px rgb(17 24 39 / 0.16);
+  --ds-ring-raised: inset 0 1px 0 rgb(255 255 255 / 0.8);
+  --ds-material-bar: rgb(249 250 252 / 0.82);
 }
 
 [data-theme="light"] {
@@ -260,6 +256,7 @@
     --ds-surface-hover: var(--ds-gray-d-4);
     --ds-surface-hover-on-raised: var(--ds-gray-d-6);
     --ds-surface-selected: var(--ds-gray-d-6);
+    --ds-surface-3d: #090c11;
     --ds-field-bg: var(--ds-gray-d-2);
     --ds-skeleton: var(--ds-gray-d-5);
     --ds-separator: var(--ds-gray-d-6);
@@ -281,19 +278,21 @@
     --ds-accent: var(--ds-gray-d-12);
     --ds-accent-hover: var(--ds-gray-d-11);
     --ds-on-accent: var(--ds-gray-d-1);
-    --ds-focus-ring: var(--ds-gray-d-12);
-    --ds-selected-indicator: var(--ds-gray-d-12);
-    --ds-progress: var(--ds-gray-d-12);
+    --ds-cursor: #4cc3f7;
+    --ds-cursor-soft: rgb(76 195 247 / 0.16);
+    --ds-focus-ring: var(--ds-cursor);
+    --ds-selected-indicator: var(--ds-cursor);
+    --ds-progress: var(--ds-cursor);
     --ds-progress-track: var(--ds-gray-d-6);
 
-    --ds-success: #6fbf8b;
-    --ds-success-bg: #1d3326;
-    --ds-warning: #d4a64a;
-    --ds-warning-bg: #3a3020;
-    --ds-danger: #ee8f80; /* proposal #e8806f: 4.19:1 on raised hover */
-    --ds-danger-bg: #3a2220;
-    --ds-info: #7fa8d6;
-    --ds-info-bg: #1c2a3a;
+    --ds-success: #6bc68e;
+    --ds-success-bg: #183024;
+    --ds-warning: #ddb052;
+    --ds-warning-bg: #372d1b;
+    --ds-danger: #f29485;
+    --ds-danger-bg: #3a2120;
+    --ds-info: #84b1e0;
+    --ds-info-bg: #1a2a3d;
     --ds-on-danger: var(--ds-gray-d-1);
 
     --ds-data-1: #3987e5; /* blue */
@@ -309,13 +308,13 @@
     --ds-on-media: #ffffff;
     --ds-on-media-secondary: rgb(255 255 255 / 0.78);
     --ds-media-scrim: rgb(0 0 0 / 0.56);
-    --ds-scrim: rgb(0 0 0 / 0.56);
+    --ds-scrim: rgb(0 0 0 / 0.62);
 
-    --ds-shadow-1: 0 0 0 0 transparent;
-    --ds-shadow-2: 0 8px 24px rgb(0 0 0 / 0.4);
-    --ds-shadow-3: 0 16px 48px rgb(0 0 0 / 0.5);
-    --ds-ring-raised: inset 0 0 0 1px rgb(255 255 255 / 0.06);
-    --ds-material-bar: rgb(22 22 23 / 0.72);
+    --ds-shadow-1: inset 0 1px 0 rgb(255 255 255 / 0.04);
+    --ds-shadow-2: 0 10px 28px rgb(0 0 0 / 0.44);
+    --ds-shadow-3: 0 18px 52px rgb(0 0 0 / 0.56);
+    --ds-ring-raised: inset 0 1px 0 rgb(255 255 255 / 0.09);
+    --ds-material-bar: rgb(12 15 20 / 0.82);
   }
 }
 
@@ -329,6 +328,7 @@
   --ds-surface-hover: var(--ds-gray-d-4);
   --ds-surface-hover-on-raised: var(--ds-gray-d-6);
   --ds-surface-selected: var(--ds-gray-d-6);
+  --ds-surface-3d: #090c11;
   --ds-field-bg: var(--ds-gray-d-2);
   --ds-skeleton: var(--ds-gray-d-5);
   --ds-separator: var(--ds-gray-d-6);
@@ -350,19 +350,21 @@
   --ds-accent: var(--ds-gray-d-12);
   --ds-accent-hover: var(--ds-gray-d-11);
   --ds-on-accent: var(--ds-gray-d-1);
-  --ds-focus-ring: var(--ds-gray-d-12);
-  --ds-selected-indicator: var(--ds-gray-d-12);
-  --ds-progress: var(--ds-gray-d-12);
+  --ds-cursor: #4cc3f7;
+  --ds-cursor-soft: rgb(76 195 247 / 0.16);
+  --ds-focus-ring: var(--ds-cursor);
+  --ds-selected-indicator: var(--ds-cursor);
+  --ds-progress: var(--ds-cursor);
   --ds-progress-track: var(--ds-gray-d-6);
 
-  --ds-success: #6fbf8b;
-  --ds-success-bg: #1d3326;
-  --ds-warning: #d4a64a;
-  --ds-warning-bg: #3a3020;
-  --ds-danger: #ee8f80; /* proposal #e8806f: 4.19:1 on raised hover */
-  --ds-danger-bg: #3a2220;
-  --ds-info: #7fa8d6;
-  --ds-info-bg: #1c2a3a;
+  --ds-success: #6bc68e;
+  --ds-success-bg: #183024;
+  --ds-warning: #ddb052;
+  --ds-warning-bg: #372d1b;
+  --ds-danger: #f29485;
+  --ds-danger-bg: #3a2120;
+  --ds-info: #84b1e0;
+  --ds-info-bg: #1a2a3d;
   --ds-on-danger: var(--ds-gray-d-1);
 
   --ds-data-1: #3987e5; /* blue */
@@ -378,23 +380,23 @@
   --ds-on-media: #ffffff;
   --ds-on-media-secondary: rgb(255 255 255 / 0.78);
   --ds-media-scrim: rgb(0 0 0 / 0.56);
-  --ds-scrim: rgb(0 0 0 / 0.56);
+  --ds-scrim: rgb(0 0 0 / 0.62);
 
-  --ds-shadow-1: 0 0 0 0 transparent;
-  --ds-shadow-2: 0 8px 24px rgb(0 0 0 / 0.4);
-  --ds-shadow-3: 0 16px 48px rgb(0 0 0 / 0.5);
-  --ds-ring-raised: inset 0 0 0 1px rgb(255 255 255 / 0.06);
-  --ds-material-bar: rgb(22 22 23 / 0.72);
+  --ds-shadow-1: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --ds-shadow-2: 0 10px 28px rgb(0 0 0 / 0.44);
+  --ds-shadow-3: 0 18px 52px rgb(0 0 0 / 0.56);
+  --ds-ring-raised: inset 0 1px 0 rgb(255 255 255 / 0.09);
+  --ds-material-bar: rgb(12 15 20 / 0.82);
 }
 
 /* ── Raised and sunken surfaces swap in the text and border colours that
- * keep 4.5:1 / 3:1 there (proposal §4.3). Used by .ds-surface-* and every
- * component drawn on surface-2 (menu, dialog, sheet, tooltip, toast). */
+ * keep 4.5:1 / 3:1 there. Used by .ds-surface-* and every component drawn
+ * on surface-2 (menu, dialog, sheet, tooltip, toast). */
 .ds-on-sunken {
   --ds-text-tertiary: var(--ds-text-tertiary-on-sunken);
 }
 .ds-on-raised {
-  /* Dark: hover must be lighter than the raised surface (gray-5). */
+  /* Dark: hover must be lighter than the raised surface (gray-d-5). */
   --ds-surface-hover: var(--ds-surface-hover-on-raised);
   --ds-text-tertiary: var(--ds-text-tertiary-on-raised);
   --ds-border-control: var(--ds-border-control-on-raised);
@@ -402,8 +404,6 @@
 
 /* ── Reduced motion (§4.9): no movement, no long fades. ── */
 @media (prefers-reduced-motion: reduce) {
-  /* data-motion="full" on <html> (the in-app "normal" choice) keeps the
-     motion tokens even when the system asks for less. */
   :root:not([data-motion="full"]) {
     --ds-dur-base: 0ms;
     --ds-dur-base-exit: 0ms;
@@ -417,8 +417,6 @@
     --ds-motion-drawer-shift: 0px;
   }
 }
-/* Same switch by attribute: the in-app "reduced" choice (on <html>), previews
-   and tests. */
 [data-motion="reduce"] {
   --ds-dur-base: 0ms;
   --ds-dur-base-exit: 0ms;

@@ -166,12 +166,61 @@
   color: var(--ds-icon);
 }
 
-/* ── The three cards ── */
+/* ── Data-first asymmetric cockpit: wide datasets primary + compact status rail ── */
 .levi-home-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
   gap: var(--ds-space-4);
   align-items: start;
+}
+.levi-home-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+  min-width: 0;
+}
+.levi-home-datasets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--ds-space-2);
+  margin: 0 0 var(--ds-space-2);
+  padding: 0;
+  list-style: none;
+}
+.levi-home-datasets-grid > li {
+  min-width: 0;
+}
+.levi-home-datasets-grid .levi-home-dataset {
+  height: 100%;
+  align-items: flex-start;
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-separator);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface-sunken);
+  transition:
+    border-color var(--ds-dur-fast) var(--ds-ease-standard),
+    background-color var(--ds-dur-fast) var(--ds-ease-standard);
+}
+.levi-home-datasets-grid .levi-home-dataset:hover {
+  border-color: var(--ds-separator-strong);
+  background: var(--ds-surface-hover);
+}
+.levi-home-dataset__scope {
+  display: block;
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-caption-size);
+  line-height: var(--ds-text-caption-line);
+  color: var(--ds-text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.levi-home-dataset__title {
+  font-size: var(--ds-text-callout-size);
+  line-height: var(--ds-text-callout-line);
+  font-weight: var(--ds-weight-semibold);
+  overflow-wrap: break-word;
 }
 .levi-home-card {
   min-width: 0;
@@ -282,6 +331,8 @@
 .levi-home-cta {
   display: inline-flex;
   align-items: center;
+  min-height: var(--ds-hit-min);
+  padding-block: var(--ds-space-0-5);
   gap: var(--ds-space-2);
   border-radius: var(--ds-radius-xs);
   color: var(--ds-text-primary);
@@ -309,7 +360,7 @@
 
 @media (max-width: 1199px) {
   .levi-home-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   }
 }
 @media (max-width: 899px) {
@@ -322,6 +373,19 @@
   .levi-home-live__go span,
   .levi-home-continue__go {
     display: none;
+  }
+}
+@media (max-width: 639px) {
+  .levi-home-search {
+    flex-wrap: wrap;
+    padding: var(--ds-space-2);
+  }
+  .levi-home-search__input {
+    flex: 1 1 180px;
+  }
+  .levi-home-search > .ds-btn {
+    width: 100%;
+    justify-content: center;
   }
 }
 

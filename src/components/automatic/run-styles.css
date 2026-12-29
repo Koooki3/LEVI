@@ -27,6 +27,7 @@
   text-decoration: none;
   display: inline-flex;
   align-items: center;
+  min-height: var(--ds-hit-min);
   gap: var(--ds-space-2);
 }
 .ar-section {
@@ -113,6 +114,11 @@
   flex-direction: column;
   gap: var(--ds-space-2);
 }
+.ar-runs-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
 .ar-run {
   display: flex;
   flex-wrap: wrap;
@@ -120,10 +126,32 @@
   align-items: center;
   padding: var(--ds-space-3);
   border: 1px solid var(--ds-separator);
+  border-left: 3px solid var(--ds-separator-strong);
   border-radius: var(--ds-radius-md);
   background: var(--ds-surface-1);
 }
+.ar-run[data-state="COMPLETED"],
+.ar-run[data-state="SUCCEEDED"] {
+  border-left-color: var(--ds-success);
+}
+.ar-run[data-state="FORWARD_ACTIVE"],
+.ar-run[data-state="RESET_ACTIVE"],
+.ar-run[data-state="RUNNING"] {
+  border-left-color: var(--ds-cursor);
+}
+.ar-run[data-state="WAIT_HUMAN"],
+.ar-run[data-state="PAUSED"] {
+  border-left-color: var(--ds-warning);
+}
+.ar-run[data-state="FAILED"],
+.ar-run[data-state="ABORTED"],
+.ar-run[data-state="FAULT"] {
+  border-left-color: var(--ds-danger);
+}
 .ar-run > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ds-hit-min);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-caption-size);
   overflow-wrap: anywhere;
@@ -329,6 +357,9 @@
   margin-top: var(--ds-space-4);
 }
 .ar-raw > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ds-hit-min);
   cursor: pointer;
   color: var(--ds-text-secondary);
   font-size: var(--ds-text-callout-size);
@@ -436,4 +467,18 @@
   margin-top: var(--ds-space-2);
   max-width: 56rem;
   min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .ar-run {
+    display: grid;
+    grid-template-columns: minmax(150px, 195px) auto minmax(110px, 1fr) minmax(
+        180px,
+        280px
+      );
+    align-items: center;
+  }
+  .ar-run__progress {
+    grid-column: 4;
+  }
 }

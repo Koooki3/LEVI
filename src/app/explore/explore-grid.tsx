@@ -2,14 +2,20 @@
 "use client";
 import { T, useLocale } from "@/components/levi-locale";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { postParentMessageWithParams } from "@/utils/postParentMessage";
 import HfAuthButton from "@/components/hf-auth-button";
 import { ChevronLeft, ChevronRight, Database } from "lucide-react";
-import { EmptyState, Icon } from "@/components/ds";
+import { Button, EmptyState, Icon } from "@/components/ds";
 import { Problem } from "@/components/pages-ui/feedback";
 import { OpenDataset } from "@/components/home/open-dataset";
+import {
+  catalogDatasets,
+  parseDatasetDisplay,
+  type DatasetSummary,
+} from "@/components/home/home-data";
+import { visitHref } from "@/components/shell/recent";
 import { usePrefersReducedMotion } from "@/lib/design/motion";
 
 type ExploreGridProps = {
@@ -39,6 +45,30 @@ export default function ExploreGrid({
     postParentMessageWithParams((params: URLSearchParams) => {
       params.set("path", window.location.pathname + window.location.search);
     });
+  }, []);
+
+  const [localDatasets, setLocalDatasets] = useState<DatasetSummary[]>([]);
+  const [showAllLocal, setShowAllLocal] = useState(false);
+  const LOCAL_LIMIT = 8;
+  const shownLocal = showAllLocal
+    ? localDatasets
+    : localDatasets.slice(0, LOCAL_LIMIT);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/levi/catalog", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && !controller.signal.aborted) {
+          setLocalDatasets(catalogDatasets(data));
+        }
+      })
+      .catch(() => {
+        // Offline or HF Spaces deployment without local backend: stay quiet.
+      });
+    return () => controller.abort();
   }, []);
 
   // Create an array of refs for each video
@@ -162,6 +192,75 @@ export default function ExploreGrid({
               </Link>
             ))}
           </div>
+          {localDatasets.length > 0 && (
+            <section
+              className="pg-explore-local"
+              aria-labelledby="pg-explore-local-title"
+            >
+              <div className="pg-explore-local__head">
+                <h2 id="pg-explore-local-title">
+                  <T>Local workspace datasets</T>
+                </h2>
+                <span className="levi-home-count">{localDatasets.length}</span>
+                {localDatasets.length > LOCAL_LIMIT && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="pg-explore-local__toggle"
+                    onClick={() => setShowAllLocal((prev) => !prev)}
+                  >
+                    {showAllLocal
+                      ? t("Show fewer")
+                      : t("Show all {count} local datasets").replace(
+                          "{count}",
+                          String(localDatasets.length),
+                        )}
+                  </Button>
+                )}
+              </div>
+              <ul className="pg-explore-local-grid">
+                {shownLocal.map((item) => {
+                  const parsed = parseDatasetDisplay(item.name);
+                  return (
+                    <li key={`${item.repo}:${item.kind}`}>
+                      <Link
+                        href={visitHref({ repo: item.repo, episode: null })}
+                        className="pg-explore-local-card ds-focus"
+                        title={item.name}
+                      >
+                        <Icon icon={Database} />
+                        <span className="pg-explore-local-card__body">
+                          {parsed.scope && (
+                            <span className="levi-home-dataset__scope">
+                              {parsed.scope}
+                            </span>
+                          )}
+                          <strong
+                            className={
+                              parsed.scope
+                                ? "levi-home-dataset__title"
+                                : "levi-home-mono"
+                            }
+                          >
+                            {parsed.title}
+                          </strong>
+                          <span className="levi-home-meta">
+                            {item.episodes !== null &&
+                              t("{n} episodes").replace(
+                                "{n}",
+                                String(item.episodes),
+                              )}
+                            {item.kind === "raw" &&
+                              `${item.episodes !== null ? " · " : ""}${t("Raw capture")}`}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
           {totalPages > 1 && (
             <nav className="pg-explore-pager" aria-label={t("Dataset pages")}>
               {currentPage > 1 ? (

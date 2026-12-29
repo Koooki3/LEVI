@@ -53,7 +53,11 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useTime } from "../context/time-context";
+import {
+  setHoveredTime,
+  useHoveredTime,
+  useTime,
+} from "../context/time-context";
 import { useAnnotations } from "../context/annotations-context";
 import {
   classifyVqa,
@@ -362,10 +366,17 @@ export const AnnotationsTimeline: React.FC<Props> = ({ duration }) => {
   // ============ Continuous hover time readout ============
   // Attached to every track div (not just markers) so moving the mouse
   // anywhere over any lane always shows the precise underlying time.
+  const externalHoverTs = useHoveredTime();
+  const effectiveHoverTs = hoverTs ?? externalHoverTs;
   const onTrackHoverMove = (e: React.MouseEvent) => {
-    setHoverTs(trackXToTs(e.clientX));
+    const ts = trackXToTs(e.clientX);
+    setHoverTs(ts);
+    setHoveredTime(ts);
   };
-  const onTrackHoverLeave = () => setHoverTs(null);
+  const onTrackHoverLeave = () => {
+    setHoverTs(null);
+    setHoveredTime(null);
+  };
 
   // ============ Event-track click → seek + select ============
   const onTickClick = (e: React.MouseEvent, atomIdx: number, t: number) => {
@@ -1049,10 +1060,10 @@ export const AnnotationsTimeline: React.FC<Props> = ({ duration }) => {
                 position over any track, including while dragging (the drag
                 already keeps the video/playhead synced to this same value;
                 this is the precise decimal-seconds number to go with it). */}
-                {hoverTs != null &&
+                {effectiveHoverTs != null &&
                   (() => {
                     const hoverLeft = `calc(${bandLeft} + ${
-                      duration ? hoverTs / duration : 0
+                      duration ? effectiveHoverTs / duration : 0
                     } * (100% - ${bandLeft}))`;
                     return (
                       <>
@@ -1064,7 +1075,7 @@ export const AnnotationsTimeline: React.FC<Props> = ({ duration }) => {
                           className="tl-hover-time"
                           style={{ left: hoverLeft }}
                         >
-                          {hoverTs.toFixed(3)}s
+                          {effectiveHoverTs.toFixed(3)}s
                         </div>
                       </>
                     );

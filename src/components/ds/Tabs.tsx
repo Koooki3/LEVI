@@ -1,5 +1,14 @@
 "use client";
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import type { LucideIcon } from "lucide-react";
 import { Icon } from "./Icon";
 import { cx, rovingIndex } from "./internal";
@@ -18,6 +27,53 @@ export function selectedIndex(
   return enabled >= 0 ? enabled : 0;
 }
 
+/**
+ * Measures the active element's offset/width relative to its track so CSS can
+ * glide a single compositor-only indicator (`transform: translate3d + scaleX`)
+ * without layout thrashing. Returns null in non-layout environments (SSR / tests)
+ * where buttons gracefully fall back to border/background active styling.
+ */
+function useSlidingTrack(
+  listRef: React.RefObject<HTMLDivElement | null>,
+  itemRefs: React.RefObject<Array<HTMLButtonElement | null>>,
+  current: number,
+  count: number,
+) {
+  const [geom, setGeom] = useState<{ left: number; width: number } | null>(
+    null,
+  );
+  const measure = useCallback(() => {
+    const list = listRef.current;
+    const active = itemRefs.current?.[current];
+    if (!list || !active) {
+      setGeom(null);
+      return;
+    }
+    const width = active.offsetWidth;
+    if (width <= 0) {
+      setGeom(null);
+      return;
+    }
+    setGeom({ left: active.offsetLeft, width });
+  }, [listRef, itemRefs, current]);
+
+  const useIsoEffect =
+    typeof window !== "undefined" ? useLayoutEffect : useEffect;
+  useIsoEffect(() => {
+    measure();
+  }, [measure, count]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [listRef, measure]);
+
+  return geom;
+}
+
 export type TabItem = {
   id: string;
   label: ReactNode;
@@ -28,8 +84,8 @@ export type TabItem = {
 
 /**
  * Tabs with the ARIA tabs pattern: one tab stop, ←/→ move and select,
- * Home/End jump. Switching is instant (no animation, proposal §5).
- * Controlled: pass `value` and `onChange`.
+ * Home/End jump. Switching updates state immediately while the underline
+ * glides via a compositor-only transform (snaps under reduced motion).
  */
 export function Tabs({
   items,
@@ -46,8 +102,11 @@ export function Tabs({
   className?: string;
 }) {
   const base = useId();
+  const listRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const current = selectedIndex(items, value);
+  const indicator = useSlidingTrack(listRef, refs, current, items.length);
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = rovingIndex(
       event.key,
@@ -65,11 +124,23 @@ export function Tabs({
   return (
     <div className={cx("ds-tabs", className)}>
       <div
+        ref={listRef}
         role="tablist"
         aria-label={label}
         className="ds-tabs__list"
+        data-sliding={indicator ? "true" : undefined}
         onKeyDown={onKeyDown}
       >
+        {indicator && (
+          <span
+            aria-hidden="true"
+            className="ds-tabs__indicator"
+            style={{
+              width: `${indicator.width}px`,
+              transform: `translate3d(${indicator.left}px, 0, 0)`,
+            }}
+          />
+        )}
         {items.map((item, index) => {
           const isSelected = index === current;
           return (
@@ -144,11 +215,14 @@ export function SegmentedControl({
   /** Id of text that explains the group, e.g. why an option is disabled. */
   describedBy?: string;
 }) {
+  const listRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const current = selectedIndex(
     options.map((option) => ({ id: option.value, disabled: option.disabled })),
     value,
   );
+  const thumb = useSlidingTrack(listRef, refs, current, options.length);
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const key =
       event.key === "ArrowDown"
@@ -166,12 +240,24 @@ export function SegmentedControl({
   };
   return (
     <div
+      ref={listRef}
       role="radiogroup"
       aria-label={label}
       aria-describedby={describedBy}
       className={cx("ds-segmented", `ds-segmented--${size}`, className)}
+      data-sliding={thumb ? "true" : undefined}
       onKeyDown={onKeyDown}
     >
+      {thumb && (
+        <span
+          aria-hidden="true"
+          className="ds-segmented__thumb"
+          style={{
+            width: `${thumb.width}px`,
+            transform: `translate3d(${thumb.left}px, 0, 0)`,
+          }}
+        />
+      )}
       {options.map((option, index) => {
         const checked = index === current;
         return (

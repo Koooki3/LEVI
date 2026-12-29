@@ -6,7 +6,7 @@ import "@/styles/ds.css";
 import "@/styles/shell.css";
 import { AuthProvider } from "@/context/auth-context";
 import { LocaleProvider } from "@/components/levi-locale";
-import AgentWorkbench from "@/components/agent-workbench";
+import { AgentWorkbenchLazy } from "@/components/shell/agent-workbench-lazy";
 import LeviHeader from "@/components/levi-header";
 import { AppFrame } from "@/components/shell/app-frame";
 import { SkipToContent } from "@/components/shell/skip-to-content";
@@ -49,7 +49,7 @@ export default function RootLayout({
               <RouteTitle />
               <LeviHeader />
               {children}
-              <AgentWorkbench />
+              <AgentWorkbenchLazy />
             </AppFrame>
           </AuthProvider>
         </LocaleProvider>

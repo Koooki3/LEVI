@@ -47,7 +47,12 @@
   margin: 0;
 }
 .levi-agent-sheet .ag-tabs .ds-tabs__list {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: var(--ds-space-0-5);
+}
+.levi-agent-sheet .ag-tabs .ds-tab {
+  padding: 0 var(--ds-space-2);
+  font-size: var(--ds-text-caption-size);
 }
 
 /* ── The drag grip on the drawer's left edge ───────────────────────── */
@@ -731,4 +736,8 @@ canvas.ag-mask {
 [data-motion="reduce"] .ag-bar > span {
   animation: none;
   transition: none;
+}
+
+.levi-agent-sheet .ag-dock {
+  padding-bottom: var(--ds-space-6);
 }

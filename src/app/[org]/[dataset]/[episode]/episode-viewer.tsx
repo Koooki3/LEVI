@@ -44,7 +44,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { postParentMessageWithParams } from "@/utils/postParentMessage";
 import { SimpleVideosPlayer } from "@/components/simple-videos-player";
 import PlaybackBar from "@/components/playback-bar";
-import { TimeProvider, useTime } from "@/context/time-context";
+import { PLAYBACK_RATES, TimeProvider, useTime } from "@/context/time-context";
 import { FlaggedEpisodesProvider } from "@/context/flagged-episodes-context";
 import {
   DatasetSourceProvider,
@@ -322,7 +322,11 @@ export default function EpisodeViewer({
   return (
     <T>
       {
-        <TimeProvider duration={data!.duration}>
+        <TimeProvider
+          duration={data!.duration}
+          fps={data!.datasetInfo.fps}
+          frameTimestamps={data!.frameTimestamps}
+        >
           <DatasetSourceProvider org={org} dataset={dataset}>
             <FlaggedEpisodesProvider
               key={`${org}/${dataset}`}
@@ -873,7 +877,15 @@ function EpisodeViewerInner({
   // <UrlTimeSync /> child handles its only consumer (the ?t= URL writer).
   // `seek` and `setIsPlaying` are stable references from useCallback /
   // useState — they don't drive renders.
-  const { seek, setIsPlaying } = useTime();
+  const {
+    seek,
+    setIsPlaying,
+    stepFrame,
+    loop,
+    setLoop,
+    playbackRate,
+    setPlaybackRate,
+  } = useTime();
   useEffect(() => {
     const handler = (event: Event) => {
       const {
@@ -1038,6 +1050,11 @@ function EpisodeViewerInner({
     taskFilter,
     visibleEpisodes,
     urdfEpisode,
+    stepFrame,
+    loop,
+    setLoop,
+    playbackRate,
+    setPlaybackRate,
   });
   keyStateRef.current = {
     activeTab,
@@ -1046,6 +1063,11 @@ function EpisodeViewerInner({
     taskFilter,
     visibleEpisodes,
     urdfEpisode,
+    stepFrame,
+    loop,
+    setLoop,
+    playbackRate,
+    setPlaybackRate,
   };
 
   // ↑/↓ and the heading's previous/next buttons: one step through the
@@ -1089,6 +1111,41 @@ function EpisodeViewerInner({
         if (inTextEntry) return;
         e.preventDefault();
         stepEpisodeRef.current(key === "ArrowDown" ? 1 : -1);
+      } else if (
+        (key === "," || key === ".") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (s.activeTab === "episodes" || s.activeTab === "annotations")
+      ) {
+        if (inTextEntry) return;
+        e.preventDefault();
+        s.stepFrame(key === "." ? 1 : -1);
+      } else if (
+        (key === "l" || key === "L") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (s.activeTab === "episodes" || s.activeTab === "annotations")
+      ) {
+        if (inTextEntry) return;
+        e.preventDefault();
+        s.setLoop(!s.loop);
+      } else if (
+        (key === "[" || key === "]") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (s.activeTab === "episodes" || s.activeTab === "annotations")
+      ) {
+        if (inTextEntry) return;
+        e.preventDefault();
+        const idx = PLAYBACK_RATES.indexOf(
+          s.playbackRate as (typeof PLAYBACK_RATES)[number],
+        );
+        if (key === "[" && idx > 0) s.setPlaybackRate(PLAYBACK_RATES[idx - 1]);
+        if (key === "]" && idx >= 0 && idx < PLAYBACK_RATES.length - 1)
+          s.setPlaybackRate(PLAYBACK_RATES[idx + 1]);
       }
     };
 
@@ -1146,23 +1203,59 @@ function EpisodeViewerInner({
         onPrimaryVideo={setPrimaryVideo}
       />
     ) : null;
-  const episodeVideos =
+  const episodeLanguage = task ? (
+    <section className="vw-card">
+      <h2 className="vw-label">
+        <T>Language Instruction</T>
+      </h2>
+      <div className="mt-1.5 space-y-0.5">
+        {task.split("\n").map((instruction: string, index: number) => (
+          <p key={index} className="m-0">
+            {t(instruction)}
+          </p>
+        ))}
+      </div>
+    </section>
+  ) : null;
+
+  const episodeTelemetry = (
+    <>
+      {episodeLanguage}
+      {data.dataNotice && <DataLoadNotice message={data.dataNotice} />}
+      <Suspense fallback={null}>
+        <DataRecharts
+          data={chartDataGroups}
+          onChartsReady={() => setChartsReady(true)}
+        />
+      </Suspense>
+    </>
+  );
+
+  const episodeStage =
     viewKind.kind === "panel" ? (
       <div className="vw-replay-layout">
-        <div>{videoPlayer}</div>
-        <Suspense fallback={null}>
-          <ReplayPanel
-            detection={viewKind.detection}
-            rows={data.flatChartData}
-            video={primaryVideo}
-            repoId={datasetInfo.repoId}
-            version={datasetInfo.codebase_version}
-            episodeIndex={episodeId}
-          />
-        </Suspense>
+        <div className="vw-replay-primary">
+          {videoPlayer}
+          {episodeTelemetry}
+        </div>
+        <div className="vw-replay-side">
+          <Suspense fallback={null}>
+            <ReplayPanel
+              detection={viewKind.detection}
+              rows={data.flatChartData}
+              video={primaryVideo}
+              repoId={datasetInfo.repoId}
+              version={datasetInfo.codebase_version}
+              episodeIndex={episodeId}
+            />
+          </Suspense>
+        </div>
       </div>
     ) : (
-      videoPlayer
+      <>
+        {videoPlayer}
+        {episodeTelemetry}
+      </>
     );
 
   const heading = (
@@ -1321,41 +1414,9 @@ function EpisodeViewerInner({
 
                 <RawCaptureNotice compact />
 
-                {/* Videos, and beside them (wide screens) or below (narrow)
-                  the FR3 3D replay when the dataset has one. */}
-                {episodeVideos}
-
-                {/* Language instruction */}
-                {task && (
-                  <section className="vw-card">
-                    <h2 className="vw-label">
-                      <T>Language Instruction</T>
-                    </h2>
-                    <div className="mt-1.5 space-y-0.5">
-                      {task
-                        .split("\n")
-                        .map((instruction: string, index: number) => (
-                          <p key={index} className="m-0">
-                            {t(instruction)}
-                          </p>
-                        ))}
-                    </div>
-                  </section>
-                )}
-
-                {data.dataNotice && (
-                  <DataLoadNotice message={data.dataNotice} />
-                )}
-
-                {/* Graph */}
-                <Suspense fallback={null}>
-                  <DataRecharts
-                    data={chartDataGroups}
-                    onChartsReady={() => setChartsReady(true)}
-                  />
-                </Suspense>
-
-                <PlaybackBar />
+                {/* Multimodal cockpit: videos + language + telemetry curves on
+                  the left, sticky FR3 3D replay beside them on wide screens. */}
+                {episodeStage}
               </>
             )}
 
@@ -1370,7 +1431,6 @@ function EpisodeViewerInner({
                     annotationRepoId={datasetInfo.repoId}
                   />
                 )}
-                <PlaybackBar />
 
                 {/* Sub-tabs: language/event annotation vs. SAM3 object
               annotation are fully independent systems — keep the video
@@ -1408,10 +1468,17 @@ function EpisodeViewerInner({
                       )}
                     </p>
                     {!linked && (
-                      <div className="grounding-intro">
-                        <h2 className="vw-label">
-                          <T>Grounded VQA</T>
-                        </h2>
+                      <details className="grounding-intro grounding-intro--compact">
+                        <summary className="grounding-intro__summary">
+                          <span className="vw-label">
+                            <T>Grounded VQA</T>
+                          </span>
+                          <span className="vw-muted">
+                            <T>
+                              Drag on any video for bbox, click for keypoint
+                            </T>
+                          </span>
+                        </summary>
                         <ul>
                           <li>
                             <T>
@@ -1434,7 +1501,7 @@ function EpisodeViewerInner({
                             <Kbd>{t("Esc")}</Kbd>.
                           </li>
                         </ul>
-                      </div>
+                      </details>
                     )}
                     <AnnotationsTimeline duration={data.duration} />
                     <AnnotationsPanel
@@ -1546,6 +1613,11 @@ function EpisodeViewerInner({
           </main>
         </InspectorLayout>
       </div>
+      {(activeTab === "episodes" || activeTab === "annotations") && (
+        <div className="vw-dock">
+          <PlaybackBar />
+        </div>
+      )}
     </div>
   );
 }

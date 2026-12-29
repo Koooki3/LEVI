@@ -130,7 +130,7 @@ export function FaultBanner({
           </strong>
         </p>
       )}
-      {fault.sessions.length > 0 && (
+      {fault.sessions.length > 0 && fault.sessions.length <= 2 && (
         <p>
           {t("Session in fault")}:{" "}
           {fault.sessions.map((s, i) => (
@@ -142,6 +142,38 @@ export function FaultBanner({
             </span>
           ))}
         </p>
+      )}
+      {fault.sessions.length > 2 && (
+        <div className="pg-live-fault-summary">
+          <p>
+            {t("Session in fault")}:{" "}
+            {fault.sessions.slice(0, 2).map((s, i) => (
+              <span key={faultKeys[i]}>
+                {i > 0 && ", "}
+                <code>
+                  {s.group} / {s.task_folder}
+                </code>
+              </span>
+            ))}
+          </p>
+          <details className="pg-live-fault-more">
+            <summary className="ds-focus">
+              {t("Show all {n} faulted sessions").replace(
+                "{n}",
+                String(fault.sessions.length),
+              )}
+            </summary>
+            <ul className="pg-live-fault-list">
+              {fault.sessions.map((s, i) => (
+                <li key={faultKeys[i]}>
+                  <code>
+                    {s.group} / {s.task_folder}
+                  </code>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
       )}
       {fault.reasons.length > 0 && (
         <ul className="pg-live-reasons">

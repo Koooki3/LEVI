@@ -3166,3 +3166,50 @@ details.pg-live-events[open] summary::before,
   animation: none;
   transition: none;
 }
+
+/* Stage D: reserved loading stack, >=24px table links, collapsible Live fault list */
+.pg-loading-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+.pg-workbench .pg-datasets td a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  min-height: var(--ds-hit-min);
+}
+.pg-live-fault-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+}
+.pg-live-fault-more summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ds-hit-min);
+  cursor: pointer;
+  font-size: var(--ds-text-caption-size);
+  font-weight: var(--ds-weight-medium);
+}
+.pg-live-fault-list {
+  margin: var(--ds-space-1) 0 0;
+  padding-left: var(--ds-space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  max-height: 180px;
+  overflow: auto;
+}
+
+.pg-bar[data-tone="warning"] span {
+  background: var(--ds-warning);
+}
+.pg-bar[data-tone="danger"] span {
+  background: var(--ds-danger);
+}
+.pg-workbench a.pg-back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ds-hit-min);
+}

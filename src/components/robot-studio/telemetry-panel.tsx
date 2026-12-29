@@ -125,29 +125,81 @@ export default function TelemetryPanel({
       : null;
   return (
     <section className="rs-panel-section rs-telemetry-panel">
-      <h2>{t("robotStudio.state.title")}</h2>
-      <p className="rs-meta">{t("robotStudio.state.readOnly")}</p>
-      <div className="rs-state-status" role="status">
-        <span className={measurement ? "rs-state-live" : "rs-state-unknown"} />
-        {t("robotStudio.state." + status)}
+      <div className="rs-telemetry-bar">
+        <div className="rs-telemetry-lead">
+          <h2>{t("robotStudio.state.title")}</h2>
+          <div className="rs-state-status" role="status">
+            <span
+              className={measurement ? "rs-state-live" : "rs-state-unknown"}
+            />
+            {t("robotStudio.state." + status)}
+          </div>
+          <dl className="rs-state-facts rs-state-facts--inline">
+            <div>
+              <dt>{t("robotStudio.state.source")}</dt>
+              <dd>{state?.source_id || "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("robotStudio.state.age")}</dt>
+              <dd>
+                {typeof state?.age_s === "number"
+                  ? Math.max(0, state.age_s * 1000 + elapsed).toFixed(0) + " ms"
+                  : "—"}
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <div className="rs-actions">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const next = !enabled;
+              setEnabled(next);
+              onEnabledChange(next);
+            }}
+          >
+            {t(
+              enabled
+                ? "robotStudio.state.disconnect"
+                : "robotStudio.state.connect",
+            )}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-pressed={following}
+            disabled={!enabled || following}
+            onClick={() => onFollowMeasurement(currentMeasurement())}
+          >
+            {t("robotStudio.state.follow")}
+          </Button>
+          <Button
+            size="sm"
+            aria-pressed={enabled && !following}
+            disabled={!measurement || !canUsePreview}
+            onClick={() => {
+              const current = currentMeasurement();
+              if (current && canUsePreview) onUseMeasurement(current);
+            }}
+          >
+            {t(
+              following
+                ? "robotStudio.state.editMeasured"
+                : "robotStudio.state.copyPreview",
+            )}
+          </Button>
+        </div>
       </div>
-      {enabled && !measurement && (
-        <p className="rs-meta">{t("robotStudio.state.noProducer")}</p>
-      )}
-      <dl className="rs-state-facts">
-        <div>
-          <dt>{t("robotStudio.state.source")}</dt>
-          <dd>{state?.source_id || "—"}</dd>
-        </div>
-        <div>
-          <dt>{t("robotStudio.state.age")}</dt>
-          <dd>
-            {typeof state?.age_s === "number"
-              ? Math.max(0, state.age_s * 1000 + elapsed).toFixed(0) + " ms"
-              : "—"}
-          </dd>
-        </div>
-      </dl>
+      <details className="rs-telemetry-disclosure">
+        <summary className="rs-meta">{t("robotStudio.state.readOnly")}</summary>
+        <p className="rs-meta rs-telemetry-note">
+          {enabled && !measurement
+            ? `${t("robotStudio.state.noProducer")} · `
+            : ""}
+          {t("robotStudio.state.legend")}
+        </p>
+      </details>
       {measurement && (
         <details>
           <summary>{t("robotStudio.state.details")}</summary>
@@ -189,48 +241,6 @@ export default function TelemetryPanel({
       {measurement && measuredOpeningRatio(measurement) === null && (
         <p className="rs-meta">{t("robotStudio.state.gripperUnknown")}</p>
       )}
-      <div className="rs-actions">
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            const next = !enabled;
-            setEnabled(next);
-            onEnabledChange(next);
-          }}
-        >
-          {t(
-            enabled
-              ? "robotStudio.state.disconnect"
-              : "robotStudio.state.connect",
-          )}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-pressed={following}
-          disabled={!enabled || following}
-          onClick={() => onFollowMeasurement(currentMeasurement())}
-        >
-          {t("robotStudio.state.follow")}
-        </Button>
-        <Button
-          size="sm"
-          aria-pressed={enabled && !following}
-          disabled={!measurement || !canUsePreview}
-          onClick={() => {
-            const current = currentMeasurement();
-            if (current && canUsePreview) onUseMeasurement(current);
-          }}
-        >
-          {t(
-            following
-              ? "robotStudio.state.editMeasured"
-              : "robotStudio.state.copyPreview",
-          )}
-        </Button>
-      </div>
-      <p className="rs-meta">{t("robotStudio.state.legend")}</p>
     </section>
   );
 }

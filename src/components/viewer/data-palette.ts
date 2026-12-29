@@ -56,8 +56,14 @@ export function mediaColor(index: number): string {
  * theme's separator greys for the floor grid.
  */
 export const MEDIA_BACKGROUND = "#000000";
+export const MEDIA_DARK_BACKGROUND = "#090c11";
+export const MEDIA_LIGHT_BACKGROUND = "#e8ecf2";
 export const MEDIA_GRID = "#3a3a3c";
 export const MEDIA_GRID_SECTION = "#48484a";
+export const MEDIA_DARK_GRID = "#252d3c";
+export const MEDIA_DARK_GRID_SECTION = "#334155";
+export const MEDIA_LIGHT_GRID = "#cbd5e1";
+export const MEDIA_LIGHT_GRID_SECTION = "#94a3b8";
 
 /**
  * The 3D replay's robot materials and studio lights. Three.js reads plain

@@ -99,7 +99,15 @@ export function parseEpisodes(text: string): number[] {
     .filter((value) => Number.isInteger(value) && value >= 0);
 }
 
-export default function AgentWorkbench() {
+import type { VersionedAgentIntent } from "./shell/agent-workbench-lazy";
+
+export default function AgentWorkbench({
+  initialIntent = null,
+  onReady,
+}: {
+  initialIntent?: VersionedAgentIntent | null;
+  onReady?: () => void;
+} = {}) {
   const { t } = useLocale();
   const confirm = useConfirmAction();
   // Asked before a task switch would drop staged edits.
@@ -210,6 +218,23 @@ export default function AgentWorkbench() {
     setTab("task");
     setOpen(true);
   };
+  const consumedVersion = useRef(0);
+  useEffect(() => {
+    if (!initialIntent || initialIntent.version <= consumedVersion.current)
+      return;
+    consumedVersion.current = initialIntent.version;
+    const { intent } = initialIntent;
+    if (intent.kind === "close") {
+      setOpen(false);
+    } else if (intent.kind === "toggle") {
+      setOpen(true);
+    } else if (intent.kind === "connections") {
+      setTab("connections");
+      setOpen(true);
+    } else if (intent.kind === "task") {
+      void openTask.current(intent.runId);
+    }
+  }, [initialIntent]);
   useEffect(() => {
     const toggle = () => setOpen((value) => !value);
     const connections = () => {
@@ -224,12 +249,13 @@ export default function AgentWorkbench() {
     window.addEventListener(SHELL_EVENTS.agentConnections, connections);
     window.addEventListener(SHELL_EVENTS.agentOpenTask, task);
     window.addEventListener(SHELL_EVENTS.agentToggle, toggle);
+    onReady?.();
     return () => {
       window.removeEventListener(SHELL_EVENTS.agentToggle, toggle);
       window.removeEventListener(SHELL_EVENTS.agentOpenTask, task);
       window.removeEventListener(SHELL_EVENTS.agentConnections, connections);
     };
-  }, []);
+  }, [onReady]);
   // The header shows whether the drawer is open (its button is a toggle).
   useEffect(() => {
     window.dispatchEvent(
@@ -237,7 +263,7 @@ export default function AgentWorkbench() {
     );
   }, [open]);
   useEffect(() => {
-    const parts = pathname.split("/").filter(Boolean);
+    const parts = (pathname ?? "").split("/").filter(Boolean);
     const episodeMatch = parts[2]?.match(/^(?:episode_)?(\d+)$/);
     if (parts.length === 3 && episodeMatch) {
       setRepo(decodeURIComponent(parts.slice(0, 2).join("/")));

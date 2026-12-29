@@ -102,6 +102,7 @@ export function LiveSummaryBar({
   stale = false,
   sessionsStale = false,
   fr3LastKnown = false,
+  faultCount = 0,
 }: {
   summary: LiveSummary;
   fr3?: string | null;
@@ -113,6 +114,8 @@ export function LiveSummaryBar({
   sessionsStale?: boolean;
   /** The arm's state shown is the last one read (a red light stays red). */
   fr3LastKnown?: boolean;
+  /** Faulted session count so the summary never contradicts an active FaultBanner. */
+  faultCount?: number;
 }) {
   const { t } = useLocale();
   const [fr3Label, fr3Tone] = fr3
@@ -160,7 +163,10 @@ export function LiveSummaryBar({
           {stale && <span className="pg-pool-muted"> · {t("last known")}</span>}
         </dd>
       </div>
-      <div className="pg-live-summary__error">
+      <div
+        className="pg-live-summary__error"
+        data-tone={summary.lastError || faultCount > 0 ? "danger" : undefined}
+      >
         <dt>{t("Last error")}</dt>
         <dd>
           {summary.lastError ? (
@@ -174,6 +180,13 @@ export function LiveSummaryBar({
                     {clock(summary.lastErrorAt)}
                   </span>
                 )}
+              </span>
+            </span>
+          ) : faultCount > 0 ? (
+            <span className="pg-live-summary__msg">
+              <Icon icon={CircleAlert} label={t("Error")} />
+              <span>
+                {t("{n} faulted sessions").replace("{n}", String(faultCount))}
               </span>
             </span>
           ) : (

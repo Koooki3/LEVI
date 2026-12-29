@@ -24,6 +24,7 @@ import "@/components/pages-ui/pages.css";
 import "@/components/marvel0/marvel0-styles.css";
 import "@/components/marvel0/marvel0-dock.css";
 import { useMemo, useState } from "react";
+import { Skeleton } from "@/components/ds";
 import { Note } from "@/components/pages-ui/feedback";
 import { useLocale } from "@/components/levi-locale";
 import { ChainStrip } from "@/components/marvel0/chain-strip";
@@ -143,9 +144,12 @@ export default function Marvel0Page() {
       {/* Offline, no robot connection: there whatever the status polls say. */}
       <StudioLink />
       {!poll.loaded ? (
-        <p role="status" aria-busy="true">
-          {t("Loading…")}
-        </p>
+        <div className="rg-loading" role="status" aria-busy="true">
+          <p className="rg-loading__text">{t("Loading…")}</p>
+          <Skeleton height={84} radius="md" />
+          <Skeleton height={220} radius="md" />
+          <Skeleton height={220} radius="md" />
+        </div>
       ) : (
         <>
           {view.notes.map((note, index) => (

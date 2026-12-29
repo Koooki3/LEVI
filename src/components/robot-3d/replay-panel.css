@@ -25,11 +25,11 @@
 }
 .vw-r3d-viewport {
   position: relative;
-  min-height: 280px;
-  height: clamp(280px, 42vh, 480px);
+  min-height: 220px;
+  height: clamp(220px, 34vh, 380px);
   overflow: hidden;
   border-radius: var(--ds-radius-md);
-  background: var(--ds-media-bg);
+  background: var(--ds-surface-3d);
   color: var(--ds-text-secondary);
 }
 .vw-r3d-status {
@@ -151,4 +151,11 @@
 .vw-r3d-sim {
   font-size: var(--ds-text-caption-size);
   color: var(--ds-text-secondary);
+}
+
+@media (max-height: 780px) {
+  .vw-r3d-viewport {
+    min-height: 170px;
+    height: clamp(170px, 26vh, 240px);
+  }
 }

@@ -130,6 +130,10 @@ const PAIRS: Array<[string, string, number]> = [
   ["--ds-accent", "--ds-surface-1", NON_TEXT],
   ["--ds-accent", "--ds-surface-2", NON_TEXT],
   ["--ds-selected-indicator", "--ds-surface-selected", NON_TEXT],
+  ["--ds-cursor", "--ds-bg", NON_TEXT],
+  ["--ds-cursor", "--ds-surface-1", NON_TEXT],
+  ["--ds-cursor", "--ds-surface-2", NON_TEXT],
+  ["--ds-cursor", "--ds-surface-selected", NON_TEXT],
   ["--ds-progress", "--ds-progress-track", NON_TEXT],
   ["--ds-on-danger", "--ds-danger", TEXT],
   ["--ds-text-primary", "--ds-surface-hover-on-raised", TEXT],
@@ -197,21 +201,21 @@ describe("token contrast (WCAG 2.x)", () => {
     const L = (step: number) => RAW[`--ds-gray-l-${step}`];
     const D = (step: number) => RAW[`--ds-gray-d-${step}`];
     const expected: Array<[string, string, number]> = [
-      [L(11), L(0), 16.83],
-      [L(9), L(0), 7.91],
-      [L(8), L(0), 5.07],
-      [L(8), L(2), 4.66],
-      [L(8), L(3), 4.34], // ruled out: tertiary on sunken
-      [L(8), L(4), 3.97], // ruled out: tertiary on hover
-      [L(7), L(0), 3.62],
-      [L(7), L(2), 3.33],
-      [D(12), D(1), 18.07],
-      [D(12), D(3), 15.63],
-      [D(10), D(5), 6.3],
-      [D(9), D(4), 4.75],
-      [D(9), D(5), 4.27], // ruled out: tertiary on raised
-      [D(8), D(3), 3.36],
-      [D(8), D(1), 3.88],
+      [L(11), L(0), 17.74],
+      [L(9), L(0), 7.76],
+      [L(8), L(0), 5.01],
+      [L(8), L(2), 4.58],
+      [L(8), L(3), 4.22], // ruled out: tertiary on sunken
+      [L(8), L(4), 3.88], // ruled out: tertiary on hover
+      [L(7), L(0), 3.69],
+      [L(7), L(2), 3.38],
+      [D(12), D(1), 17.08],
+      [D(12), D(3), 15.06],
+      [D(10), D(5), 6.59],
+      [D(9), D(4), 4.88],
+      [D(9), D(5), 4.39], // ruled out: tertiary on raised
+      [D(8), D(3), 3.47],
+      [D(8), D(1), 3.94],
     ];
     for (const [fg, bg, ratio] of expected)
       expect(Math.abs(contrast(fg, bg) - ratio)).toBeLessThan(0.02);

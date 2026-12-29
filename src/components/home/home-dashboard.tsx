@@ -50,6 +50,7 @@ import {
   STEP_LABEL,
   catalogDatasets,
   greeting,
+  parseDatasetDisplay,
   pendingTasks,
   recentDatasets,
   relativeTime,
@@ -503,9 +504,16 @@ function DatasetsCard({
   const { t } = useLocale();
   return (
     <Card
-      className="levi-home-card"
+      className="levi-home-card levi-home-card--datasets"
       aria-busy={!loaded || undefined}
-      title={t("Recent datasets")}
+      title={
+        <>
+          {t("Recent datasets")}
+          {datasets.length > 0 && (
+            <span className="levi-home-count">{datasets.length}</span>
+          )}
+        </>
+      }
       description={t("Opened in this browser, then the other local ones.")}
       actions={
         <Link href="/explore" className="levi-home-link ds-focus">
@@ -520,7 +528,14 @@ function DatasetsCard({
         />
       )}
       {!loaded ? (
-        <ListSkeleton />
+        <div className="levi-home-datasets-grid" aria-hidden="true">
+          <Skeleton height={82} radius="md" />
+          <Skeleton height={82} radius="md" />
+          <Skeleton height={82} radius="md" />
+          <Skeleton height={82} radius="md" />
+          <Skeleton height={82} radius="md" />
+          <Skeleton height={82} radius="md" />
+        </div>
       ) : datasets.length === 0 ? (
         failed ? null : (
           <EmptyState
@@ -536,29 +551,51 @@ function DatasetsCard({
           />
         )
       ) : (
-        <ul className="levi-home-list">
-          {datasets.map((item) => (
-            <li key={item.repo}>
-              <Link
-                href={visitHref({ repo: item.repo, episode: null })}
-                className="levi-home-dataset ds-focus"
-              >
-                <Icon icon={Database} />
-                <span className="levi-home-list__main">
-                  <strong className="levi-home-mono">{item.name}</strong>
-                  <span className="levi-home-meta">
-                    {item.episodes !== null &&
-                      t("{n} episodes").replace("{n}", String(item.episodes))}
-                    {item.episodes !== null && item.visitedAt !== null && " · "}
-                    {item.visitedAt !== null && (
-                      <Ago at={item.visitedAt} now={now} />
+        <ul className="levi-home-datasets-grid">
+          {datasets.map((item) => {
+            const parsed = parseDatasetDisplay(item.name);
+            return (
+              <li key={item.repo}>
+                <Link
+                  href={visitHref({ repo: item.repo, episode: null })}
+                  className="levi-home-dataset ds-focus"
+                  title={item.name}
+                >
+                  <Icon icon={Database} />
+                  <span className="levi-home-list__main">
+                    {parsed.scope && (
+                      <span className="levi-home-dataset__scope">
+                        {parsed.scope}
+                      </span>
                     )}
-                    {item.kind === "raw" && ` · ${t("Raw capture")}`}
+                    <strong
+                      className={
+                        parsed.scope
+                          ? "levi-home-dataset__title"
+                          : "levi-home-mono"
+                      }
+                    >
+                      {parsed.title}
+                    </strong>
+                    <span className="levi-home-meta">
+                      {item.episodes !== null &&
+                        t("{n} episodes").replace("{n}", String(item.episodes))}
+                      {item.episodes !== null &&
+                        item.visitedAt !== null &&
+                        " · "}
+                      {item.visitedAt !== null && (
+                        <Ago at={item.visitedAt} now={now} />
+                      )}
+                      {item.kind === "raw" &&
+                        `${item.episodes !== null || item.visitedAt !== null ? " · " : ""}${t("Raw capture")}`}
+                      {parsed.suffix &&
+                        `${item.episodes !== null || item.visitedAt !== null || item.kind === "raw" ? " · " : ""}${parsed.suffix}`}
+                    </span>
                   </span>
-                </span>
-              </Link>
-            </li>
-          ))}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Card>
@@ -686,16 +723,6 @@ export function HomeDashboard() {
 
       <h2 className="ds-sr-only">{t("Your work")}</h2>
       <div className="levi-home-grid">
-        <PendingCard
-          pending={pending ?? null}
-          loaded={pending !== undefined}
-          onRetry={retry}
-        />
-        <RunningCard
-          jobs={jobs ?? null}
-          loaded={jobs !== undefined}
-          onRetry={retry}
-        />
         <DatasetsCard
           datasets={recentDatasets(recent, datasets ?? [])}
           failed={datasets === null}
@@ -703,6 +730,18 @@ export function HomeDashboard() {
           onRetry={retry}
           now={now}
         />
+        <div className="levi-home-rail">
+          <PendingCard
+            pending={pending ?? null}
+            loaded={pending !== undefined}
+            onRetry={retry}
+          />
+          <RunningCard
+            jobs={jobs ?? null}
+            loaded={jobs !== undefined}
+            onRetry={retry}
+          />
+        </div>
       </div>
 
       <nav className="levi-home-more" aria-label={t("More")}>

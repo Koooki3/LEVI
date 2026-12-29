@@ -101,7 +101,8 @@
   gap: var(--ds-space-4);
   flex: 1;
   min-width: 0;
-  padding: var(--ds-space-4) var(--ds-space-6);
+  padding: var(--ds-space-4) var(--ds-space-6) var(--ds-space-6);
+  scroll-padding-bottom: var(--ds-space-8);
   overflow-y: auto;
 }
 .vw-main[data-loading="true"] {
@@ -121,10 +122,23 @@
 .vw-replay-layout > * {
   min-width: 0;
 }
+.vw-replay-primary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  min-width: 0;
+}
+.vw-replay-side {
+  min-width: 0;
+}
 @media (min-width: 1200px) {
   .vw-replay-layout {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
+  }
+  .vw-replay-side {
+    position: sticky;
+    top: 0;
   }
 }
 
@@ -531,16 +545,24 @@ button.vw-outcome:hover {
 
 /* ── Media: always black, controls drawn in the dark theme ──────────── */
 .vw-videos {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: var(--ds-space-3);
+  align-items: start;
 }
 .vw-video {
   position: relative;
   overflow: hidden;
-  max-width: 24rem;
+  width: 100%;
+  border: 1px solid var(--ds-separator);
   border-radius: var(--ds-radius-md);
   background: var(--ds-media-bg);
+}
+.vw-video video {
+  width: 100%;
+  max-height: clamp(180px, 34vh, 320px);
+  object-fit: contain;
+  display: block;
 }
 .vw-video-bar {
   display: flex;
@@ -582,61 +604,146 @@ button.vw-outcome:hover {
   min-height: 0;
 }
 
-/* Playback bar: a floating strip under the videos. */
+/* Pinned precision transport dock at bottom of .vw-root (never occludes video or 3D). */
+.vw-dock {
+  flex-shrink: 0;
+  z-index: var(--ds-z-dock);
+  border-top: 1px solid var(--ds-separator);
+  background: var(--ds-surface-1);
+  box-shadow: var(--ds-shadow-1);
+  padding: var(--ds-space-2) var(--ds-space-4);
+}
 .vw-playback {
-  position: sticky;
-  bottom: var(--ds-space-3);
-  z-index: var(--ds-z-sticky);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--ds-space-3);
+  gap: var(--ds-space-2) var(--ds-space-3);
   width: 100%;
-  max-width: 64rem;
-  margin: 0 auto;
-  padding: var(--ds-space-2) var(--ds-space-3);
-  border: 1px solid var(--ds-separator);
-  border-radius: var(--ds-radius-lg);
-  background: var(--ds-material-bar);
-  -webkit-backdrop-filter: var(--ds-material-filter);
-  backdrop-filter: var(--ds-material-filter);
-  box-shadow: var(--ds-shadow-2), var(--ds-ring-raised);
   color: var(--ds-text-primary);
 }
 .vw-playback-buttons {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--ds-space-0-5);
   flex-shrink: 0;
+}
+.vw-play-btn {
+  border-color: var(--ds-cursor);
 }
 .vw-scrubber {
   position: relative;
-  flex: 1;
-  min-width: 80px;
-  height: 24px;
+  flex: 1 1 180px;
+  min-width: 120px;
+  height: 28px;
   display: flex;
   align-items: center;
 }
+.vw-scrubber-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-progress-track);
+  pointer-events: none;
+  overflow: hidden;
+}
+.vw-scrubber-fill {
+  display: block;
+  height: 100%;
+  background: var(--ds-progress);
+  border-radius: var(--ds-radius-full);
+}
 .vw-scrubber input[type="range"] {
+  position: relative;
+  z-index: 2;
   width: 100%;
+  height: 28px;
   margin: 0;
-  accent-color: var(--ds-accent);
+  background: transparent;
+  accent-color: var(--ds-cursor);
   cursor: pointer;
 }
 .vw-scrubber-mark {
   position: absolute;
-  top: 2px;
+  top: 4px;
   width: 2px;
-  height: 6px;
+  height: 8px;
   border-radius: 1px;
   background: var(--dv-2);
   pointer-events: none;
 }
+.vw-scrubber-hover {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  background: var(--ds-cursor);
+  pointer-events: none;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.vw-scrubber-hover__tip {
+  position: absolute;
+  bottom: calc(100% + var(--ds-space-1));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--ds-space-0-5) var(--ds-space-2);
+  border: 1px solid var(--ds-separator-strong);
+  border-radius: var(--ds-radius-xs);
+  background: var(--ds-surface-2);
+  box-shadow: var(--ds-shadow-2), var(--ds-ring-raised);
+  color: var(--ds-text-primary);
+  font-size: var(--ds-text-caption-size);
+  line-height: var(--ds-text-caption-line);
+  white-space: nowrap;
+}
+.vw-transport-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  flex-shrink: 0;
+}
 .vw-time {
   flex-shrink: 0;
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-primary);
   font-family: var(--ds-font-mono);
   font-size: var(--ds-text-caption-size);
+  font-weight: var(--ds-weight-medium);
   font-variant-numeric: tabular-nums;
+}
+.vw-frame-chip {
+  padding: var(--ds-space-0-5) var(--ds-space-2);
+  border: 1px solid var(--ds-separator);
+  border-radius: var(--ds-radius-xs);
+  background: var(--ds-surface-sunken);
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-caption-size);
+  white-space: nowrap;
+}
+.vw-sync-pill {
+  padding: var(--ds-space-0-5) var(--ds-space-2);
+  border-radius: var(--ds-radius-xs);
+  font-size: var(--ds-text-caption-size);
+  font-weight: var(--ds-weight-medium);
+  white-space: nowrap;
+}
+.vw-sync-pill--seeking {
+  background: var(--ds-info-bg);
+  color: var(--ds-info);
+}
+.vw-sync-pill--drift {
+  background: var(--ds-warning-bg);
+  color: var(--ds-warning);
+}
+.vw-transport-extras {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-1);
+  flex-shrink: 0;
+}
+.vw-speed-trigger {
+  min-width: 48px;
 }
 .vw-shortcut-hints {
   display: none;
@@ -1838,4 +1945,10 @@ button.vw-outcome:hover {
   overflow: auto;
   font-size: 0.75rem;
   overflow-wrap: anywhere;
+}
+
+@media (max-height: 780px) {
+  .vw-video video {
+    max-height: clamp(150px, 24vh, 210px);
+  }
 }

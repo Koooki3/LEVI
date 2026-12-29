@@ -6945,5 +6945,14 @@
   "not verified": "not verified",
   "Shared members to be updated": "Shared members to be updated",
   "Remove this session from the live list. Original rollout files are kept unless you tick the option below to preview their deletion scope.": "Remove this session from the live list. Original rollout files are kept unless you tick the option below to preview their deletion scope.",
-  "Shared items and unavailable ownership checks will be listed in the preview. Leave it unchecked to remove only the session record.": "Shared items and unavailable ownership checks will be listed in the preview. Leave it unchecked to remove only the session record."
+  "Shared items and unavailable ownership checks will be listed in the preview. Leave it unchecked to remove only the session record.": "Shared items and unavailable ownership checks will be listed in the preview. Leave it unchecked to remove only the session record.",
+  "Seeking": "Seeking",
+  "Playback speed": "Playback speed",
+  "Loop enabled": "Loop enabled",
+  "Loop disabled": "Loop disabled",
+  "Drag on any video for bbox, click for keypoint": "Drag on any video for bbox, click for keypoint",
+  "Local workspace datasets": "Local workspace datasets",
+  "{n} faulted sessions": "{n} faulted sessions",
+  "Show all {n} faulted sessions": "Show all {n} faulted sessions",
+  "Show all {count} local datasets": "Show all {count} local datasets"
 }

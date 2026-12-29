@@ -21,7 +21,7 @@ const SPACING_ALLOWED: Record<string, number> = {
   "app/report/report.css": 1,
   "components/pages-ui/pages.css": 218,
   "components/pages-ui/agent-content.css": 1,
-  "components/viewer/annotations.css": 234,
+  "components/viewer/annotations.css": 231,
   "components/viewer/viewer.css": 3,
   "styles/ds.css": 1,
 };

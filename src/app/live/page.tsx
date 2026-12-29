@@ -285,6 +285,7 @@ export default function LivePage() {
           fr3LastKnown={fr3LastKnownRed}
           stale={!alive}
           sessionsStale={sessionsStale}
+          faultCount={fault.sessions.length}
         />
       )}
       <FaultBanner fault={fault} stale={coreDown} />

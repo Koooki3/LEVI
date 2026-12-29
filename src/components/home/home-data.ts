@@ -243,3 +243,32 @@ export function relativeTime(
   if (hours < 24) return { key: "{n} h ago", n: hours };
   return { key: "{n} d ago", n: Math.round(hours / 24) };
 }
+
+export type ParsedDatasetDisplay = {
+  scope: string | null;
+  title: string;
+  suffix: string | null;
+};
+
+/**
+ * Splits robotics run folder slugs such as
+ * `live.pi05_fr3_all_state__pick_the_eggplant_in_the_blue_plate__at__models`
+ * into a concise policy/source chip + readable task title + optional location
+ * suffix so long dataset cards never break mid-word.
+ */
+export function parseDatasetDisplay(raw: string): ParsedDatasetDisplay {
+  const trimmed = raw.trim();
+  const atSplit = trimmed.split("__at__");
+  const suffix =
+    atSplit.length > 1
+      ? atSplit.slice(1).join(" / ").replaceAll("_", " ")
+      : null;
+  const main = atSplit[0];
+  const parts = main.split("__").filter(Boolean);
+  if (parts.length >= 2) {
+    const scope = parts[0].replace(/^live\./, "");
+    const title = parts.slice(1).join(" · ").replaceAll("_", " ");
+    return { scope, title, suffix };
+  }
+  return { scope: null, title: main, suffix };
+}

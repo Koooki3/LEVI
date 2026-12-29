@@ -8,13 +8,13 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: var(--ds-space-6);
-  margin-bottom: var(--ds-space-6);
-  padding-bottom: var(--ds-space-5);
+  gap: var(--ds-space-4);
+  margin-bottom: var(--ds-space-3);
+  padding-bottom: var(--ds-space-3);
   border-bottom: 1px solid var(--ds-separator);
 }
 .rs-header h1 {
-  margin: var(--ds-space-1) 0 var(--ds-space-2);
+  margin: var(--ds-space-0-5) 0 var(--ds-space-1);
   font-size: var(--ds-text-title-1-size);
   font-weight: var(--ds-weight-semibold);
   letter-spacing: var(--ds-tracking-title);
@@ -26,31 +26,85 @@
   font-weight: var(--ds-weight-medium);
 }
 .rs-description {
-  max-width: 70ch;
+  max-width: 76ch;
   margin: 0;
+  font-size: var(--ds-text-callout-size);
   color: var(--ds-text-secondary);
 }
 .rs-scope {
-  max-width: 70ch;
-  margin: var(--ds-space-2) 0 0;
+  max-width: 82ch;
+  margin: var(--ds-space-1) 0 0;
   padding-left: var(--ds-space-3);
   border-left: 2px solid var(--ds-separator-strong);
   color: var(--ds-text-secondary);
-  font-size: var(--ds-text-callout-size);
+  font-size: var(--ds-text-caption-size);
 }
 .rs-header-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ds-space-3);
-  padding-top: var(--ds-space-2);
+  padding-top: var(--ds-space-1);
   white-space: nowrap;
 }
 .rs-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ds-hit-min);
   color: var(--ds-text-primary);
   /* A link must read as one (the page reset leaves anchors plain). */
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.rs-telemetry-panel {
+  padding: var(--ds-space-3) var(--ds-space-4);
+  margin-bottom: var(--ds-space-3);
+  border: 1px solid var(--ds-separator);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-surface-1);
+}
+.rs-telemetry-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2) var(--ds-space-4);
+}
+.rs-telemetry-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2) var(--ds-space-4);
+  min-width: 0;
+}
+.rs-telemetry-lead h2 {
+  margin: 0;
+  font-size: var(--ds-text-callout-size);
+}
+.rs-telemetry-lead .rs-state-status {
+  margin-block: 0;
+}
+.rs-state-facts.rs-state-facts--inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2) var(--ds-space-4);
+  margin-block: 0;
+}
+.rs-state-facts.rs-state-facts--inline > div {
+  display: inline-flex;
+  grid-template-columns: none;
+  align-items: baseline;
+  gap: var(--ds-space-1-5);
+  margin-block: 0;
+}
+.rs-telemetry-disclosure {
+  margin-top: var(--ds-space-1);
+}
+.rs-telemetry-disclosure summary {
+  margin: 0;
+}
+.rs-telemetry-note {
+  margin: var(--ds-space-1) 0 0;
 }
 .rs-layout {
   display: grid;
@@ -286,6 +340,9 @@
   accent-color: var(--ds-text-primary);
 }
 .rs-page summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ds-hit-min);
   cursor: pointer;
   font-size: var(--ds-text-callout-size);
   padding-block: var(--ds-space-1);

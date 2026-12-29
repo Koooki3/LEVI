@@ -6945,5 +6945,14 @@
   "not verified": "未核实",
   "Shared members to be updated": "将要更新的共享成员",
   "Remove this session from the live list. Original rollout files are kept unless you tick the option below to preview their deletion scope.": "从实时列表移除此会话。原始 rollout 文件会保留，除非勾选下方选项来预览其删除范围。",
-  "Shared items and unavailable ownership checks will be listed in the preview. Leave it unchecked to remove only the session record.": "预览会列出共享项和无法证明归属的范围。不勾选则只移除会话记录。"
+  "Shared items and unavailable ownership checks will be listed in the preview. Leave it unchecked to remove only the session record.": "预览会列出共享项和无法证明归属的范围。不勾选则只移除会话记录。",
+  "Seeking": "定位中",
+  "Playback speed": "播放倍速",
+  "Loop enabled": "已开启循环",
+  "Loop disabled": "已关闭循环",
+  "Drag on any video for bbox, click for keypoint": "在任意视频上拖拽框选或点击标点（展开说明）",
+  "Local workspace datasets": "本地工作区数据集",
+  "{n} faulted sessions": "{n} 个故障会话",
+  "Show all {n} faulted sessions": "展开全部 {n} 个故障会话",
+  "Show all {count} local datasets": "显示全部 {count} 个本地数据集"
 }

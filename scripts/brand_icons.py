@@ -19,10 +19,10 @@ APP = ROOT / "src/app"
 
 # The graphite pair of the design tokens (--ds-gray-l-11 / --ds-gray-d-12 and
 # the page backgrounds); an image file cannot read CSS variables.
-INK = "#1d1d1f"
+INK = "#111827"
 PAPER = "#ffffff"
-INK_DARK = "#f5f5f7"
-PAPER_DARK = "#0b0b0c"
+INK_DARK = "#eef2f8"
+PAPER_DARK = "#0c0f14"
 
 
 def mark():
@@ -43,11 +43,12 @@ def path(rects):
 def svg(size, radius, rects):
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">'
-        f"<style>.t{{fill:{INK}}}.g{{fill:{PAPER}}}"
-        f"@media (prefers-color-scheme:dark){{.t{{fill:{INK_DARK}}}.g{{fill:{PAPER_DARK}}}}}"
+        f"<style>.t{{fill:{INK}}}.g{{fill:{PAPER}}}.a{{fill:#4cc3f7}}"
+        f"@media (prefers-color-scheme:dark){{.t{{fill:{INK_DARK}}}.g{{fill:{PAPER_DARK}}}.a{{fill:#0a5c8a}}}}"
         "</style>"
         f'<rect class="t" width="{size}" height="{size}" rx="{radius}"/>'
-        f'<path class="g" d="{path(rects)}"/></svg>\n'
+        f'<path class="g" d="{path(rects)}"/>'
+        '<rect class="a" x="19" y="8" width="4" height="4"/></svg>\n'
     )
 
 

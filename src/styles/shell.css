@@ -67,6 +67,9 @@
 .levi-mark__glyph {
   fill: var(--ds-on-accent);
 }
+.levi-mark__dot {
+  fill: var(--ds-cursor);
+}
 .levi-wordmark {
   display: inline-flex;
   align-items: center;
@@ -96,6 +99,8 @@
   height: 100%;
   min-width: 0;
   overflow-x: auto;
+  max-width: 100%;
+  contain: paint;
   scrollbar-width: none;
 }
 /* More links behind an edge of the scrolling row (levi-header.tsx sets
@@ -541,6 +546,14 @@
 }
 .levi-agent-sheet .ds-dialog__body {
   flex: 1;
+}
+.levi-agent-sheet .ds-tabs__list {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.levi-agent-sheet .ds-tab {
+  padding: 0 var(--ds-space-2);
+  font-size: var(--ds-text-callout-size);
 }
 
 /* The name is Latin in both languages and keeps its tracking. */

@@ -219,7 +219,7 @@ function Panel({
               {theme === "light" ? "Light 浅色" : "Dark 深色"}
             </strong>
             <span className="ds-text-caption ds-text-secondary">
-              accent A · graphite
+              Optical Slate · Cerulean Signal
             </span>
           </header>
 

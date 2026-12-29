@@ -13,7 +13,11 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useTime } from "../context/time-context";
+import {
+  setHoveredTime,
+  useHoveredTime,
+  useTime,
+} from "../context/time-context";
 import {
   LineChart,
   Line,
@@ -58,7 +62,7 @@ function mergeGroups(data: ChartRow[][]): ChartRow[] {
 
 export const DataRecharts = React.memo(
   ({ data, onChartsReady }: DataGraphProps) => {
-    const [hoveredTime, setHoveredTime] = useState<number | null>(null);
+    const hoveredTime = useHoveredTime();
     const [expanded, setExpanded] = useState(false);
 
     useEffect(() => {

@@ -445,7 +445,7 @@
   top: 0;
   bottom: 0;
   width: 0;
-  border-left: 2px solid var(--ds-accent);
+  border-left: 2px solid var(--ds-cursor);
   pointer-events: none;
   z-index: 5;
 }
@@ -456,7 +456,7 @@
   left: -6px;
   width: 10px;
   height: 10px;
-  background: var(--ds-accent);
+  background: var(--ds-cursor);
   transform: rotate(45deg);
 }
 .annotations-skin .tl-ruler {
@@ -612,11 +612,25 @@
 .annotations-skin .grounding-intro {
   background: var(--ds-surface-sunken);
   border: 1px solid var(--ds-separator);
-  border-radius: var(--ds-radius-lg);
-  padding: 10px 14px;
+  border-radius: var(--ds-radius-md);
+  padding: var(--ds-space-2) var(--ds-space-3);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ds-space-2);
+}
+.annotations-skin .grounding-intro__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-3);
+  cursor: pointer;
+  list-style: none;
+  min-height: var(--ds-hit-min);
+}
+.annotations-skin .grounding-intro__summary::-webkit-details-marker {
+  display: none;
+}
+.annotations-skin .grounding-intro[open] ul {
+  margin-top: var(--ds-space-2);
 }
 .annotations-skin .grounding-intro ul {
   margin: 0;

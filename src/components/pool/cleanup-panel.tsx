@@ -23,6 +23,9 @@ export function DiskUsage({ disk }: { disk: CleanupInventory["disk"] }) {
             <strong>{bytes(d.free_bytes)}</strong> / {bytes(d.total_bytes)}
             <div
               className="pg-bar"
+              data-tone={
+                used >= 0.95 ? "danger" : used >= 0.85 ? "warning" : undefined
+              }
               role="progressbar"
               aria-label={t("Disk used")}
               aria-valuemin={0}

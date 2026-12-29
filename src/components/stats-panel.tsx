@@ -19,12 +19,17 @@ interface StatsPanelProps {
   loading: boolean;
 }
 
-function formatTotalTime(totalFrames: number, fps: number): string {
-  const totalSec = totalFrames / fps;
+export function formatTotalTime(totalFrames: number, fps: number): string {
+  if (!Number.isFinite(totalFrames) || !Number.isFinite(fps) || fps <= 0) {
+    return "0s";
+  }
+  const totalSec = Math.max(0, totalFrames / fps);
+  if (totalSec < 60) return `${roundTo2(totalSec)}s`;
   const hours = Math.floor(totalSec / 3600);
   const minutes = Math.floor((totalSec % 3600) / 60);
+  const secs = Math.round(totalSec % 60);
   if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
+  return secs > 0 ? `${minutes}m ${secs}s` : `${minutes}m`;
 }
 
 /** SVG bar chart for the episode-length histogram */

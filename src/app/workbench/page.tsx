@@ -426,11 +426,13 @@ export default function Workbench() {
             </Note>
           ))}
         {loading && (
-          <div className="pg-gap-top" aria-busy="true">
+          <div className="pg-gap-top pg-loading-stack" aria-busy="true">
             <span className="sr-only" role="status">
               {t("Loading…")}
             </span>
-            <Skeleton height={96} radius="md" />
+            <Skeleton height={56} radius="md" />
+            <Skeleton height={56} radius="md" />
+            <Skeleton height={56} radius="md" />
           </div>
         )}
         {filterOn && (

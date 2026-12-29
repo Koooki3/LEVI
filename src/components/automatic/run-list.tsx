@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { Clock, ListChecks } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Badge, EmptyState, Progress } from "@/components/ds";
+import { Badge, EmptyState, Progress, Skeleton } from "@/components/ds";
 import { useLocale } from "@/components/levi-locale";
 import { isStaleRun, localDuration, progressKey } from "./run-logic";
 import { ModeChips, Note, stateName } from "./run-parts";
@@ -24,7 +24,7 @@ export function RunRows({ runs }: { runs: RunSummary[] }) {
       {runs.map((run) => {
         const total = Math.max(run.episodes_total, 0);
         return (
-          <li className="ar-run" key={run.run_id}>
+          <li className="ar-run" data-state={run.state} key={run.run_id}>
             <Link
               href={`/automatic/runs/${encodeURIComponent(run.run_id)}`}
               className="ds-focus"
@@ -77,7 +77,12 @@ export function RunList() {
         />
       )}
       {runs === null && poll.failures === 0 && (
-        <p className="ar-muted">{t("automatic.run.loading")}</p>
+        <div className="ar-runs-loading" role="status" aria-busy="true">
+          <p className="ar-muted">{t("automatic.run.loading")}</p>
+          <Skeleton height={48} radius="md" />
+          <Skeleton height={48} radius="md" />
+          <Skeleton height={48} radius="md" />
+        </div>
       )}
       {runs !== null && runs.length === 0 && (
         <EmptyState

@@ -18,6 +18,15 @@
 .rg-page p {
   margin: 0;
 }
+.rg-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+}
+.rg-loading__text {
+  color: var(--ds-text-secondary);
+  font-size: var(--ds-text-caption-size);
+}
 /* The state colours are set as `.rg-page .rg-x`: pages.css colours every
  * paragraph of a page (`.pg-workbench p`), which a lone class would lose to. */
 /* Counters, ages and timers do not jitter as they change. */

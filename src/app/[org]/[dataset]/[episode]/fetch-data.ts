@@ -478,7 +478,11 @@ export async function getEpisodeData(
       isDatasetV3(normalizedVersion)
         ? getEpisodeDataV3(repoId, version, info, episodeId)
         : getEpisodeDataV2(repoId, version, info, episodeId),
-      loadEpisodeProgressGroup(repoId, version, episodeId),
+      // Local file serving restricts paths to data/videos/meta/annotations,
+      // so root-level HF SARM progress probes return 403 on local datasets.
+      repoId.startsWith("local/")
+        ? Promise.resolve(null)
+        : loadEpisodeProgressGroup(repoId, version, episodeId),
       hasGrayscaleFeed ? getDatasetStats(repoId) : Promise.resolve(null),
     ]);
     console.timeEnd(`[perf] getEpisodeData (${version})`);

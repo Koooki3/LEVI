@@ -136,4 +136,14 @@ describe("live summary row", () => {
     expect(host.textContent).toContain("last known");
     expect(host.textContent).toContain("Unknown");
   });
+
+  test("reports active faulted sessions instead of 'none' when faultCount > 0", async () => {
+    const { host } = await render(
+      <LiveSummaryBar summary={figures} fr3="ok" faultCount={3} />,
+    );
+    const err = host.querySelector(".pg-live-summary__error")!;
+    expect(err.getAttribute("data-tone")).toBe("danger");
+    expect(err.textContent).toContain("3 faulted sessions");
+    expect(err.textContent).not.toContain("none");
+  });
 });

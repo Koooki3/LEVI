@@ -56,6 +56,7 @@ export function LeviMark({
         rx={LEVI_MARK.radius}
       />
       <path className="levi-mark__glyph" d={LEVI_MARK_PATH} />
+      <rect className="levi-mark__dot" x={19} y={8} width={4} height={4} />
     </svg>
   );
 }
